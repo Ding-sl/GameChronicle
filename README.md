@@ -59,6 +59,9 @@ You need Windows 11 and something to write the stories:
    SmartScreen may warn you: choose "More info", then "Run anyway".
 3. Enable your games in the app, pick a playthrough, and the first episodes are written.
 
+To update, run the installer of the new version; the [user guide](docs/user-guide.md)
+tells how your data is kept.
+
 The [user guide](docs/user-guide.md) covers the rest.
 
 ## Privacy
