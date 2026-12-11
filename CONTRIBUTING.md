@@ -98,8 +98,8 @@ and exports. Before 1.0.0, a minor version may break it.
 - **Never invent story facts**: a recap only says what its sources say.
 - **Game folders are read-only.**
 - **User notes are never rewritten.**
-- **The security model holds**: no new network access, no tools for the model, no wider
-  Rust command ([SECURITY.md](SECURITY.md)).
+- **The security model holds**: no new network access from the app, no tools for the
+  model, no wider Rust command ([SECURITY.md](SECURITY.md)).
 - Interface texts exist in six languages (`src/ui/i18n/`). If you do not speak one of them,
   say so in the pull request.
 - Code, comments and docs are in English.

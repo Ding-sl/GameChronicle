@@ -27,4 +27,5 @@ an existing game's module.
 - anything that writes to a game's folder;
 - a game's module importing from `src/ui`, `src/io`, Tauri or Node, instead of
   going through the `Io` interface;
-- new network access, or a Rust command that runs a program or accepts any path.
+- new network access from the app (the maintainer's scripts under `scripts/` may
+  reach the repository), or a Rust command that runs a program or accepts any path.

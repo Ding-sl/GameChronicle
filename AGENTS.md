@@ -27,8 +27,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then the document that matches th
 4. **Game folders are read-only.** The app copies saves to its backup folder and works on
    the copies.
 5. **The player's notes and tasks are theirs.** No update rewrites or deletes them.
-6. **The security model holds.** No new network access, no tools for the model, no wider
-   Rust command, no looser content security policy, no output of the model shown as HTML.
+6. **The security model holds.** No new network access from the app, no tools for the model,
+   no wider Rust command, no looser content security policy, no output of the model shown as
+   HTML.
 
 If a task seems to need breaking one of these, stop and say so.
 
