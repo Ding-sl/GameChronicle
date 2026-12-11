@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from "react";
+import type { Io } from "../core/io";
+import type { GameModule } from "../core/types";
+import { GameDataTransfer } from "./GameDataTransfer";
+import { errorText } from "./i18n";
+import { useI18n } from "./i18n/context";
+
+interface Props {
+  io: Io;
+  game: GameModule;
+  /** This game's overrides from the config; empty or missing means the default. */
+  values: Record<string, string>;
+  onSave: (values: Record<string, string>) => Promise<void>;
+  /** An update or an import is running: no other import meanwhile. */
+  isBusy: boolean;
+  /** Called as an import of the game's data starts, then ends. */
+  onImporting: (isRunning: boolean) => void;
+  onClose: () => void;
+}
+
+/** Settings that belong to one game (its folders), apart from the app-wide settings. */
+export function GameSettingsScreen({ io, game, values, onSave, isBusy, onImporting, onClose }: Props) {
+  const { language, t } = useI18n();
+  const [draft, setDraft] = useState(values);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // Announce the new screen and start keyboard navigation from its top.
+  useEffect(() => heading.current?.focus(), []);
+
+  const save = async () => {
+    setIsSaving(true);
+    try {
+      const trimmed = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, value.trim()]));
+      await onSave(trimmed);
+    } catch (e) {
+      setError(errorText(t, e));
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <section className="settings">
+      <h1 ref={heading} tabIndex={-1}>{t.gameSettings.title(game.name)}</h1>
+
+      <div className="card">
+        <p className="muted">{t.gameSettings.intro}</p>
+        {game.settingFields.map((field) => {
+          const inputId = `${game.id}-${field.key}`;
+          const defaultText = field.defaultDescription?.[language] ?? field.defaultValue;
+          return (
+            <div key={field.key} className="field">
+              <label htmlFor={inputId}>{field.label[language]}</label>
+              <input
+                id={inputId}
+                className="text-input"
+                value={draft[field.key] ?? ""}
+                onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
+                placeholder={defaultText}
+                aria-describedby={`${inputId}-help`}
+                spellCheck={false}
+              />
+              <span className="muted" id={`${inputId}-help`}>
+                {field.help[language]} {t.gameSettings.leaveEmpty(defaultText)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button onClick={save} disabled={isSaving}>{t.common.save}</button>
+        <button className="ghost" onClick={onClose} disabled={isSaving}>{t.common.cancel}</button>
+      </div>
+
+      <GameDataTransfer io={io} game={game} isBusy={isBusy} onImporting={onImporting} />
+    </section>
+  );
+}

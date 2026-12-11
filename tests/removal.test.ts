@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { newGameIds, withGameRemoved, withGameRestored, withInstalledGameHidden } from "../src/core/activation";
+import { LANGUAGES, type Localized } from "../src/core/language";
+import { appDataPaths, deleteGameData, summarizeGameData } from "../src/core/removal";
+import type { AppConfig } from "../src/core/store";
+import type { GameModule } from "../src/core/types";
+import { filesIo } from "./skyrimFixtures";
+
+const GAME = "skyrim-se";
+const BACKUP = "B:\\backups";
+
+function setup() {
+  const io = filesIo({
+    "A:\\config.json": "{}",
+    "A:\\skyrim-se\\0A1B2C3D\\notes.json": JSON.stringify({ e1: "Kept the axe.", e2: " " }),
+    "A:\\skyrim-se\\0A1B2C3D\\todos.json": JSON.stringify({ items: [{ id: "t", text: "x", createdAt: "2026-12-01" }] }),
+    "A:\\skyrim-se\\0A1B2C3D\\chronicle.json": JSON.stringify({ episodes: {} }),
+    "A:\\import-backups\\skyrim-se\\safety-1.json": "{}",
+    "A:\\import-backups\\control-resonant\\safety-1.json": "{}",
+    "A:\\cache\\skyrim-se-names.json": "{}",
+    "A:\\cache\\skyrim-se-journals-0A1B2C3D.json": "{}",
+    "A:\\cache\\control-resonant-facts.json": "{}",
+    [`${BACKUP}\\Brynja_0A1B2C3D\\saves\\a.ess`]: new Uint8Array(1000),
+    [`${BACKUP}\\Brynja_0A1B2C3D\\DialogueHistory\\a.json`]: new Uint8Array(24),
+    [`${BACKUP}\\notes.txt`]: "the user's own file",
+  });
+  const game: GameModule = {
+    id: GAME,
+    name: "Test",
+    tagline: Object.fromEntries(LANGUAGES.map((l) => [l, ""])) as Localized,
+    settingFields: [],
+    resolveFolders: async () => ({}),
+    detect: async () => true,
+    listCharacters: async () => [],
+    backup: async () => ({ copied: 0, skipped: 0, backupDir: "" }),
+    backupFolders: async () => [`${BACKUP}\\Brynja_0A1B2C3D`],
+    loadCharacter: async () => {
+      throw new Error("unused");
+    },
+  };
+  const trashed: string[][] = [];
+  io.moveToTrash = async (paths) => void trashed.push(paths);
+  return { io, game, trashed };
+}
+
+describe("game deletion", () => {
+  it("sums up what would be deleted", async () => {
+    const { io, game } = setup();
+    expect(await summarizeGameData(io, game)).toEqual({
+      characters: 1,
+      notes: 1,
+      tasks: 1,
+      backupFolders: [`${BACKUP}\\Brynja_0A1B2C3D`],
+      backupBytes: 1024,
+    });
+  });
+
+  it("lists only the game's own files in the app data", async () => {
+    const { io } = setup();
+    expect(await appDataPaths(io, GAME)).toEqual([
+      "A:\\skyrim-se",
+      "A:\\import-backups\\skyrim-se",
+      "A:\\cache\\skyrim-se-names.json",
+      "A:\\cache\\skyrim-se-journals-0A1B2C3D.json",
+    ]);
+  });
+
+  it("sends the save copies to the recycle bin only when asked", async () => {
+    const { io, game, trashed } = setup();
+    await deleteGameData(io, game, false);
+    await deleteGameData(io, game, true);
+    expect(trashed[0]).not.toContain(`${BACKUP}\\Brynja_0A1B2C3D`);
+    expect(trashed[1]).toContain(`${BACKUP}\\Brynja_0A1B2C3D`);
+    expect(trashed.flat()).not.toContain(BACKUP);
+  });
+});
+
+describe("removed and hidden games in the config", () => {
+  const config: AppConfig = {
+    lastCharacter: { [GAME]: "0A1B2C3D", other: "x" },
+    model: "sonnet",
+    gameSettings: { [GAME]: { backupRoot: BACKUP } },
+    enabledGames: [GAME, "other"],
+  };
+
+  it("forgets a deleted game's settings and keeps it out of the new games", () => {
+    const removed = withGameRemoved(config, GAME);
+    expect(removed.enabledGames).toEqual(["other"]);
+    expect(removed.removedGames).toEqual([GAME]);
+    expect(removed.gameSettings).toEqual({});
+    expect(removed.lastCharacter).toEqual({ other: "x" });
+    expect(newGameIds(removed, [], [GAME])).toEqual([]);
+    expect(withGameRestored(removed, GAME).removedGames).toEqual([]);
+  });
+
+  it("hides and shows unsupported games by name", () => {
+    const hidden = withInstalledGameHidden(config, "Godot Engine", true);
+    expect(hidden.hiddenInstalledGames).toEqual(["Godot Engine"]);
+    expect(withInstalledGameHidden(hidden, "Godot Engine", false).hiddenInstalledGames).toEqual([]);
+  });
+});

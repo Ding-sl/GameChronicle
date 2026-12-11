@@ -1,0 +1,49 @@
+# Builds the installer of a pushed version tag (v0.1.0) and attaches it to a draft
+# release, published by hand. Releases are built here and not on a developer's PC, whose
+# user name the compiler writes into the executable.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      RUSTUP_TOOLCHAIN: 1.91.1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that the tag matches the app's version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but src-tauri/tauri.conf.json says $version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm test
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: npm run licenses
+      - run: npx tauri build --config src-tauri/tauri.release.conf.json
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          installer="GameChronicle_${VERSION}_x64-setup.exe"
+          cp "src-tauri/target/release/bundle/nsis/Game Chronicle_${VERSION}_x64-setup.exe" "$installer"
+          gh release create "$GITHUB_REF_NAME" "$installer" --draft --verify-tag --generate-notes --title "Game Chronicle $VERSION"

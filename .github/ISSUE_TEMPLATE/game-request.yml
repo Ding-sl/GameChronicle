@@ -1,0 +1,33 @@
+name: Game request
+description: Ask for a game to be supported
+labels: [game request]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A game can be supported when its saves, or files next to them, tell what
+        happened. **Do not attach saves**: everything here is public.
+  # The app fills in `game` and `store` from the address (src-tauri/src/links.rs): keep their ids.
+  - type: input
+    id: game
+    attributes:
+      label: Game
+    validations:
+      required: true
+  - type: input
+    id: store
+    attributes:
+      label: Store or launcher
+      placeholder: Steam, GOG, Epic…
+  - type: textarea
+    id: saves
+    attributes:
+      label: What you know of its saves
+      description: Where they are, whether they are overwritten, whether they are encrypted, documentation or tools that read them.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help
+      options:
+        - label: I would like to write this game's module
+        - label: I can try test versions on my own saves

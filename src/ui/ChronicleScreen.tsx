@@ -1,0 +1,558 @@
+import { FileDown, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { chapterOf, groupChapters } from "../core/chapters";
+import {
+  loadView,
+  restoreEpisodeVersion,
+  UpdateCancelled,
+  updateChronicle,
+  withChronicle,
+  type ChronicleView,
+  type EpisodeView,
+  type Progress,
+} from "../core/chronicle";
+import { isServiceError } from "../core/errors";
+import type { Io } from "../core/io";
+import { activeQuests } from "../core/journal";
+import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
+import { matchesAll, queryWords } from "../core/search";
+import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
+import { saveNotes, type Chronicle, type Notes } from "../core/store";
+import type { GameModule } from "../core/types";
+import { ChapterSection } from "./ChapterSection";
+import { EpisodeCard } from "./EpisodeCard";
+import { chronicleMarkdown, exportFileName } from "./exportMarkdown";
+import { GameArt } from "./GameArt";
+import { errorText, formatDateTime, formatElapsed, type Messages } from "./i18n";
+import { useI18n } from "./i18n/context";
+import { IconButton } from "./IconButton";
+import { Modal } from "./Modal";
+import { QuestPanel } from "./QuestPanel";
+import { SearchField } from "./SearchField";
+import { TableOfContents } from "./TableOfContents";
+import { TodoSection } from "./TodoSection";
+import { useGameExit } from "./useGameExit";
+import { useTodos, type EpisodeChoice } from "./useTodos";
+
+interface Props {
+  io: Io;
+  game: GameModule;
+  characterId: string;
+  /** What writes new texts. */
+  writer: Writer;
+  /** Language new texts are written in. */
+  writingLanguage: Language;
+  /** Lets the app lock navigation while an update runs. */
+  onBusyChange: (isBusy: boolean) => void;
+  /** Opens this game's own settings; `from` gets the focus back. */
+  onOpenGameSettings: (from: HTMLElement) => void;
+  /** Opens the diagnostics; `from` gets the focus back. */
+  onOpenDiagnostics: (from: HTMLElement) => void;
+}
+
+function progressLabel(p: Progress, t: Messages): string {
+  switch (p.step) {
+    case "backup":
+      return t.chronicle.progressBackup;
+    case "episode":
+      return t.chronicle.progressEpisode(p.number, p.total);
+    case "chapter":
+      return t.chronicle.progressChapter(p.number);
+    case "status":
+      return t.chronicle.progressStatus;
+    case "postponed":
+      return t.chronicle.progressPostponed(p.backup.copied);
+    case "done":
+      if (p.written > 0) return t.chronicle.progressDone(p.written, p.backup.copied, formatElapsed(p.durationMs, t));
+      if (p.wroteStatus) return t.chronicle.progressStatusDone(p.backup.copied, formatElapsed(p.durationMs, t));
+      return t.chronicle.progressUpToDate(p.backup.copied);
+  }
+}
+
+/** When anything was last written for this character (an episode or "Statut"). */
+function lastWrittenMs(chronicle: Chronicle): number | null {
+  const times = [chronicle.status, ...Object.values(chronicle.episodes)]
+    .map((text) => (text ? Date.parse(text.generatedAt) : NaN))
+    .filter((ms) => !Number.isNaN(ms));
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+export function ChronicleScreen({ io, game, characterId, writer, writingLanguage, onBusyChange, onOpenGameSettings, onOpenDiagnostics }: Props) {
+  const { language, t } = useI18n();
+  const [view, setView] = useState<ChronicleView | null>(null);
+  const [notes, setNotes] = useState<Notes>({});
+  /** The latest notes, whichever render a save comes from; saves are chained so the last one wins. */
+  const latestNotes = useRef<Notes>({});
+  const savingNotes = useRef<Promise<void>>(Promise.resolve());
+  const [status, setStatus] = useState<string | null>(null);
+  const [isRunning, setIsRunning] = useState(false);
+  /** True once the model is writing: the chronicle is then hidden behind the work screen. */
+  const [isWriting, setIsWriting] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [confirmFull, setConfirmFull] = useState(false);
+  /** Episodes the user opened or closed; the others follow the default (only the latest open). */
+  const [toggledEpisodes, setToggledEpisodes] = useState<Record<string, boolean>>({});
+  /** Same for chapters: by default only the latest one is open. */
+  const [toggledChapters, setToggledChapters] = useState<Record<number, boolean>>({});
+  const [query, setQuery] = useState("");
+  /**
+   * Episodes and chapters opened or closed during the current search, apart from the
+   * choices above so clearing the search brings the page back as it was. Reset at each
+   * change of the query: every result starts open.
+   */
+  const [searchToggles, setSearchToggles] = useState<{ episodes: Record<string, boolean>; chapters: Record<number, boolean> }>(
+    { episodes: {}, chapters: {} },
+  );
+  const started = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** Safe choice of the confirmation: it gets the focus when the dialog opens. */
+  const cancelFull = useRef<HTMLButtonElement>(null);
+  /** Task changes, announced apart from the update progress shown on screen. */
+  const [announcement, setAnnouncement] = useState("");
+  const showError = useCallback((e: unknown) => setError(e), []);
+  const todos = useTodos(io, game.id, characterId, setAnnouncement, showError);
+  const loadTodos = todos.load;
+
+  const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
+
+  useEffect(() => onBusyChange(isRunning), [isRunning, onBusyChange]);
+
+  useEffect(() => {
+    if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
+  }, [hasUnreadable, t]);
+
+  // Ctrl+F goes to the chronicle's own search rather than the browser's.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      const search = document.getElementById("chronicle-search");
+      if (!(search instanceof HTMLInputElement) || search.closest("[hidden]")) return;
+      e.preventDefault();
+      search.focus();
+      search.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  // The buttons that had focus vanish while writing: give keyboard users a landmark back.
+  useEffect(() => {
+    if (!isRunning && (document.activeElement === document.body || document.activeElement === null)) {
+      heading.current?.focus();
+    }
+  }, [isRunning]);
+
+  const runUpdate = useCallback(
+    async (full: boolean, isBackupOnly = false) => {
+      if (controller.current) return;
+      const abort = new AbortController();
+      controller.current = abort;
+      setIsRunning(true);
+      setError(null);
+      try {
+        const next = await updateChronicle(io, game, characterId, {
+          full,
+          isBackupOnly,
+          writer,
+          language: writingLanguage,
+          signal: abort.signal,
+          onProgress: (p) => {
+            setStatus(progressLabel(p, t));
+            setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
+          },
+        });
+        setView(next);
+      } catch (e) {
+        if (e instanceof UpdateCancelled) {
+          setStatus(errorText(t, e));
+          setView(await loadView(io, game, characterId, writingLanguage));
+        } else {
+          setError(e);
+          setStatus(null);
+        }
+      } finally {
+        controller.current = null;
+        setIsRunning(false);
+        setIsWriting(false);
+        setIsStopping(false);
+      }
+    },
+    [io, game, characterId, writer, writingLanguage, t],
+  );
+
+  // The game closing while the chronicle is open: write its last session right away.
+  const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false));
+
+  const stop = () => {
+    setIsStopping(true);
+    setStatus(t.chronicle.stopping);
+    controller.current?.abort();
+  };
+
+  /** A model on this PC would slow down the running game: its texts wait for the game to close. */
+  const mustWaitForGame = useCallback(async () => {
+    if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return false;
+    try {
+      return await io.isProcessRunning(game.processNames);
+    } catch {
+      return false; // not known: as with every other service
+    }
+  }, [io, game, writer]);
+
+  useEffect(() => {
+    if (started.current) return; // StrictMode runs effects twice in development
+    started.current = true;
+    loadView(io, game, characterId, writingLanguage)
+      .then(async (v) => {
+        setView(v);
+        latestNotes.current = v.notes;
+        setNotes(v.notes);
+        loadTodos(v.todos);
+        await runUpdate(false, await mustWaitForGame());
+      })
+      .catch(showError);
+  }, [io, game, characterId, writingLanguage, runUpdate, mustWaitForGame, loadTodos, showError]);
+
+  const restoreVersion = async (episode: EpisodeView, index: number) => {
+    try {
+      const next = await restoreEpisodeVersion(io, game.id, characterId, episode, index);
+      setView((current) => current && withChronicle(current, next));
+      setAnnouncement(t.versions.restored(episode.number));
+    } catch (e) {
+      showError(e);
+    }
+  };
+
+  const exportChronicle = async () => {
+    if (!view || !io.saveMarkdownAs) return;
+    try {
+      const markdown = chronicleMarkdown({ ...view, notes }, game.name, t, language);
+      const path = await io.saveMarkdownAs(exportFileName(view.character.name), markdown);
+      if (path) setStatus(t.chronicle.exported(path));
+    } catch (e) {
+      showError(e);
+    }
+  };
+
+  const changeNote = (episodeId: string, text: string) => {
+    const next = { ...latestNotes.current, [episodeId]: text };
+    latestNotes.current = next;
+    setNotes(next);
+    savingNotes.current = savingNotes.current
+      .then(() => saveNotes(io, game.id, characterId, next))
+      .catch(showError);
+    return savingNotes.current;
+  };
+
+  const errorMessage = error !== null && (
+    <>
+      <p className="error" role="alert">{errorText(t, error)}</p>
+      {isServiceError(error) && (
+        <button className="link" onClick={(e) => onOpenDiagnostics(e.currentTarget)}>{t.diagnostics.open}</button>
+      )}
+    </>
+  );
+
+  if (!view) {
+    return errorMessage || <p className="muted" role="status">{t.common.readingSaves}</p>;
+  }
+  const { character, chronicle } = view;
+  const latestFirst = [...view.episodes].reverse();
+  const episodeChoices: EpisodeChoice[] = view.episodes.map((ep) => ({
+    id: ep.id,
+    number: ep.number,
+    title: ep.text?.title ?? t.chronicle.untitledInline,
+  }));
+  const latestEpisodeId = view.episodes[view.episodes.length - 1]?.id;
+  const isInTodos = (text: string) => todos.todos.some((todo) => todo.text === text.trim());
+  const chapters = groupChapters(view.episodes);
+  const latestChapter = chapters[chapters.length - 1]?.number;
+
+  // Search: whole story (titles, texts, places, notes, chapter summaries).
+  const words = queryWords(query);
+  const isSearching = words.length > 0;
+  const matchingEpisodes = new Set(
+    isSearching
+      ? view.episodes
+          .filter((ep) => matchesAll([ep.text?.title, ep.text?.summary, ...ep.locations, notes[ep.id]], words))
+          .map((ep) => ep.id)
+      : [],
+  );
+  const matchingChapters = new Set(
+    isSearching
+      ? chapters
+          .filter((c) => matchesAll([chronicle.chapters?.[c.number]?.title, chronicle.chapters?.[c.number]?.summary], words))
+          .map((c) => c.number)
+      : [],
+  );
+  const resultCount = matchingEpisodes.size + (chapters.length > 1 ? matchingChapters.size : 0);
+  const resultText = !isSearching ? "" : resultCount > 0 ? t.search.count(resultCount) : t.search.none(query.trim());
+  const hasMatchingEpisode = (chapter: (typeof chapters)[number]) =>
+    chapter.episodes.some((ep) => matchingEpisodes.has(ep.id));
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setSearchToggles({ episodes: {}, chapters: {} });
+  };
+
+  const isEpisodeOpen = (id: string) =>
+    isSearching ? (searchToggles.episodes[id] ?? true) : (toggledEpisodes[id] ?? id === latestEpisodeId);
+  const toggleEpisode = (id: string) => {
+    const isOpen = !isEpisodeOpen(id);
+    if (isSearching) setSearchToggles((prev) => ({ ...prev, episodes: { ...prev.episodes, [id]: isOpen } }));
+    else setToggledEpisodes((prev) => ({ ...prev, [id]: isOpen }));
+  };
+  const isChapterOpen = (chapter: (typeof chapters)[number]) =>
+    isSearching
+      ? (searchToggles.chapters[chapter.number] ?? hasMatchingEpisode(chapter))
+      : (toggledChapters[chapter.number] ?? chapter.number === latestChapter);
+  const toggleChapter = (chapter: (typeof chapters)[number]) => {
+    const isOpen = !isChapterOpen(chapter);
+    if (isSearching) setSearchToggles((prev) => ({ ...prev, chapters: { ...prev.chapters, [chapter.number]: isOpen } }));
+    else setToggledChapters((prev) => ({ ...prev, [chapter.number]: isOpen }));
+  };
+
+  /**
+   * Links from the table of contents, the quests and the tasks: the search is cleared (the
+   * target may be filtered out), the target opened, then focused. Rendered at once: the
+   * heading must be visible before it can take the focus.
+   */
+  const goToEpisode = (number: number) => {
+    const ep = view.episodes.find((e) => e.number === number);
+    flushSync(() => {
+      changeQuery("");
+      if (ep) setToggledEpisodes((prev) => ({ ...prev, [ep.id]: true }));
+      setToggledChapters((prev) => ({ ...prev, [chapterOf(number)]: true }));
+    });
+    document.getElementById(`episode-${number}`)?.focus();
+  };
+  const goToChapter = (number: number) => {
+    flushSync(() => {
+      changeQuery("");
+      setToggledChapters((prev) => ({ ...prev, [number]: true }));
+    });
+    document.getElementById(`chapter-${number}`)?.focus();
+  };
+  const episodeCard = (ep: EpisodeView, headingLevel: 3 | 4) => (
+    <EpisodeCard
+      key={ep.id}
+      episode={ep}
+      note={notes[ep.id] ?? ""}
+      isLocked={isRunning}
+      onNoteChange={(text) => changeNote(ep.id, text)}
+      todos={todos.todos.filter((todo) => todo.episodeId === ep.id)}
+      todoControls={todos}
+      episodes={episodeChoices}
+      isOpen={isEpisodeOpen(ep.id)}
+      onToggle={() => toggleEpisode(ep.id)}
+      versions={chronicle.history?.[ep.id] ?? []}
+      onRestoreVersion={(index) => restoreVersion(ep, index)}
+      headingLevel={headingLevel}
+      isHidden={isSearching && !matchingEpisodes.has(ep.id)}
+      searchWords={words}
+    />
+  );
+  const statusLanguage = chronicle.status?.language ?? LEGACY_WRITING_LANGUAGE;
+  const lastWritten = lastWrittenMs(chronicle);
+  /** Null without a journal: the quest panel is left out. */
+  const quests = activeQuests(view.episodes);
+  /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
+  const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length + chapters.filter((c) => c.isComplete).length + 1;
+  const layoutClass = isWriting ? undefined : "chronicle-layout";
+
+  return (
+    <section className={layoutClass}>
+      {/* Always mounted so screen readers announce every progress change. */}
+      <p className="sr-only" role="status" aria-live="polite">{status}</p>
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
+      <div className="chronicle-top">
+        <header className="chronicle-header">
+          <div>
+            <h1 ref={heading} tabIndex={-1}>{character.name}</h1>
+            <p className="muted meta">
+              {game.name} ·{" "}
+              {t.chronicle.characterMeta(character.level, character.location, formatDateTime(character.lastPlayedMs, language))}
+            </p>
+            {lastWritten !== null && (
+              <p className="muted meta">{t.chronicle.lastWritten(formatDateTime(lastWritten, language))}</p>
+            )}
+          </div>
+          <div className="actions">
+            {isWriting ? null : isRunning ? (
+              <button className="danger" onClick={stop} disabled={isStopping}>{t.chronicle.stop}</button>
+            ) : (
+              <>
+                <button onClick={() => runUpdate(false)}>{t.chronicle.update}</button>
+                <button className="ghost" aria-haspopup="dialog" onClick={() => setConfirmFull(true)}>
+                  {t.chronicle.regenerate}
+                </button>
+                {io.saveMarkdownAs && (
+                  <IconButton
+                    icon={FileDown}
+                    label={t.chronicle.export}
+                    name={t.chronicle.exportAria}
+                    aria-haspopup="dialog"
+                    onClick={exportChronicle}
+                  />
+                )}
+                <IconButton
+                  icon={SlidersHorizontal}
+                  label={t.characters.gameSettings}
+                  name={t.games.settingsAria(game.name)}
+                  onClick={(e) => onOpenGameSettings(e.currentTarget)}
+                />
+              </>
+            )}
+          </div>
+        </header>
+        {!isWriting && <GameArt io={io} game={game} name={game.name} kind="hero" />}
+        <Modal
+          isOpen={confirmFull}
+          onClose={() => setConfirmFull(false)}
+          titleId="regenerate-title"
+          descriptionId="regenerate-warning"
+          initialFocus={cancelFull}
+          isAlert
+        >
+          <h2 id="regenerate-title">{t.chronicle.regenerateTitle}</h2>
+          <div id="regenerate-warning">
+            <p>{t.chronicle.regenerateWarning}</p>
+            <p>{t.chronicle.regenerateCount(textCount, writerName(writer), isServer(writer) && !isLocalWriter(writer))}</p>
+          </div>
+          <div className="actions">
+            <button ref={cancelFull} className="ghost" onClick={() => setConfirmFull(false)}>{t.common.cancel}</button>
+            <button
+              className="danger"
+              onClick={() => {
+                setConfirmFull(false);
+                runUpdate(true);
+              }}
+            >
+              {t.chronicle.confirm}
+            </button>
+          </div>
+        </Modal>
+        {errorMessage}
+        {status && !isWriting && <p className="status" aria-hidden="true">{status}</p>}
+        {hasUnreadable && !isWriting && (
+          <>
+            <p className="status">{t.chronicle.unreadable}</p>
+            <button className="link" onClick={(e) => onOpenDiagnostics(e.currentTarget)}>{t.diagnostics.open}</button>
+          </>
+        )}
+        {isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+      </div>
+
+      {isWriting ? (
+        <article className="card wip" aria-busy="true">
+          <h2 className="wip-title">{t.chronicle.writingTitle}</h2>
+          <p aria-hidden="true">{status}</p>
+          <p className="muted">{t.chronicle.writingHelp}</p>
+          {/* Focus moves here: the button the user pressed has just disappeared. */}
+          <button className="danger" onClick={stop} disabled={isStopping} autoFocus>
+            {isStopping ? t.chronicle.stoppingShort : t.chronicle.stop}
+          </button>
+        </article>
+      ) : (
+        <>
+          {/* Sidebar, then the story: the order keyboard and screen reader users meet them
+              in, also when the sidebar goes above "Statut" on a narrow window. */}
+          <div className="chronicle-sidebar">
+            <SearchField query={query} onChange={changeQuery} resultText={resultText} />
+            <TableOfContents
+              chapters={chapters}
+              chapterTexts={chronicle.chapters}
+              episodes={episodeChoices}
+              onGoToChapter={goToChapter}
+              onGoToEpisode={goToEpisode}
+            />
+            {quests && <QuestPanel quests={quests} episodes={episodeChoices} onGoToEpisode={goToEpisode} />}
+          </div>
+
+          <div className="chronicle-main">
+            {/* Hidden rather than unmounted during a search: a task being typed is kept. */}
+            <div className="chronicle-lead" hidden={isSearching}>
+              <article className="card where-now">
+                <h2>{t.chronicle.whereNow}</h2>
+                {chronicle.status ? (
+                  <>
+                    <p lang={statusLanguage}>{chronicle.status.whereNow}</p>
+                    {chronicle.status.openThreads.length > 0 && (
+                      <ul>
+                        {chronicle.status.openThreads.map((thread) => (
+                          <li key={thread}>
+                            <span lang={statusLanguage}>{thread}</span>{" "}
+                            {/* aria-disabled rather than disabled: the focused button must not lose focus. */}
+                            <button
+                              className="link thread-add"
+                              aria-disabled={isInTodos(thread)}
+                              aria-label={
+                                isInTodos(thread) ? t.chronicle.threadAddedAria(thread) : t.chronicle.addThreadAria(thread)
+                              }
+                              onClick={() => {
+                                if (!isInTodos(thread)) todos.add(thread, latestEpisodeId);
+                              }}
+                            >
+                              {isInTodos(thread) ? t.chronicle.threadAdded : t.chronicle.addThread}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <p className="muted">{t.chronicle.notWritten}</p>
+                )}
+              </article>
+            </div>
+
+            <div className="chronicle-rest">
+              <div hidden={isSearching}>
+                <TodoSection controls={todos} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
+              </div>
+
+              {isSearching ? (
+                <>
+                  <h2 className="section-title">{t.search.resultsTitle}</h2>
+                  {/* Read out by the search field once typing pauses. */}
+                  <p className="muted" aria-hidden="true">{resultText}</p>
+                </>
+              ) : (
+                <h2 className="section-title">
+                  {t.chronicle.episodes} <span className="muted">{t.chronicle.episodesOrder}</span>
+                </h2>
+              )}
+              {chapters.length > 1
+                ? [...chapters].reverse().map((chapter) => (
+                    <ChapterSection
+                      key={chapter.number}
+                      chapter={chapter}
+                      text={chronicle.chapters?.[chapter.number]}
+                      isOpen={isChapterOpen(chapter)}
+                      onToggle={() => toggleChapter(chapter)}
+                      isHidden={isSearching && !matchingChapters.has(chapter.number) && !hasMatchingEpisode(chapter)}
+                      searchWords={words}
+                    >
+                      {[...chapter.episodes].reverse().map((ep) => episodeCard(ep, 4))}
+                    </ChapterSection>
+                  ))
+                : latestFirst.map((ep) => episodeCard(ep, 3))}
+
+              {latestFirst.length === 0 && <p className="muted">{t.chronicle.noSessions}</p>}
+
+              {view.orphanNotes.length > 0 && (
+                <article className="card" hidden={isSearching}>
+                  <h2>{t.chronicle.orphanNotes}</h2>
+                  <p className="muted">{t.chronicle.orphanNotesHelp}</p>
+                  {view.orphanNotes.map(([id, text]) => <p key={id} className="note-orphan">{text}</p>)}
+                </article>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

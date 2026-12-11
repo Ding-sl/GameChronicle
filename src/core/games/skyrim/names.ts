@@ -1,0 +1,383 @@
+/**
+ * Real names for the speakers and places of Dialogue History, read from the game's own
+ * data: the save's form table, the plugins, their localized .strings (loose or in BSA
+ * archives) and the translations of Dynamic String Distributor (DSD).
+ *
+ * Dialogue History stores references as save RefIDs: 3 bytes whose top 2 bits give the
+ * kind. 0: 1-based index into the save's form id table; 1: form of the first plugin
+ * (Skyrim.esm); 2: form created during play (no record in any plugin).
+ * Speakers are placed references (ACHR) whose base (NAME) is an NPC_ with a FULL name;
+ * places are LCTN or CELL records with a FULL name.
+ */
+import { joinPath, type Io } from "../../io";
+import { sha256 } from "../../store";
+import type { DialogueEntry } from "../../types";
+import { findSteamGame } from "../steam";
+import { originOf, ownRecordType, parsePlugin, readRecord, zstring, type Plugin, type PluginRecord } from "./plugin";
+import { parseSaveTables, type SaveTables } from "./saveFile";
+import { parseStrings, readBsaFile } from "./strings";
+import { warn } from "../../warnings";
+
+export interface NameSources {
+  /** The game's Data folder. */
+  dataDir: string;
+  /** Lower-case game language, as in the .strings file names ("french"). */
+  language: string;
+  /** Latest .ess of the character; needed for references to forms added by mods. */
+  savePath?: string;
+}
+
+export interface FormKey {
+  plugin: string;
+  objectId: number;
+}
+
+interface NamesCache {
+  version: number;
+  signature: string;
+  /** "plugin|objectId" -> name, or null when the record has none. */
+  names: Record<string, string | null>;
+}
+
+const CACHE_VERSION = 1;
+const FIRST_PLUGIN = "Skyrim.esm";
+const INTERFACE_ARCHIVE = "Skyrim - Interface.bsa";
+const DSD_DIR = ["SKSE", "Plugins", "DynamicStringDistributor"];
+const PLUGIN_FILE = /\.es[mpl]$/i;
+const MASTER_FILE = /\.esm$/i;
+/** Records a save's place EditorID can point to: interior cells and worldspaces. */
+const PLACE_TYPES = new Set(["CELL", "WRLD"]);
+/** What the game shows, and puts in save headers, for a place without a name. */
+export const UNNAMED_PLACE = "???";
+/** DSD entry type of quest objective texts; their "index" is the objective's. */
+const OBJECTIVE_TYPE = "QUST NNAM";
+const REF_FORM_TABLE = 0;
+const REF_FIRST_PLUGIN = 1;
+const LIGHT_INDEX = 0xfe;
+const CREATED_INDEX = 0xff;
+/** References, templates: how many records to follow before giving up. */
+const MAX_DEPTH = 4;
+
+export const keyOf = ({ plugin, objectId }: FormKey) => `${plugin.toLowerCase()}|${objectId.toString(16)}`;
+
+/** Plugin and object id a RefID ("42BF9E") points to; null for created or unknown forms. */
+export function refIdToForm(refId: string, tables?: SaveTables): FormKey | null {
+  const value = parseInt(refId, 16);
+  if (refId.length !== 6 || Number.isNaN(value)) return null;
+  return formOfRefId(value, tables);
+}
+
+/** Same as refIdToForm, from the 24-bit value. */
+export function formOfRefId(value: number, tables?: SaveTables): FormKey | null {
+  const kind = value >>> 22;
+  const payload = value & 0x3fffff;
+  if (kind === REF_FIRST_PLUGIN) return { plugin: tables?.plugins[0] ?? FIRST_PLUGIN, objectId: payload };
+  if (kind !== REF_FORM_TABLE || !tables || payload === 0) return null;
+  const formId = tables.formIds[payload - 1];
+  if (formId === undefined) return null;
+  const index = formId >>> 24;
+  if (index === CREATED_INDEX) return null;
+  if (index === LIGHT_INDEX) {
+    const plugin = tables.lightPlugins[(formId >>> 12) & 0xfff];
+    return plugin ? { plugin, objectId: formId & 0xfff } : null;
+  }
+  const plugin = tables.plugins[index];
+  return plugin ? { plugin, objectId: formId & 0xffffff } : null;
+}
+
+/** Reads plugins, strings and translations on demand, each at most once. */
+class NameReader {
+  private plugins = new Map<string, Promise<Plugin | null>>();
+  private strings = new Map<string, Promise<Map<number, string> | null>>();
+  private translations = new Map<string, Promise<Map<string, string>>>();
+
+  constructor(
+    private io: Io,
+    private sources: NameSources,
+    /** Lower-case plugin name -> DSD folder name. */
+    private dsdFolders: Map<string, string>,
+  ) {}
+
+  async name(form: FormKey, depth = 0): Promise<string | null> {
+    if (depth > MAX_DEPTH) return null;
+    const plugin = await this.plugin(form.plugin);
+    const record = plugin && (await readRecord(plugin, form.objectId));
+    if (!plugin || !record) return null;
+    const field = (type: string) => record.subrecords.find((s) => s.type === type)?.data;
+
+    const base = field("NAME");
+    if ((record.type === "ACHR" || record.type === "REFR") && base) {
+      return this.name(originOf(plugin, new DataView(base.buffer, base.byteOffset).getUint32(0, true)), depth + 1);
+    }
+    const name = (await this.translation(form, record)) ?? (await this.text(plugin, field("FULL")));
+    if (name) return name;
+    // NPCs built from a template may take their name from it.
+    const template = field("TPLT");
+    if (record.type === "NPC_" && template) {
+      return this.name(originOf(plugin, new DataView(template.buffer, template.byteOffset).getUint32(0, true)), depth + 1);
+    }
+    return null;
+  }
+
+  private plugin(name: string): Promise<Plugin | null> {
+    const key = name.toLowerCase();
+    if (!this.plugins.has(key)) {
+      const path = joinPath(this.sources.dataDir, name);
+      this.plugins.set(
+        key,
+        this.io.exists(path).then(async (found) => (found ? parsePlugin(name, await this.io.readBytes(path)) : null)),
+      );
+    }
+    return this.plugins.get(key)!;
+  }
+
+  /** Display text of a quest objective: DSD translation, else the NNAM after its QOBJ. */
+  async objective(form: FormKey, index: number): Promise<string | null> {
+    const translated = await this.translated(form, `${OBJECTIVE_TYPE}|${form.objectId}|${index}`);
+    if (translated) return translated;
+    const plugin = await this.plugin(form.plugin);
+    const record = plugin && (await readRecord(plugin, form.objectId));
+    if (!plugin || record?.type !== "QUST") return null;
+    let current: number | null = null;
+    for (const { type, data } of record.subrecords) {
+      if (type === "QOBJ") current = new DataView(data.buffer, data.byteOffset).getUint16(0, true);
+      else if (type === "NNAM" && current === index) return this.text(plugin, data);
+    }
+    return null;
+  }
+
+  /**
+   * The CELL or WRLD record each EditorID (lower case) is defined by, found by scanning
+   * the plugins of the Data folder, masters first, until all are found. Reads the whole
+   * folder in the worst case (seconds), so callers cache the result.
+   */
+  async findPlaces(editorIds: Set<string>): Promise<Map<string, FormKey>> {
+    const found = new Map<string, FormKey>();
+    const wanted = new Set(editorIds);
+    const { dataDir } = this.sources;
+    const files = (await this.io.listDir(dataDir))
+      .filter((e) => !e.isDir && PLUGIN_FILE.test(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => Number(!MASTER_FILE.test(a)) - Number(!MASTER_FILE.test(b)));
+    for (const name of files) {
+      if (wanted.size === 0) break;
+      let plugin: Plugin;
+      try {
+        // Not kept in `plugins`: that would hold the whole Data folder in memory.
+        plugin = parsePlugin(name, await this.io.readBytes(joinPath(dataDir, name)));
+      } catch (error) {
+        warn("names", "Unreadable plugin", error, name);
+        continue;
+      }
+      for (const objectId of plugin.ownRecords.keys()) {
+        if (!PLACE_TYPES.has(ownRecordType(plugin, objectId) ?? "")) continue;
+        const editorId = (await readRecord(plugin, objectId))?.subrecords.find((s) => s.type === "EDID");
+        const key = editorId && zstring(editorId.data).toLowerCase();
+        if (key && wanted.delete(key)) found.set(key, { plugin: name, objectId });
+      }
+    }
+    return found;
+  }
+
+  /** Text field (FULL, NNAM…): inline, or a string id in localized plugins. */
+  private async text(plugin: Plugin, field: Uint8Array | undefined): Promise<string | null> {
+    if (!field || field.length === 0) return null;
+    if (!plugin.isLocalized) return zstring(field) || null;
+    const id = new DataView(field.buffer, field.byteOffset).getUint32(0, true);
+    return (await this.stringsOf(plugin.name))?.get(id) || null;
+  }
+
+  /** Loose Strings folder first, then the interface archive, then the plugin's own archive. */
+  private stringsOf(pluginName: string): Promise<Map<number, string> | null> {
+    const stem = pluginName.replace(PLUGIN_FILE, "");
+    const file = `${stem}_${this.sources.language}.strings`;
+    const key = file.toLowerCase();
+    if (!this.strings.has(key)) {
+      const { dataDir } = this.sources;
+      const load = async () => {
+        const loose = joinPath(dataDir, "Strings", file);
+        if (await this.io.exists(loose)) return parseStrings(await this.io.readBytes(loose));
+        for (const archive of [INTERFACE_ARCHIVE, `${stem}.bsa`]) {
+          const path = joinPath(dataDir, archive);
+          if (!(await this.io.exists(path))) continue;
+          const bytes = await readBsaFile(this.io, path, `strings\\${file}`);
+          if (bytes) return parseStrings(bytes);
+        }
+        return null;
+      };
+      this.strings.set(key, load());
+    }
+    return this.strings.get(key)!;
+  }
+
+  /** DSD text of the record's name, from the folder of the plugin that defines it. */
+  private translation(form: FormKey, record: PluginRecord): Promise<string | null> {
+    return this.translated(form, `${record.type} FULL|${form.objectId}`);
+  }
+
+  private async translated(form: FormKey, key: string): Promise<string | null> {
+    const plugin = form.plugin.toLowerCase();
+    if (!this.translations.has(plugin)) this.translations.set(plugin, this.loadTranslations(form.plugin));
+    return (await this.translations.get(plugin)!).get(key) ?? null;
+  }
+
+  private async loadTranslations(plugin: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const folderName = this.dsdFolders.get(plugin.toLowerCase());
+    if (!folderName) return out;
+    const folder = joinPath(this.sources.dataDir, ...DSD_DIR, folderName);
+    for (const file of await this.io.listDir(folder)) {
+      if (file.isDir || !file.name.toLowerCase().endsWith(".json")) continue;
+      const text = await this.io.readText(joinPath(folder, file.name));
+      let entries: unknown;
+      try {
+        entries = JSON.parse((text ?? "").replace(/^\uFEFF/, ""));
+      } catch (error) {
+        warn("names", "Unreadable DSD translation", error, file.name);
+        continue;
+      }
+      if (!Array.isArray(entries)) continue;
+      for (const e of entries as { form_id?: string; type?: string; string?: string; index?: number }[]) {
+        const isObjective = e.type === OBJECTIVE_TYPE && typeof e.index === "number";
+        if (!e.form_id || !(e.type?.endsWith(" FULL") || isObjective) || !e.string) continue;
+        const [hex, owner] = e.form_id.split("|");
+        if (owner?.toLowerCase() !== plugin.toLowerCase()) continue;
+        const objectId = parseInt(hex, 16) & 0xffffff;
+        out.set(isObjective ? `${e.type}|${objectId}|${e.index}` : `${e.type}|${objectId}`, e.string);
+      }
+    }
+    return out;
+  }
+}
+
+async function listDirIfExists(io: Io, path: string) {
+  return (await io.exists(path)) ? io.listDir(path) : [];
+}
+
+/**
+ * Names and objective texts of records, cached in the app data while the plugins, their
+ * translations and the language stay the same. Call `save` when done.
+ */
+export class GameNames {
+  private isChanged = false;
+
+  private constructor(
+    private io: Io,
+    private cachePath: string,
+    private cache: NamesCache,
+    private reader: NameReader,
+  ) {}
+
+  /** null when the Data folder holds no Skyrim.esm. */
+  static async open(io: Io, sources: NameSources): Promise<GameNames | null> {
+    const { dataDir } = sources;
+    if (!(await io.exists(joinPath(dataDir, FIRST_PLUGIN)))) return null;
+    const dsdEntries = await listDirIfExists(io, joinPath(dataDir, ...DSD_DIR));
+    const dsdFolders = new Map(dsdEntries.filter((e) => e.isDir).map((e) => [e.name.toLowerCase(), e.name]));
+    const plugins = (await io.listDir(dataDir))
+      .filter((e) => !e.isDir && PLUGIN_FILE.test(e.name))
+      .map((e) => `${e.name.toLowerCase()}:${e.size}:${e.mtimeMs}`)
+      .sort();
+    const signature = await sha256(
+      JSON.stringify([CACHE_VERSION, sources.language, plugins, dsdEntries.map((e) => `${e.name}:${e.mtimeMs}`).sort()]),
+    );
+    const cachePath = joinPath(io.dataDir, "cache", "skyrim-se-names.json");
+    let cache: NamesCache = { version: CACHE_VERSION, signature, names: {} };
+    try {
+      const stored = JSON.parse((await io.readText(cachePath)) ?? "null") as NamesCache | null;
+      if (stored?.version === CACHE_VERSION && stored.signature === signature) cache = stored;
+    } catch (error) {
+      warn("cache", "Unreadable name cache; it will be rebuilt", error);
+    }
+    return new GameNames(io, cachePath, cache, new NameReader(io, sources, dsdFolders));
+  }
+
+  name(form: FormKey): Promise<string | null> {
+    return this.cached(keyOf(form), () => this.reader.name(form));
+  }
+
+  objective(form: FormKey, index: number): Promise<string | null> {
+    return this.cached(`${keyOf(form)}#${index}`, () => this.reader.objective(form, index));
+  }
+
+  /**
+   * Display names of places known only by EditorID (the cell part of a save's file name).
+   * null for a place without a name ("???") or found in no plugin. EditorIDs not yet in
+   * the cache cost one scan of the plugins, shared by all of them.
+   */
+  async placeNames(editorIds: string[]): Promise<Map<string, string | null>> {
+    const key = (editorId: string) => `place:${editorId.toLowerCase()}`;
+    const missing = new Set(editorIds.filter((id) => !(key(id) in this.cache.names)).map((id) => id.toLowerCase()));
+    if (missing.size > 0) {
+      const forms = await this.reader.findPlaces(missing);
+      for (const editorId of missing) {
+        const form = forms.get(editorId);
+        const name = form ? await this.name(form) : null;
+        this.cache.names[key(editorId)] = name && name !== UNNAMED_PLACE ? name : null;
+        this.isChanged = true;
+      }
+    }
+    return new Map(editorIds.map((id) => [id, this.cache.names[key(id)]]));
+  }
+
+  async save(): Promise<void> {
+    if (this.isChanged) await this.io.writeText(this.cachePath, JSON.stringify(this.cache));
+    this.isChanged = false;
+  }
+
+  private async cached(key: string, read: () => Promise<string | null>): Promise<string | null> {
+    if (!(key in this.cache.names)) {
+      this.cache.names[key] = await read();
+      this.isChanged = true;
+    }
+    return this.cache.names[key];
+  }
+}
+
+/**
+ * Fills in, in place, the speaker of entries that have none and the place of every entry.
+ * A speaker named by Dialogue History is kept: mods may rename NPCs during play.
+ */
+export async function resolveDialogueNames(io: Io, sources: NameSources, entries: DialogueEntry[]): Promise<void> {
+  const refs = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.speaker && entry.speakerId) refs.add(entry.speakerId);
+    if (entry.locationId) refs.add(entry.locationId);
+  }
+  if (refs.size === 0) return;
+  const names = await GameNames.open(io, sources);
+  if (!names) return;
+  const needsTables = [...refs].some((ref) => parseInt(ref, 16) >>> 22 === REF_FORM_TABLE);
+  let tables: SaveTables | undefined;
+  if (needsTables && sources.savePath) {
+    try {
+      tables = parseSaveTables(await io.readBytes(sources.savePath));
+    } catch (error) {
+      warn("names", "Unreadable form table in the save", error);
+    }
+  }
+
+  const nameOfRef = new Map<string, string | null>();
+  for (const ref of refs) {
+    const form = refIdToForm(ref, tables);
+    if (form) nameOfRef.set(ref, await names.name(form));
+  }
+  await names.save();
+
+  for (const entry of entries) {
+    if (!entry.speaker && entry.speakerId) entry.speaker = nameOfRef.get(entry.speakerId) ?? undefined;
+    if (entry.locationId) entry.location = nameOfRef.get(entry.locationId) ?? undefined;
+  }
+}
+
+/** The game's Data folder, found through Steam's library list; null when not found. */
+export async function findDataDir(io: Io): Promise<string | null> {
+  const gameDir = await findSteamGame(io, "Skyrim Special Edition", ["Data", FIRST_PLUGIN]);
+  return gameDir && joinPath(gameDir, "Data");
+}
+
+/** Game language from sLanguage in Skyrim.ini ("FRENCH" -> "french"); English by default. */
+export async function readGameLanguage(io: Io, documentsDir: string): Promise<string> {
+  const ini = await io.readText(joinPath(documentsDir, "Skyrim.ini"));
+  return /^\s*sLanguage\s*=\s*(\w+)/im.exec(ini ?? "")?.[1].toLowerCase() ?? "english";
+}

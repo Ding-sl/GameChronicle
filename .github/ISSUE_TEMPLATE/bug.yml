@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public. **Do not attach saves, exports or chronicles**, and
+        hide your character's and your Windows user name in screenshots.
+        For a security problem, use the repository's Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  # The app fills in `version` from the address (src-tauri/src/links.rs): keep its id.
+  - type: input
+    id: version
+    attributes:
+      label: Game Chronicle version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game, and its version if you know it
+  - type: input
+    id: service
+    attributes:
+      label: Writing service and model
+      placeholder: Claude, LM Studio with…
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: >-
+        In the app: Settings, Open diagnostics, Run diagnostics, Copy the report. It
+        leaves out the names of your playthroughs and of your home folder; read it
+        through before posting it.

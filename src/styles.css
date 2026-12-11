@@ -1,0 +1,1525 @@
+/*
+ * Colours: four palettes (`data-palette` on <html>: gold by default, frost, forest,
+ * blood), each dark (default) and light (`data-theme="light"`), both set by
+ * useAppearance. A palette block sets every colour variable; `color-scheme` comes from
+ * the theme. Contrast (WCAG 2.2) of all eight is checked by `npm run contrast`, see
+ * docs/accessibility.md: every text pair 4.5:1+, focus ring and control borders 3:1+.
+ */
+:root {
+  --bg: #16130f;
+  --panel: #211c16;
+  --border: #3a3127;
+  --control-border: #857059;
+  --text: #e8e0d2;
+  --muted: #a39683;
+  --accent: #d4a85a;
+  --danger-bg: #9a3b27;
+  --danger-text: #e0846c;
+  --on-danger: #e8e0d2;
+  --focus: #f2c879;
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--bg);
+}
+
+:root[data-theme="light"] {
+  --bg: #f5efe3;
+  --panel: #fffaf2;
+  --border: #ddd1bd;
+  --control-border: #8c7a64;
+  --text: #2b231b;
+  --muted: #665848;
+  --accent: #87561a;
+  --danger-bg: #a3402b;
+  --danger-text: #a3341f;
+  --on-danger: #ffffff;
+  --focus: #a8670c;
+  color-scheme: light;
+}
+
+/* Frost: cold blues and greys. */
+:root[data-palette="frost"] {
+  --bg: #10151b;
+  --panel: #18202a;
+  --border: #2c3946;
+  --control-border: #6d8296;
+  --text: #dde6ee;
+  --muted: #93a4b5;
+  --accent: #8cc4e8;
+  --danger-bg: #9a3b37;
+  --danger-text: #e8877e;
+  --on-danger: #f2f2f2;
+  --focus: #b5dcf5;
+}
+
+:root[data-palette="frost"][data-theme="light"] {
+  --bg: #eef2f6;
+  --panel: #fbfdff;
+  --border: #cfd9e2;
+  --control-border: #6f8395;
+  --text: #17212b;
+  --muted: #4f6070;
+  --accent: #1f5f8f;
+  --danger-bg: #a33a33;
+  --danger-text: #a3322b;
+  --on-danger: #ffffff;
+  --focus: #2b77b0;
+}
+
+/* Forest: dark greens and moss. */
+:root[data-palette="forest"] {
+  --bg: #11160f;
+  --panel: #1a2118;
+  --border: #2f3a2b;
+  --control-border: #6f8564;
+  --text: #e1e8d8;
+  --muted: #9aa88e;
+  --accent: #9fcf7a;
+  --danger-bg: #9a3b27;
+  --danger-text: #e0846c;
+  --on-danger: #f0ece0;
+  --focus: #c3e89f;
+}
+
+:root[data-palette="forest"][data-theme="light"] {
+  --bg: #f0f3ea;
+  --panel: #fbfcf7;
+  --border: #d3dccb;
+  --control-border: #73866a;
+  --text: #1c2618;
+  --muted: #56654d;
+  --accent: #3e6b25;
+  --danger-bg: #a3402b;
+  --danger-text: #a3341f;
+  --on-danger: #ffffff;
+  --focus: #4f8a2e;
+}
+
+/* Blood and ash: deep reds and charcoal. */
+:root[data-palette="blood"] {
+  --bg: #141213;
+  --panel: #1e1b1c;
+  --border: #383234;
+  --control-border: #85707a;
+  --text: #e8e2e2;
+  --muted: #a89c9e;
+  --accent: #e3746a;
+  --danger-bg: #9a2f24;
+  --danger-text: #ff9a8f;
+  --on-danger: #f5e9e7;
+  --focus: #f2b8b0;
+}
+
+:root[data-palette="blood"][data-theme="light"] {
+  --bg: #f4f0ef;
+  --panel: #fdfbfa;
+  --border: #ddd3d1;
+  --control-border: #8a7575;
+  --text: #241b1b;
+  --muted: #615252;
+  --accent: #9b2a22;
+  --danger-bg: #8f2a20;
+  --danger-text: #9b2a1f;
+  --on-danger: #ffffff;
+  --focus: #b8463c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+/* Widths in rem: they grow with the text size setting. The page is the container the
+   chronicle layout queries, so its breakpoint follows the text size too. */
+.page {
+  container-type: inline-size;
+  max-width: 53.75rem;
+  margin: 0 auto;
+  /* The bottom menu covers the last few rem of the window: the page ends above it. */
+  padding: 1.25rem 1.75rem 8rem;
+}
+
+h1,
+h2,
+h3,
+h4.collapsible {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: normal;
+  margin: 0 0 0.5rem;
+}
+
+h1 {
+  font-size: 2rem;
+  color: var(--accent);
+}
+
+h2 {
+  font-size: 1.3rem;
+}
+
+.section-title {
+  margin-top: 1.75rem;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.error {
+  color: var(--danger-text);
+  white-space: pre-wrap;
+}
+
+/* Visible only to assistive technologies. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Headings receive focus programmatically only; no ring for them. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+button {
+  font: inherit;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.875rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.ghost {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--control-border);
+}
+
+button.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+  color: var(--on-danger);
+}
+
+button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 44 px at the normal text size: comfortable pointer target (WCAG 2.5.5); it follows
+     the text size but never goes below the 24 px minimum (WCAG 2.5.8). */
+  min-width: max(24px, 2.75rem);
+  min-height: max(24px, 2.75rem);
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+}
+
+button.icon-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--control-border);
+}
+
+button.icon-button.is-danger:hover:not(:disabled) {
+  color: var(--danger-text);
+}
+
+/* An icon with a count next to it ("Versions précédentes"). */
+button.icon-button.has-text {
+  gap: 0.25rem;
+  padding: 0 0.625rem;
+  border-radius: 1.375rem;
+}
+
+.icon-count {
+  font-size: 0.9rem;
+}
+
+/* IconButton.tsx: the label under an icon, on hover and keyboard focus. The wrapper holds
+   both, so the pointer can move onto the label without it closing (WCAG 1.4.13). */
+.icon-button-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tooltip {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: 20;
+  margin-top: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 0.25rem;
+  pointer-events: auto;
+}
+
+/* Covers the gap between the button and its label: the pointer may cross it. */
+.tooltip::before {
+  content: "";
+  position: absolute;
+  inset: -0.25rem 0;
+}
+
+.tooltip.is-above {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 0.25rem;
+}
+
+.tooltip[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .tooltip {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+}
+
+/* BottomNav.tsx: the main menu, fixed at the bottom of the window. */
+.bottom-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.bottom-nav ul {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  list-style: none;
+}
+
+.bottom-nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 6.5rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.875rem;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-top: 3px solid transparent;
+  border-radius: 0;
+  font-size: 0.9rem;
+}
+
+.bottom-nav button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+/* The current entry: accent colour and a bar above, not colour alone. */
+.bottom-nav button[aria-current="page"] {
+  color: var(--accent);
+  border-top-color: var(--accent);
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .bottom-nav {
+    border-top: 1px solid CanvasText;
+  }
+
+  .bottom-nav button[aria-current="page"] {
+    border-top-color: Highlight;
+  }
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.about-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.about-links button.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  text-align: left;
+}
+
+.choice {
+  display: flex;
+  gap: 0.625rem;
+  align-items: baseline;
+  margin: 0.5rem 0;
+  cursor: pointer;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+}
+
+.text-input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  width: 100%;
+}
+
+.text-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+fieldset.card {
+  min-width: 0;
+}
+
+legend {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.3rem;
+  padding: 0 0.375rem;
+}
+
+/* A group of choices inside a card's fieldset. */
+fieldset.subgroup {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: none;
+}
+
+fieldset.subgroup legend {
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0;
+}
+
+.screen-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings .actions {
+  margin-top: 1rem;
+}
+
+.tiles,
+.characters {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.tiles {
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+
+.tile,
+.character {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: left;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--control-border);
+  padding: 1rem 1.125rem;
+}
+
+.tile:hover,
+.character:hover {
+  border-color: var(--accent);
+}
+
+/* Games screen (GameHub.tsx): a menu of four screens and the sort menu, then tiles or
+   table rows. */
+.hub-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.hub-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.375rem;
+}
+
+.hub-sort select {
+  font: inherit;
+  min-height: 2.25rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.hub-tabs [role="tab"] {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+}
+
+.hub-tabs [role="tab"]:hover {
+  color: var(--accent);
+}
+
+/* The current screen: accent colour, a bar under it and bold, not colour alone. */
+.hub-tabs [role="tab"][aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .hub-tabs [role="tab"][aria-selected="true"] {
+    border-bottom-color: Highlight;
+  }
+}
+
+ul.tiles,
+.game-rows {
+  list-style: none;
+  padding: 0;
+}
+
+.game-card {
+  position: relative;
+  display: flex;
+}
+
+.game-card > .tile {
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+  padding: 0;
+}
+
+.tile-art {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.tile-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+}
+
+/* A tile's actions, over its image: shown on hover and on keyboard focus, the image then
+   blurred behind them. Clicks between the icons still reach the tile. */
+.tile-actions {
+  position: absolute;
+  inset: 1px 1px auto;
+  aspect-ratio: 460 / 215;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.game-card:hover .tile-actions,
+.game-card:focus-within .tile-actions {
+  opacity: 1;
+}
+
+.tile-actions .icon-button-wrap {
+  pointer-events: auto;
+}
+
+.tile-actions button.icon-button {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--control-border);
+}
+
+.tile-art .game-art {
+  transition: filter 0.15s ease;
+}
+
+.game-card:hover .tile-art .game-art,
+.game-card:focus-within .tile-art .game-art {
+  filter: blur(6px) brightness(0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-actions,
+  .tile-art .game-art {
+    transition: none;
+  }
+}
+
+/* Table rendering: icon, title, then the actions, always shown. */
+.game-row {
+  display: grid;
+  grid-template-columns: var(--game-icon, 2rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.375rem 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.game-row .tile-text {
+  padding: 0;
+}
+
+.game-row .tile-title {
+  font-size: 1.1rem;
+  text-align: left;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1.125rem 1rem;
+}
+
+/* GameArt.tsx: the game's image at the top of its tile. */
+.game-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.game-art.is-banner {
+  aspect-ratio: 460 / 215;
+}
+
+.game-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A logo or an icon on a banner: shown whole, centred, never stretched past its size. */
+.game-art.is-logo img {
+  width: 40%;
+  height: auto;
+  max-height: 70%;
+  object-fit: contain;
+}
+
+/* A square icon of the size chosen in the settings, with no frame around it. */
+.game-art.is-icon {
+  flex: none;
+  width: var(--game-icon, 2rem);
+  height: var(--game-icon, 2rem);
+  background: none;
+  border: none;
+}
+
+.game-art.is-icon img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+/* GameHub.tsx: "Ajouter un jeu", last of each screen, a dashed frame around a plus. */
+.add-game > .tile {
+  border-style: dashed;
+}
+
+.add-game-art {
+  color: var(--accent);
+}
+
+.add-game-art.is-banner svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+.add-game-art.is-icon svg {
+  width: 70%;
+  height: 70%;
+}
+
+.game-art.is-initials {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 3rem;
+  color: var(--accent);
+}
+
+.game-art.is-icon.is-initials {
+  font-size: calc(var(--game-icon, 2rem) * 0.4);
+  background: var(--panel);
+  border-radius: 0.25rem;
+}
+
+/* Chronicle: the game's wide store image, a discreet band under the title. */
+.chronicle-hero {
+  display: block;
+  width: 100%;
+  height: clamp(4rem, 14cqi, 9rem);
+  margin: 0.5rem 0;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  opacity: 0.85;
+}
+
+.tile-title,
+.character-name {
+  font-family: Georgia, serif;
+  font-size: 1.25rem;
+  color: var(--accent);
+}
+
+.character.is-default {
+  border-color: var(--accent);
+}
+
+.chronicle-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem 1.25rem;
+  margin: 0.875rem 0;
+}
+
+.wip {
+  margin-top: 2.5rem;
+  padding: 3rem 2rem;
+  text-align: center;
+  border-color: var(--accent);
+}
+
+.wip-title {
+  font-family: Georgia, serif;
+  font-size: 2.2rem;
+  color: var(--accent);
+  margin: 0 0 0.75rem;
+}
+
+.wip-title::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: wip-dots 1.5s steps(4, end) infinite;
+}
+
+@keyframes wip-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wip-title::after {
+    animation: none;
+    content: "…";
+  }
+}
+
+.wip button {
+  margin-top: 1rem;
+  font-size: 1.1rem;
+  padding: 0.5rem 1.75rem;
+}
+
+button.link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.where-now {
+  border-color: var(--accent);
+}
+
+.where-now ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.episode > .collapsible {
+  font-size: 1.2rem;
+}
+
+/* Heading that collapses its section: the whole title is the button. */
+button.disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  /* 44 px: comfortable pointer target (WCAG 2.5.5). */
+  min-height: 2.75rem;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0.25rem;
+}
+
+.disclosure-icon {
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 0.15em;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  /* Points right when closed, down when open. */
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.disclosure[aria-expanded="true"] .disclosure-icon {
+  transform: rotate(45deg);
+}
+
+.disclosure:hover .disclosure-label {
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+}
+
+.episode .disclosure-label,
+.chapter > .collapsible .disclosure-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.625rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-icon {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .disclosure-icon {
+    border-color: CanvasText;
+  }
+}
+
+.chapter {
+  margin: 1.25rem 0;
+}
+
+.chapter > .collapsible {
+  font-size: 1.3rem;
+}
+
+.chapter-number {
+  color: var(--accent);
+}
+
+.chapter > .summary {
+  margin: 0 0 0.625rem;
+}
+
+/* Episodes of an open chapter, set off by a rule on the left. */
+.chapter-episodes {
+  padding-left: 0.875rem;
+  border-left: 2px solid var(--border);
+}
+
+.episode-number {
+  color: var(--accent);
+  font-size: 0.95rem;
+}
+
+.badge {
+  font-family: "Segoe UI", sans-serif;
+  font-size: 0.75rem;
+  color: var(--bg);
+  background: var(--muted);
+  border-radius: 0.625rem;
+  padding: 0.0625rem 0.5rem;
+}
+
+.meta {
+  margin: 0 0 0.5rem;
+}
+
+.summary {
+  margin: 0 0 0.625rem;
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  resize: vertical;
+}
+
+@media (forced-colors: active) {
+  button.icon-button,
+  .card {
+    border: 1px solid CanvasText;
+  }
+}
+
+.note-orphan {
+  border-left: 3px solid var(--border);
+  padding-left: 0.625rem;
+}
+
+/* To-do list ("À faire" and the tasks of each episode). */
+.todos {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.todo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.todo:last-child {
+  border-bottom: none;
+}
+
+.todo-main {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+  flex: 1 1 20rem;
+}
+
+.todo-main input[type="checkbox"] {
+  /* With the label, the target stays well above 24 px (WCAG 2.5.8). */
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  transform: translateY(0.15rem);
+}
+
+.todo-main label {
+  cursor: pointer;
+}
+
+.todo.is-done .todo-main label {
+  color: var(--muted);
+}
+
+.todo-meta,
+.todo-confirm,
+.card-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.875rem;
+  font-size: 0.9rem;
+}
+
+.todo-meta button.danger,
+.todo-meta button.ghost {
+  padding: 0.125rem 0.625rem;
+}
+
+.todo .todo-form {
+  flex: 1 1 100%;
+}
+
+.todo-form .actions {
+  margin-top: 0.25rem;
+}
+
+.todo-form .field {
+  margin: 0.5rem 0;
+}
+
+.todo-done summary {
+  margin-top: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.episode-todos h4,
+.episode-todos h5 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: normal;
+  font-size: 1rem;
+  margin: 0.75rem 0 0;
+}
+
+.card-links {
+  margin-top: 0.5rem;
+}
+
+.where-now li {
+  margin: 0.125rem 0;
+}
+
+.written-at {
+  margin: -0.25rem 0 0.625rem;
+  font-size: 0.8rem;
+}
+
+/* Chronicle: one column (search, contents and quests above "Statut"), then a
+   sidebar on the left when the page's content is wide enough (a window of about 1000 px at
+   100 % zoom and text size; at 200 % zoom or with larger text it goes back on top). */
+.page:has(.chronicle-layout) {
+  max-width: 73.75rem;
+}
+
+/* A game opened from the games screen: the sidebar, then its page or chronicle. */
+.page:has(.game-view) {
+  max-width: 92rem;
+}
+
+.game-view {
+  display: grid;
+  /* Narrow enough to leave a chronicle its two columns in a window about 1300 px wide. */
+  grid-template-columns: 14rem minmax(0, 1fr);
+  column-gap: 1.5rem;
+  align-items: start;
+}
+
+.game-view.is-narrow {
+  display: block;
+}
+
+/* The chronicle inside queries the panel's width, not the page's. */
+.game-panel {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.game-nav {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 7rem);
+  overflow-y: auto;
+  /* The scroll box clips what overflows it: room for the focus ring (3 px + 2 px offset). */
+  padding: 0.375rem 0.5rem 0.375rem 0.375rem;
+}
+
+.game-view.is-narrow .game-nav {
+  position: static;
+  max-height: none;
+  margin-bottom: 1rem;
+}
+
+.game-nav-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+}
+
+.game-nav-tab {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+}
+
+.game-nav-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.game-nav-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.game-nav-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.game-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.game-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: 0.25rem;
+}
+
+.game-nav-item span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.game-nav-item:hover:not(:disabled) {
+  background: var(--panel);
+}
+
+/* The open game: accent colour, a bar and bold, not colour alone. */
+.game-nav-item[aria-current="page"] {
+  color: var(--accent);
+  background: var(--panel);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .game-nav-item[aria-current="page"] {
+    border-left-color: Highlight;
+  }
+}
+
+/* GameDetail.tsx: a game's page. */
+.game-detail-art {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.game-detail-art img {
+  display: block;
+  width: 100%;
+  height: clamp(8rem, 28cqi, 18rem);
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+
+.game-detail-art.is-logo {
+  display: flex;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--panel);
+  border-radius: 0.5rem;
+}
+
+.game-detail-art.is-logo img {
+  width: auto;
+  height: 8rem;
+  object-fit: contain;
+}
+
+.game-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.game-detail-title {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.game-detail-title h1 {
+  margin: 0;
+}
+
+.game-detail h2 {
+  margin-top: 1.5rem;
+}
+
+.game-facts {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0.5rem 0;
+}
+
+.game-facts div {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.game-facts dt {
+  color: var(--muted);
+}
+
+.game-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 52rem) {
+  .chronicle-layout {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    column-gap: 1.75rem;
+  }
+
+  .chronicle-top {
+    grid-column: 1 / -1;
+  }
+
+  .chronicle-sidebar {
+    align-self: start;
+  }
+}
+
+/* Sidebar cards: a collapsed heading stays compact. */
+.chronicle-sidebar .card > .collapsible {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.chronicle-sidebar .card > [id$="-content"] {
+  margin-top: 0.5rem;
+}
+
+.search label {
+  display: block;
+  margin-bottom: 0.375rem;
+}
+
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search .muted {
+  margin: 0.375rem 0 0;
+  font-size: 0.8rem;
+}
+
+/* Search matches: the primary button colours, already checked for contrast. */
+mark {
+  color: var(--bg);
+  background: var(--accent);
+  border-radius: 0.125rem;
+}
+
+@media (forced-colors: active) {
+  mark {
+    forced-color-adjust: none;
+    color: MarkText;
+    background: Mark;
+  }
+}
+
+.toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc-list .toc-list {
+  margin: 0.125rem 0 0.5rem;
+  padding-left: 0.875rem;
+  border-left: 2px solid var(--border);
+}
+
+.toc-list li {
+  padding: 0.125rem 0;
+}
+
+.toc-list button.link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.toc-chapter {
+  font-weight: 600;
+}
+
+.quest-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.quest-list li {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.quest-list li:last-child {
+  border-bottom: none;
+}
+
+.quest-list button.link {
+  /* Long quest names wrap inside the narrow column. */
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* Modal dialogs (Modal.tsx): quest details, confirmations. */
+.modal {
+  width: min(36rem, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.modal::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+.modal-body {
+  padding: 1.25rem 1.5rem;
+}
+
+.modal h2:focus {
+  outline: none;
+}
+
+.modal .actions {
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.versions-dialog {
+  width: min(42rem, calc(100vw - 32px));
+}
+
+.versions {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.versions li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.versions h3 {
+  font-size: 1.1rem;
+  margin: 0 0 0.25rem;
+}
+
+.versions p {
+  margin: 0 0 0.5rem;
+}
+
+.quest-dialog h3 {
+  font-size: 1.05rem;
+  margin-top: 0.75rem;
+}
+
+.quest-dialog ul {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.quest-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.quest-facts dt {
+  color: var(--muted);
+}
+
+.quest-facts dd {
+  margin: 0;
+}
+
+@media (max-width: 30rem) {
+  .quest-facts {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .modal {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Diagnostics: one line per check, its status in words beside the icon. */
+.checks {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.check {
+  display: flex;
+  gap: 0.625rem;
+  margin: 0.5rem 0;
+}
+
+.check-icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--accent);
+}
+
+.check.is-problem .check-icon,
+.check.is-problem strong {
+  color: var(--danger-text);
+}
+
+.check-body {
+  min-width: 0;
+  /* Long paths wrap instead of widening the card. */
+  overflow-wrap: anywhere;
+}
+
+.check-body p {
+  margin: 0;
+}
+
+.check-body details {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.connection-test {
+  margin-top: 0.75rem;
+}
+
+.settings button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.link.thread-add {
+  font-size: 0.85rem;
+  margin-left: 0.25rem;
+}
+
+button.link[aria-disabled="true"] {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Reached from a task link: show where the focus landed. */
+.collapsible:focus-visible {
+  outline-offset: 4px;
+}
+
+/* Chinese text: Segoe UI and Georgia have no Han glyphs, and the browser's fallback is an
+   old bitmap-era serif. Covers the whole interface in Chinese and Chinese recaps alike. */
+:lang(zh) {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+}

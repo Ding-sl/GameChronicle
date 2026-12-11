@@ -1,0 +1,1007 @@
+//! Thin file-system and process layer; all game logic lives in TypeScript (src/core).
+
+mod calls;
+mod claude;
+mod links;
+mod server;
+mod vault;
+
+use serde::Serialize;
+use std::fs;
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::time::UNIX_EPOCH;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirEntry {
+    name: String,
+    is_dir: bool,
+    size: u64,
+    mtime_ms: f64,
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&path).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let meta = entry.metadata().map_err(err)?;
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0.0, |d| d.as_millis() as f64);
+        entries.push(DirEntry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            is_dir: meta.is_dir(),
+            size: meta.len(),
+            mtime_ms,
+        });
+    }
+    Ok(entries)
+}
+
+/// Returns raw bytes (an ArrayBuffer on the JS side), from `offset` (default 0), optionally
+/// only `max_bytes` of them.
+#[tauri::command]
+fn read_bytes(
+    path: String,
+    max_bytes: Option<u64>,
+    offset: Option<u64>,
+) -> Result<tauri::ipc::Response, String> {
+    let mut file = fs::File::open(&path).map_err(err)?;
+    if let Some(start) = offset {
+        file.seek(SeekFrom::Start(start)).map_err(err)?;
+    }
+    let mut buffer = Vec::new();
+    match max_bytes {
+        Some(max) => file.take(max).read_to_end(&mut buffer),
+        None => (&file).read_to_end(&mut buffer),
+    }
+    .map_err(err)?;
+    Ok(tauri::ipc::Response::new(buffer))
+}
+
+/// Writes inside the app's data folder or a backup folder only (`check_writable`).
+#[tauri::command]
+fn write_text(app: tauri::AppHandle, path: String, text: String) -> Result<(), String> {
+    let target = Path::new(&path);
+    let tmp = PathBuf::from(format!("{path}.tmp"));
+    let app_data = app_data_dir(&app)?;
+    check_writable(target, &app_data)?;
+    check_writable(&tmp, &app_data)?; // a link there would be followed
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(err)?;
+    }
+    fs::write(&tmp, text).map_err(err)?;
+    fs::rename(&tmp, target).map_err(err)
+}
+
+/// Copies to the same places `write_text` writes to.
+#[tauri::command]
+fn copy_file(app: tauri::AppHandle, src: String, dst: String) -> Result<(), String> {
+    check_writable(Path::new(&dst), &app_data_dir(&app)?)?;
+    if let Some(parent) = Path::new(&dst).parent() {
+        fs::create_dir_all(parent).map_err(err)?;
+    }
+    fs::copy(&src, &dst).map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+fn path_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
+/// Keeps only the file name part of a suggested name: the user picks the folder.
+fn file_name_only(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect();
+    let name = name.trim().trim_matches('.');
+    if name.is_empty() { "chronicle.md".into() } else { name.into() }
+}
+
+/// Shows Windows' "Save as" dialog for one file type, then writes `text` where the user
+/// chose. Returns the path, or None when the dialog is cancelled. Nothing is written
+/// without the user picking the place.
+async fn save_with_dialog(
+    window: &tauri::Window,
+    suggested_name: &str,
+    filter: (&str, &str),
+    text: String,
+) -> Result<Option<String>, String> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_parent(window)
+        .set_file_name(file_name_only(suggested_name))
+        .add_filter(filter.0, &[filter.1])
+        .save_file()
+        .await;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    fs::write(&path, text).map_err(err)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// "Save as" for the Markdown export of a chronicle.
+#[tauri::command]
+async fn save_markdown_as(
+    window: tauri::Window,
+    suggested_name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    save_with_dialog(&window, &suggested_name, ("Markdown", "md"), text).await
+}
+
+/// "Save as" for the export of a game's app data (chronicles, notes, tasks).
+#[tauri::command]
+async fn save_json_as(
+    window: tauri::Window,
+    suggested_name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    save_with_dialog(&window, &suggested_name, ("JSON", "json"), text).await
+}
+
+/// An export file is a few megabytes at most; anything far larger is not one.
+const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Shows Windows' "Open" dialog for a JSON file and returns its text, or None when the
+/// dialog is cancelled. Only the file the user picked is read.
+#[tauri::command]
+async fn open_json_file(window: tauri::Window) -> Result<Option<String>, String> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("JSON", &["json"])
+        .pick_file()
+        .await;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file.path();
+    if fs::metadata(path).map_err(err)?.len() > MAX_IMPORT_BYTES {
+        return Err("the file is too large to be an export".into());
+    }
+    fs::read_to_string(path).map(Some).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryGame {
+    name: String,
+    path: String,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GameRegistry {
+    /// Steam's install folder, wherever it is.
+    steam_path: Option<String>,
+    /// %ProgramData%, where the Epic Games launcher keeps its manifests.
+    program_data: Option<String>,
+    gog_games: Vec<RegistryGame>,
+    /// Executables Windows recognized as games when they ran (Game Bar); may be stale.
+    recognized_exes: Vec<String>,
+    /// Programs in Windows' uninstall list that name their install folder (games and
+    /// everything else: the core keeps only folders that look like a game).
+    installed_programs: Vec<RegistryGame>,
+}
+
+/// Shows Windows' folder picker and returns the chosen folder, or None when cancelled.
+/// Nothing is read or written: the path is only handed to the core.
+#[tauri::command]
+async fn pick_folder(window: tauri::Window) -> Option<String> {
+    let picked = rfd::AsyncFileDialog::new().set_parent(&window).pick_folder().await?;
+    Some(picked.path().to_string_lossy().into_owned())
+}
+
+#[cfg(windows)]
+mod registry {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+    };
+    pub use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// String value `name` of `root\subkey`; None when missing.
+    pub fn string(root: HKEY, subkey: &str, name: &str) -> Option<String> {
+        let (subkey, name) = (wide(subkey), wide(name));
+        let mut size: u32 = 0;
+        // SAFETY: the first call only reports the size in bytes; the second writes at most
+        // that many bytes into a buffer of at least that size.
+        unsafe {
+            let (flags, no_type) = (RRF_RT_REG_SZ, std::ptr::null_mut());
+            let no_data = std::ptr::null_mut();
+            if RegGetValueW(root, subkey.as_ptr(), name.as_ptr(), flags, no_type, no_data, &mut size) != ERROR_SUCCESS {
+                return None;
+            }
+            let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+            let data = buffer.as_mut_ptr().cast();
+            if RegGetValueW(root, subkey.as_ptr(), name.as_ptr(), flags, no_type, data, &mut size) != ERROR_SUCCESS {
+                return None;
+            }
+            let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+            Some(String::from_utf16_lossy(&buffer[..len]))
+        }
+    }
+
+    /// Names of the subkeys of `root\path`; empty when the key is missing.
+    pub fn subkeys(root: HKEY, path: &str) -> Vec<String> {
+        let path = wide(path);
+        let mut names = Vec::new();
+        // SAFETY: the key handle is checked and closed; each name is written into a buffer
+        // whose length in characters is passed along (key names are at most 255).
+        unsafe {
+            let mut key: HKEY = std::ptr::null_mut();
+            if RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) != ERROR_SUCCESS {
+                return names;
+            }
+            let mut buffer = [0u16; 256];
+            use std::ptr::{null, null_mut};
+            for index in 0.. {
+                let mut len = buffer.len() as u32;
+                let name = buffer.as_mut_ptr();
+                let status = RegEnumKeyExW(key, index, name, &mut len, null(), null_mut(), null_mut(), null_mut());
+                if status != ERROR_SUCCESS {
+                    break;
+                }
+                names.push(String::from_utf16_lossy(&buffer[..len as usize]));
+            }
+            RegCloseKey(key);
+        }
+        names
+    }
+}
+
+/// Where Windows and the launchers record installed games. Reads fixed registry keys only
+/// (Steam's path, GOG's games, Windows' recognized games, Windows' uninstall list) and never
+/// writes; takes no input.
+#[tauri::command]
+fn read_game_registry() -> GameRegistry {
+    let mut found = GameRegistry {
+        program_data: std::env::var("ProgramData").ok(),
+        ..Default::default()
+    };
+    #[cfg(windows)]
+    {
+        use registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, string, subkeys};
+        found.steam_path = string(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath");
+        const GOG: &str = r"SOFTWARE\WOW6432Node\GOG.com\Games";
+        for id in subkeys(HKEY_LOCAL_MACHINE, GOG) {
+            let key = format!(r"{GOG}\{id}");
+            let name = string(HKEY_LOCAL_MACHINE, &key, "gameName");
+            let path = string(HKEY_LOCAL_MACHINE, &key, "path");
+            if let (Some(name), Some(path)) = (name, path) {
+                found.gog_games.push(RegistryGame { name, path });
+            }
+        }
+        const RECOGNIZED: &str = r"System\GameConfigStore\Children";
+        for id in subkeys(HKEY_CURRENT_USER, RECOGNIZED) {
+            let key = format!(r"{RECOGNIZED}\{id}");
+            if let Some(exe) = string(HKEY_CURRENT_USER, &key, "MatchedExeFullPath") {
+                found.recognized_exes.push(exe);
+            }
+        }
+        let uninstall = [
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ];
+        for (root, list) in uninstall {
+            for id in subkeys(root, list) {
+                let key = format!(r"{list}\{id}");
+                let name = string(root, &key, "DisplayName");
+                let path = string(root, &key, "InstallLocation").filter(|p| !p.trim().is_empty());
+                if let (Some(name), Some(path)) = (name, path) {
+                    found.installed_programs.push(RegistryGame { name, path });
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether a process with one of these executable names ("SkyrimSE.exe") is running.
+/// Only reads the process list; names are compared without case.
+#[tauri::command]
+fn is_process_running(names: Vec<String>) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        };
+        // SAFETY: the snapshot handle is checked, the entry is sized as the API requires and
+        // the handle is closed before returning.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = false;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more && !found {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                found = names.iter().any(|name| name.eq_ignore_ascii_case(&exe));
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = names;
+        false
+    }
+}
+
+fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_data_dir().map_err(err)
+}
+
+/// Whether a path names another machine (or a device). Told from its text alone: merely
+/// looking at such a path makes Windows connect and send the user's credentials.
+fn is_network_path(path: &Path) -> bool {
+    matches!(path.components().next(), Some(Component::Prefix(prefix))
+        if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+}
+
+/// Canonical form of an existing path, without the `\\?\` prefix the shell does not take.
+fn plain_canonical(path: &Path) -> Result<PathBuf, String> {
+    if is_network_path(path) {
+        return Err("network paths are refused".into());
+    }
+    let canonical = fs::canonicalize(path).map_err(err)?;
+    let text = canonical.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.starts_with(r"UNC\") => Err("network paths are refused".into()),
+        Some(rest) => Ok(PathBuf::from(rest)),
+        None => Ok(canonical),
+    }
+}
+
+/// Where a path that may not exist yet really is: the canonical form of its closest
+/// existing folder, links followed, then the rest.
+fn real_location(path: &Path) -> Result<PathBuf, String> {
+    for ancestor in path.ancestors() {
+        let base = match fs::canonicalize(ancestor) {
+            Ok(base) => base,
+            // A link to nowhere is not found either, yet writing there would follow it.
+            Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(ancestor).is_err() => continue,
+            Err(e) => return Err(err(e)),
+        };
+        let rest = path.strip_prefix(ancestor).map_err(err)?;
+        if rest.components().any(|part| !matches!(part, Component::Normal(_))) {
+            break;
+        }
+        return Ok(base.join(rest));
+    }
+    Err(format!("no such place: {}", path.display()))
+}
+
+/// Refuses to write anywhere but inside the app's data folder or a backup folder the user
+/// set in config.json. Compared as given first, so that a path from elsewhere, on another
+/// machine maybe, is not even looked at; then as they really are, against `..` and links.
+/// A backup folder that is a whole drive is ignored: games would be in it.
+fn check_writable(path: &Path, app_data: &Path) -> Result<(), String> {
+    let mut roots = backup_roots(app_data);
+    roots.push(app_data.to_path_buf());
+    let is_inside = |root: &PathBuf| {
+        path.is_absolute()
+            && path.starts_with(root)
+            && real_location(root).is_ok_and(|real_root| {
+                real_root.parent().is_some()
+                    && real_location(path).is_ok_and(|real| real != real_root && real.starts_with(&real_root))
+            })
+    };
+    if roots.iter().any(is_inside) {
+        return Ok(());
+    }
+    Err(format!(
+        "refused to write outside the app's data and backup folders: {}",
+        path.display()
+    ))
+}
+
+/// The backup folders the user set for each game in config.json (`backupRoot`).
+fn backup_roots(app_data: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(app_data.join("config.json")) else {
+        return Vec::new();
+    };
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(games) = config.get("gameSettings").and_then(|g| g.as_object()) else {
+        return Vec::new();
+    };
+    games
+        .values()
+        .filter_map(|settings| settings.get("backupRoot")?.as_str())
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// What may go to the recycle bin: inside the app's data folder (a folder, or a file in a
+/// subfolder, never config.json and its neighbours), or a folder directly inside a backup
+/// folder the user set in config.json. A backup folder that is a drive root or holds the
+/// app's data folder is ignored. Paths are canonical.
+fn may_trash(path: &Path, app_data: &Path, backup_roots: &[PathBuf]) -> bool {
+    let in_app_data = path.starts_with(app_data)
+        && path != app_data
+        && (path.is_dir() || path.parent() != Some(app_data));
+    let is_usable_root = |root: &PathBuf| root.parent().is_some() && !app_data.starts_with(root);
+    let in_backup_root = path.is_dir()
+        && path
+            .parent()
+            .is_some_and(|parent| backup_roots.iter().any(|root| root == parent && is_usable_root(root)));
+    in_app_data || in_backup_root
+}
+
+#[cfg(test)]
+mod trash_tests {
+    use super::*;
+
+    /// A fresh folder tree in the temp folder: app data, a backup root, and an outsider.
+    fn tree(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("gamechronicle-trash-test-{name}"));
+        let _ = fs::remove_dir_all(&base);
+        for dir in ["app/skyrim-se/C", "app/cache", "backups/Brynja_0A1B2C3D", "elsewhere"] {
+            fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        fs::write(base.join("app/config.json"), "{}").unwrap();
+        fs::write(base.join("app/cache/skyrim-se-names.json"), "{}").unwrap();
+        let canonical = |p: &str| plain_canonical(&base.join(p)).unwrap();
+        (canonical("app"), canonical("backups"), canonical(""))
+    }
+
+    #[test]
+    fn allows_only_app_data_and_backup_subfolders() {
+        let (app, backups, base) = tree("allow");
+        let roots = vec![backups.clone()];
+        let ok = |p: &Path| may_trash(&plain_canonical(p).unwrap(), &app, &roots);
+        assert!(ok(&app.join("skyrim-se")));
+        assert!(ok(&app.join("cache").join("skyrim-se-names.json")));
+        assert!(ok(&backups.join("Brynja_0A1B2C3D")));
+        assert!(!ok(&app));
+        assert!(!ok(&app.join("config.json")));
+        assert!(!ok(&backups));
+        assert!(!ok(&base.join("elsewhere")));
+        assert!(!ok(&app.join("skyrim-se").join("..").join("..").join("elsewhere")));
+    }
+
+    #[test]
+    fn ignores_backup_roots_that_hold_the_app_data() {
+        let (app, _, base) = tree("roots");
+        let roots = vec![base.clone()];
+        assert!(!may_trash(&base.join("elsewhere"), &app, &roots));
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    /// The app's data folder with a config.json naming the backup folder, in the temp folder.
+    fn app_data(name: &str, backup_root: impl Fn(&Path) -> PathBuf) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("gamechronicle-write-test-{name}"));
+        let _ = fs::remove_dir_all(&base);
+        for dir in ["app", "game"] {
+            fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        let config = serde_json::json!({ "gameSettings": { "some-game": { "backupRoot": backup_root(&base) } } });
+        fs::write(base.join("app").join("config.json"), config.to_string()).unwrap();
+        (base.join("app"), base)
+    }
+
+    #[test]
+    fn allows_only_app_data_and_backup_folders() {
+        let (app, base) = app_data("allow", |base| base.join("backups"));
+        let ok = |path: PathBuf| check_writable(&path, &app).is_ok();
+        assert!(ok(app.join("config.json")));
+        assert!(ok(app.join("skyrim-se").join("0A1B2C3D").join("notes.json")));
+        // The backup folder does not exist before the first backup.
+        assert!(ok(base.join("backups").join("Brynja_0A1B2C3D").join("Save1.ess")));
+        assert!(!ok(base.join("backups")));
+        assert!(!ok(base.join("game").join("Save1.ess")));
+        assert!(!ok(base.join("backups-elsewhere").join("Save1.ess")));
+        assert!(!ok(app.join("..").join("game").join("Save1.ess")));
+        assert!(!ok(app.join("new").join("..").join("..").join("game").join("Save1.ess")));
+        assert!(!ok(PathBuf::from("config.json")));
+        assert!(!ok(PathBuf::from(r"\\server\share\Save1.ess")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_links_that_lead_elsewhere() {
+        let (app, base) = app_data("links", |base| base.join("backups"));
+        let game = base.join("game");
+        let out = app.join("out");
+        // A junction, as symbolic links need a privilege.
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&out, &game])
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success());
+        assert!(check_writable(&out.join("Save1.ess"), &app).is_err());
+        // The same link, now to nowhere.
+        fs::remove_dir(&game).unwrap();
+        assert!(check_writable(&out, &app).is_err());
+        assert!(check_writable(&out.join("Save1.ess"), &app).is_err());
+    }
+
+    #[test]
+    fn ignores_a_backup_folder_that_is_a_whole_drive() {
+        let (app, base) = app_data("drive", |base| base.ancestors().last().unwrap().to_path_buf());
+        assert!(check_writable(&base.join("game").join("Save1.ess"), &app).is_err());
+        assert!(check_writable(&app.join("config.json"), &app).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn network_paths_are_known_from_their_text() {
+        for path in [r"\\server\share\Game", "//server/share/Game", r"\\?\UNC\server\share\Game", r"\\.\COM1"] {
+            assert!(is_network_path(Path::new(path)), "{path}");
+        }
+        for path in [r"C:\Games", r"\\?\C:\Games", "Games"] {
+            assert!(!is_network_path(Path::new(path)), "{path}");
+        }
+    }
+}
+
+#[cfg(windows)]
+fn send_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+        SHFILEOPSTRUCTW, SHFileOperationW,
+    };
+    // A list of paths, each ending with a null, and one more null at the end.
+    let mut from: Vec<u16> = Vec::new();
+    for path in paths {
+        from.extend(path.as_os_str().encode_wide());
+        from.push(0);
+    }
+    from.push(0);
+    // SAFETY: the structure is zeroed then filled as the API requires; `from` outlives the call.
+    unsafe {
+        let mut operation: SHFILEOPSTRUCTW = std::mem::zeroed();
+        operation.wFunc = FO_DELETE;
+        operation.pFrom = from.as_ptr();
+        // Asks before deleting for good anything the recycle bin cannot take.
+        operation.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as _;
+        let status = SHFileOperationW(&mut operation);
+        if status != 0 || operation.fAnyOperationsAborted != 0 {
+            return Err(format!("could not move to the recycle bin (code {status})"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn send_to_recycle_bin(_paths: &[PathBuf]) -> Result<(), String> {
+    Err("the recycle bin is only supported on Windows".into())
+}
+
+/// Moves a deleted game's files to the recycle bin. Refuses the whole list if one path is
+/// missing or outside what `may_trash` allows, so nothing arbitrary can be deleted.
+#[tauri::command]
+async fn move_to_trash(app: tauri::AppHandle, paths: Vec<String>) -> Result<(), String> {
+    let app_data = plain_canonical(&app_data_dir(&app)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let backup_roots: Vec<PathBuf> =
+            backup_roots(&app_data).iter().filter_map(|root| plain_canonical(root).ok()).collect();
+        let mut targets = Vec::new();
+        for path in &paths {
+            let target = plain_canonical(Path::new(path))?;
+            if !may_trash(&target, &app_data, &backup_roots) {
+                return Err(format!("refused to delete {path}"));
+            }
+            targets.push(target);
+        }
+        if targets.is_empty() {
+            return Ok(());
+        }
+        send_to_recycle_bin(&targets)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Size asked of the shell for a game's icon; smaller icons come scaled up.
+const ICON_SIZE: u32 = 256;
+
+/// An icon may only come from an existing `.exe` on a local drive: the path is never run,
+/// and a network path would make Windows connect to another machine.
+fn icon_source(path: &str) -> Result<PathBuf, String> {
+    let target = plain_canonical(Path::new(path))?;
+    let is_exe = target.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    if !is_exe || !target.is_file() {
+        return Err(format!("not an executable: {path}"));
+    }
+    Ok(target)
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_existing_executables() {
+        let base = std::env::temp_dir().join("gamechronicle-icon-test");
+        fs::create_dir_all(base.join("Game.exe.d")).unwrap();
+        fs::write(base.join("Game.exe"), "").unwrap();
+        fs::write(base.join("notes.txt"), "").unwrap();
+        let path = |name: &str| base.join(name).to_string_lossy().into_owned();
+        assert!(icon_source(&path("Game.exe")).is_ok());
+        assert!(icon_source(&path("notes.txt")).is_err());
+        assert!(icon_source(&path("Missing.exe")).is_err());
+        assert!(icon_source(&path("Game.exe.d")).is_err());
+        assert!(icon_source(r"\\server\share\Game.exe").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_the_icon_of_a_windows_program() {
+        let root = std::env::var("SystemRoot").unwrap();
+        let (width, height, pixels) = read_exe_icon(&icon_source(&format!(r"{root}\explorer.exe")).unwrap()).unwrap();
+        assert!(width > 0 && height > 0);
+        assert_eq!(pixels.len(), (width * height * 4) as usize);
+        assert!(pixels.chunks_exact(4).any(|p| p[3] == 255));
+    }
+}
+
+/// Pixels of an executable's main icon: width, height, then RGBA rows from the top.
+#[cfg(windows)]
+fn read_exe_icon(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW,
+        HBITMAP, HDC, ReleaseDC,
+    };
+    use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+
+    /// 32-bit BGRA rows of a bitmap, top row first.
+    unsafe fn bits(dc: HDC, bitmap: HBITMAP, width: i32, height: i32) -> Option<Vec<u8>> {
+        let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..unsafe { std::mem::zeroed() }
+        };
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let lines = unsafe {
+            GetDIBits(dc, bitmap, 0, height as u32, pixels.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS)
+        };
+        (lines == height).then_some(pixels)
+    }
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: every handle is checked before use and released before returning; buffers
+    // are sized from the bitmap's own dimensions.
+    unsafe {
+        let mut icon = std::ptr::null_mut();
+        let status = SHDefExtractIconW(wide.as_ptr(), 0, 0, &mut icon, std::ptr::null_mut(), ICON_SIZE);
+        if status != 0 || icon.is_null() {
+            return Err("no icon in this executable".into());
+        }
+        let mut info: ICONINFO = std::mem::zeroed();
+        let has_info = GetIconInfo(icon, &mut info) != 0;
+        DestroyIcon(icon);
+        if !has_info {
+            return Err("unreadable icon".into());
+        }
+        let result = (|| {
+            if info.hbmColor.is_null() {
+                return Err("monochrome icon".to_string());
+            }
+            let mut bitmap: BITMAP = std::mem::zeroed();
+            let size = std::mem::size_of::<BITMAP>() as i32;
+            if GetObjectW(info.hbmColor, size, (&mut bitmap as *mut BITMAP).cast()) == 0 {
+                return Err("unreadable icon bitmap".to_string());
+            }
+            let (width, height) = (bitmap.bmWidth, bitmap.bmHeight);
+            if width <= 0 || height <= 0 || width > 1024 || height > 1024 {
+                return Err("unexpected icon size".to_string());
+            }
+            let dc = GetDC(std::ptr::null_mut());
+            let color = bits(dc, info.hbmColor, width, height);
+            let mask = bits(dc, info.hbmMask, width, height);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            let mut pixels = color.ok_or("unreadable icon pixels")?;
+            // Old icons have no alpha: their mask says which pixels are transparent.
+            let has_alpha = pixels.chunks_exact(4).any(|p| p[3] != 0);
+            for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+                pixel.swap(0, 2); // BGRA -> RGBA
+                if !has_alpha {
+                    let is_transparent = mask.as_ref().is_some_and(|m| m[i * 4] != 0);
+                    pixel[3] = if is_transparent { 0 } else { 255 };
+                }
+            }
+            Ok((width as u32, height as u32, pixels))
+        })();
+        DeleteObject(info.hbmColor);
+        DeleteObject(info.hbmMask);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn read_exe_icon(_path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    Err("executable icons are only read on Windows".into())
+}
+
+/// The main icon of a game's executable, for its tile when no launcher has an image:
+/// width and height (u32, little-endian), then RGBA pixels. The file is read by the
+/// shell as a resource, never started.
+#[tauri::command]
+async fn exe_icon(path: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (width, height, pixels) = read_exe_icon(&icon_source(&path)?)?;
+        let mut bytes = Vec::with_capacity(8 + pixels.len());
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        bytes.extend_from_slice(&pixels);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Limits on what `oodle_decompress` accepts: a game archive block is 64 KiB to 256 KiB.
+const OODLE_MAX_BLOCKS: usize = 1 << 16;
+const OODLE_MAX_BLOCK_SIZE: usize = 4 << 20;
+const OODLE_MAX_TOTAL_SIZE: usize = 256 << 20;
+
+fn read_u32(bytes: &[u8], at: usize) -> Result<usize, String> {
+    let field = bytes
+        .get(at..at + 4)
+        .ok_or("Oodle request truncated")?;
+    Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]) as usize)
+}
+
+/// Decompresses the blocks of an `oodle_decompress` request (see there for the layout).
+fn oodle_blocks(body: &[u8]) -> Result<Vec<u8>, String> {
+    let count = read_u32(body, 0)?;
+    if count > OODLE_MAX_BLOCKS {
+        return Err("too many Oodle blocks".into());
+    }
+    let mut sizes = Vec::with_capacity(count);
+    let mut total = 0usize;
+    for i in 0..count {
+        let compressed = read_u32(body, 4 + i * 8)?;
+        let size = read_u32(body, 8 + i * 8)?;
+        if size > OODLE_MAX_BLOCK_SIZE {
+            return Err("Oodle block too large".into());
+        }
+        total += size;
+        sizes.push((compressed, size));
+    }
+    if total > OODLE_MAX_TOTAL_SIZE {
+        return Err("Oodle data too large".into());
+    }
+    let mut output = vec![0u8; total];
+    let mut at = 4 + count * 8;
+    let mut written = 0usize;
+    for (i, (compressed, size)) in sizes.into_iter().enumerate() {
+        let input = body
+            .get(at..at + compressed)
+            .ok_or("Oodle request truncated")?;
+        let target = &mut output[written..written + size];
+        let got = oozextract::Extractor::new()
+            .read_from_slice(input, target)
+            .map_err(|e| format!("Oodle block {i}: {e:?}"))?;
+        if got != size {
+            return Err(format!("Oodle block {i}: {got} bytes instead of {size}"));
+        }
+        at += compressed;
+        written += size;
+    }
+    if at != body.len() {
+        return Err("Oodle request has trailing bytes".into());
+    }
+    Ok(output)
+}
+
+/// Decompresses Oodle blocks taken from a game's archive (Star Wars Galactic Racer's
+/// texts). The raw request body is a u32 block count, then per block its compressed and
+/// decompressed sizes (u32 each), then the compressed blocks one after the other; the
+/// answer is the decompressed blocks, concatenated. Memory only: no path, no file, nothing
+/// run.
+#[tauri::command]
+async fn oodle_decompress(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
+        return Err("oodle_decompress expects raw bytes".into());
+    };
+    let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || oodle_blocks(&body).map(tauri::ipc::Response::new))
+        .await
+        .map_err(err)?
+}
+
+#[cfg(test)]
+mod oodle_tests {
+    use super::*;
+
+    /// A request holding the given blocks: (compressed bytes, decompressed size).
+    fn request(blocks: &[(&[u8], usize)]) -> Vec<u8> {
+        let mut body = (blocks.len() as u32).to_le_bytes().to_vec();
+        for (data, size) in blocks {
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(&(*size as u32).to_le_bytes());
+        }
+        for (data, _) in blocks {
+            body.extend_from_slice(data);
+        }
+        body
+    }
+
+    /// A Kraken block stored without compression (header 0x4C 0x06, then the bytes).
+    fn stored(bytes: &[u8]) -> Vec<u8> {
+        let mut block = vec![0x4C, 0x06];
+        block.extend_from_slice(bytes);
+        block
+    }
+
+    #[test]
+    fn concatenates_the_decompressed_blocks() {
+        let (a, b) = (stored(b"Brynja "), stored(b"rides"));
+        assert_eq!(oodle_blocks(&request(&[(&a, 7), (&b, 5)])).unwrap(), b"Brynja rides");
+    }
+
+    #[test]
+    fn rejects_malformed_requests() {
+        let a = stored(b"Brynja");
+        assert!(oodle_blocks(&[1, 0]).is_err());
+        let mut truncated = request(&[(&a, 6)]);
+        truncated.pop();
+        assert!(oodle_blocks(&truncated).is_err());
+        let mut trailing = request(&[(&a, 6)]);
+        trailing.push(0);
+        assert!(oodle_blocks(&trailing).is_err());
+        assert!(oodle_blocks(&request(&[(&a, OODLE_MAX_BLOCK_SIZE + 1)])).is_err());
+        assert!(oodle_blocks(&request(&[(&[0xFF, 0xFF, 0xFF], 6)])).is_err());
+    }
+}
+
+/// A folder shown in the explorer must be an existing folder on a local drive: a file
+/// could be a program, and a network path would make Windows connect to another machine.
+fn folder_target(path: &str) -> Result<PathBuf, String> {
+    let target = plain_canonical(Path::new(path))?;
+    if !target.is_dir() {
+        return Err(format!("not a folder: {path}"));
+    }
+    Ok(target)
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_existing_folders() {
+        let base = std::env::temp_dir().join("gamechronicle-folder-test");
+        fs::create_dir_all(base.join("Game")).unwrap();
+        fs::write(base.join("Game.exe"), "").unwrap();
+        let path = |name: &str| base.join(name).to_string_lossy().into_owned();
+        assert!(folder_target(&path("Game")).is_ok());
+        assert!(folder_target(&path("Game.exe")).is_err());
+        assert!(folder_target(&path("Missing")).is_err());
+        assert!(folder_target(r"\\server\share\Game").is_err());
+    }
+}
+
+/// Asks the Windows shell to act on a target. Callers check the target: a program passed
+/// here would run.
+#[cfg(windows)]
+pub(crate) fn shell_execute(verb: &str, target: &std::ffi::OsStr) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |text: &std::ffi::OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let verb = wide(verb.as_ref());
+    let target = wide(target);
+    // SAFETY: both strings are null-terminated and outlive the call; COM is set up for
+    // this thread as the shell asks, and released after.
+    let code = unsafe {
+        let com = CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as _);
+        let result = ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+        if com >= 0 {
+            CoUninitialize();
+        }
+        result as isize
+    };
+    // ShellExecute reports success with a value above 32.
+    if code <= 32 {
+        return Err(format!("Windows could not open it (code {code})"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn shell_execute(_verb: &str, _target: &std::ffi::OsStr) -> Result<(), String> {
+    Err("only Windows can open this".into())
+}
+
+/// Shows a game's install folder in the Windows explorer. Only an existing local folder
+/// is accepted (`folder_target`), so no file can be opened or started this way.
+#[tauri::command]
+async fn open_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shell_execute("explore", folder_target(&path)?.as_os_str()))
+        .await
+        .map_err(err)?
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Size, position and maximized state come back at the next launch (window-state
+    // plugin, Rust side only: no permission for the page). Its file lives in the app
+    // data folder; a position on a monitor that is gone falls back to the main one.
+    use tauri_plugin_window_state::StateFlags;
+    let window_state = tauri_plugin_window_state::Builder::default()
+        .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+        .build();
+    tauri::Builder::default()
+        .plugin(window_state)
+        .invoke_handler(tauri::generate_handler![
+            list_dir,
+            read_bytes,
+            write_text,
+            copy_file,
+            path_exists,
+            claude::run_claude,
+            claude::claude_version,
+            claude::cancel_claude,
+            save_markdown_as,
+            save_json_as,
+            open_json_file,
+            pick_folder,
+            read_game_registry,
+            move_to_trash,
+            is_process_running,
+            exe_icon,
+            open_folder,
+            links::open_link,
+            links::has_component_licenses,
+            oodle_decompress,
+            server::server_list,
+            server::server_chat,
+            server::cancel_server_chat,
+            server::set_server_key,
+            server::has_server_key
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

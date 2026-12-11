@@ -1,0 +1,23 @@
+import type { Io } from "../io";
+import { FALLBACK_LANGUAGE, type Language } from "../language";
+import type { AppConfig } from "../store";
+import type { GameModule } from "../types";
+import { CONTROL_ID, createControlModule } from "./control";
+import { createCrimsonModule, CRIMSON_ID } from "./crimson";
+import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
+import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
+import { createSkyrimModule } from "./skyrim";
+
+/**
+ * Registered games. Add a module here to support a new game. `uiLanguage`: for names a
+ * module makes up itself (a save slot) and places it reads from the game in that language.
+ */
+export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FALLBACK_LANGUAGE): GameModule[] {
+  return [
+    createSkyrimModule(io, config.gameSettings["skyrim-se"]),
+    createControlModule(io, config.gameSettings[CONTROL_ID], uiLanguage),
+    createCrimsonModule(io, config.gameSettings[CRIMSON_ID]),
+    createGalacticRacerModule(io, config.gameSettings[GALACTIC_RACER_ID]),
+    createMassEffectModule(io, config.gameSettings[MASS_EFFECT_ID], uiLanguage),
+  ];
+}

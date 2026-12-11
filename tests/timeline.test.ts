@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { buildEpisodes, canonicalChain, splitSessions } from "../src/core/timeline";
+import type { CharacterData, DialogueEntry, SaveInfo } from "../src/core/types";
+
+const MIN = 60_000;
+const T0 = new Date(2026, 11, 9, 16, 0).getTime();
+
+function save(file: string, realMin: number, playMin: number, level = 1): SaveInfo {
+  return { file, realTimeMs: T0 + realMin * MIN, playtimeSec: playMin * 60, level, location: file };
+}
+
+function entry(key: string, gameTime: number): DialogueEntry {
+  return { key, gameTime, gameDateLabel: "", lines: [{ text: key, isPlayer: false }] };
+}
+
+describe("canonicalChain", () => {
+  it("drops saves from an abandoned branch", () => {
+    // B was played to 40 min, then the player reloaded A (20 min) and played on to C.
+    const chain = canonicalChain([save("A", 0, 20), save("B", 20, 40), save("C", 60, 30)]);
+    expect(chain.map((s) => s.file)).toEqual(["A", "C"]);
+  });
+});
+
+describe("splitSessions", () => {
+  it("cuts where real time runs far ahead of playtime", () => {
+    const sessions = splitSessions([
+      save("A", 0, 10),
+      save("B", 30, 40), // continuous play
+      save("C", 300, 50), // 4 h later, 10 min more playtime
+    ]);
+    expect(sessions.map((s) => s.map((x) => x.file))).toEqual([["A", "B"], ["C"]]);
+  });
+});
+
+describe("buildEpisodes", () => {
+  it("attributes each dialogue to the first session that contains it", () => {
+    const saves = [save("A", 0, 30), save("B", 300, 60, 2), save("C", 310, 70, 3)];
+    const data: CharacterData = {
+      character: { id: "X", name: "X", level: 3, location: "", lastPlayedMs: 0, saveCount: 3 },
+      saves,
+      historyBySave: new Map([
+        ["A", [entry("hello", 1)]],
+        ["C", [entry("hello", 1), entry("quest", 2)]],
+      ]),
+    };
+    const episodes = buildEpisodes(data);
+    expect(episodes.map((e) => e.entries.map((x) => x.key))).toEqual([["hello"], ["quest"]]);
+    expect(episodes[1]).toMatchObject({ number: 2, levelStart: 1, levelEnd: 3, playtimeStartSec: 1800 });
+  });
+
+  it("skips a session that is only a reload", () => {
+    const saves = [save("A", 0, 30), save("B", 300, 30), save("C", 600, 45)];
+    const data: CharacterData = {
+      character: { id: "X", name: "X", level: 1, location: "", lastPlayedMs: 0, saveCount: 3 },
+      saves,
+      historyBySave: new Map(),
+    };
+    expect(buildEpisodes(data).map((e) => e.id)).toEqual(["A", "C"]);
+  });
+
+  it("lists each named place once and leaves out places without a name", () => {
+    const saves = [{ ...save("A", 0, 10), location: undefined }, save("B", 5, 15), save("C", 10, 20)];
+    saves[2].location = "B";
+    const data: CharacterData = {
+      character: { id: "X", name: "X", level: 1, lastPlayedMs: 0, saveCount: 3 },
+      saves,
+      historyBySave: new Map(),
+    };
+    expect(buildEpisodes(data)[0].locations).toEqual(["B"]);
+  });
+
+  it("works from an in-game clock for games without playtime, and gives no playtime", () => {
+    const clockSave = (file: string, realMin: number, clockMin: number): SaveInfo => ({
+      file,
+      realTimeMs: T0 + realMin * MIN,
+      gameClockSec: clockMin * 60,
+    });
+    const data: CharacterData = {
+      character: { id: "X", name: "X", lastPlayedMs: 0, saveCount: 5 },
+      saves: [
+        clockSave("A", 0, 100),
+        clockSave("B", 10, 300), // abandoned: the player reloaded A
+        clockSave("C", 60, 101), // only a reload, nothing played since A
+        clockSave("D", 300, 400),
+        clockSave("E", 310, 420),
+      ],
+      historyBySave: new Map(),
+    };
+    const episodes = buildEpisodes(data);
+    expect(episodes.map((e) => e.saves.map((s) => s.file))).toEqual([["A"], ["D", "E"]]);
+    expect(episodes[1].startRealMs).toBe(T0 + 300 * MIN);
+    expect(episodes[1].playtimeStartSec ?? episodes[1].playtimeEndSec).toBeUndefined();
+  });
+});
+
+describe("unreadable saves", () => {
+  const character = { id: "X", name: "X", lastPlayedMs: 0, saveCount: 0 };
+  /** Two saves a session, five hours apart. */
+  const saves = [save("A1", 0, 30), save("A2", 5, 35), save("B1", 300, 60), save("B2", 305, 65), save("C1", 600, 90), save("D1", 900, 120)];
+  const flags = (changed: Record<string, Partial<SaveInfo>>) =>
+    buildEpisodes({
+      character,
+      saves: saves.map((s) => ({ ...s, ...changed[s.file] })),
+      historyBySave: new Map(),
+    }).map((e) => [e.id, e.isUnreadable]);
+
+  it("mark the episode that ends with one and the next, which is told against it", () => {
+    expect(flags({ B2: { isDialogueUnreadable: true } })).toEqual([
+      ["A1", undefined],
+      ["B1", true],
+      ["C1", true],
+      ["D1", undefined],
+    ]);
+  });
+
+  it("do no harm inside a session: the dialogue is in the later saves too", () => {
+    expect(flags({ B1: { isDialogueUnreadable: true } }).every(([, isUnreadable]) => !isUnreadable)).toBe(true);
+  });
+
+  it("stay, with the saves before them, when their clock is unknown", () => {
+    expect(flags({ B1: { playtimeSec: undefined } })).toEqual([
+      ["A1", undefined],
+      ["B1", true],
+      ["C1", undefined],
+      ["D1", undefined],
+    ]);
+    expect(flags({ D1: { playtimeSec: undefined } }).map(([id]) => id)).toEqual(["A1", "B1", "C1", "D1"]);
+  });
+});

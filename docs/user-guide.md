@@ -1,0 +1,152 @@
+# User guide
+
+How to install the app is in the [README](../README.md#install). The installer makes a
+per-user install with a Start menu entry and an uninstaller; the [data](#data) stays where
+it is when the app is removed.
+
+## Games
+
+- Skyrim Special Edition (needs the "Dialogue History" mod, Nexus 114238);
+- CONTROL Resonant: no dialogue in its saves, so the recap tells the quests, choices and
+  Resonants recorded there, with the game's own quest summaries. One playthrough per save
+  slot. The first update reads the game's archives for a few seconds to name what the
+  saves record.
+- Crimson Desert: no dialogue and no playtime in its saves, so the recap tells the
+  missions and quests completed, with the game's own summaries, and what Kliff learned.
+  One playthrough, Kliff, for every slot; everything played before the app's first copy is
+  told as one prologue episode.
+- Star Wars Galactic Racer: one profile, overwritten as you play, so the recap tells
+  the conversations played since the previous copy, with the game's own lines, and the
+  acts, planets, favours and runs recorded there. One playthrough, Shade; everything played
+  before the app's first copy is one prologue episode.
+- Mass Effect Legendary Edition: no dialogue in the saves, so the recap tells the main
+  missions, with the games' own texts, the choices, the squad and the romances. One playthrough
+  per Shepard, followed from one game to the next.
+
+## Use
+
+The app opens on its game hub, split into tabs: Enabled (the games you play),
+Available (supported games to enable, new ones marked), Unsupported (installed games the
+app cannot read) and, when needed, Removed. Games show as wide banners, their
+actions appearing over the image on hover or focus, or as a table (a setting), sorted
+by name or by last played. Choosing a game opens its page beside the list of the games
+of its tab (with a filter): its image, actions, playthroughs and details. Pick a
+game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
+Desert, Shade in Galactic Racer, a Shepard in Mass Effect), the last one chosen
+being marked; the chronicle opens in the same panel. Each game shows its image
+from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
+its initials; nothing is downloaded. The menu at the bottom of the window leads to
+"Games" (the hub) and "Settings". Secondary actions are icons: their label shows on
+hover and on keyboard focus. Opening a chronicle:
+
+1. copies the playthrough's new saves and dialogue histories to the backup folder;
+2. splits the saves into sessions and episodes;
+3. asks Claude (or the service chosen) to write the missing or outdated episodes, the
+   summary of each complete chapter (ten episodes), then "Status".
+
+The same update runs when the game closes while the chronicle is open.
+
+| Control | Effect |
+| --- | --- |
+| Update | Same as opening: backup, then only what changed is rewritten. |
+| Regenerate all | Rewrites every episode and chapter summary (asks for confirmation, with the number of texts to write). |
+| Export (icon) | Saves the chronicle as a Markdown file, where you choose. |
+| Stop | Shown while writing: stops the call under way and restores the chronicle as it was. |
+| Add a note (icon) | Free note per episode, saved as you type; the next update takes it into account. |
+| Earlier versions (icon) | On a rewritten episode: its earlier texts (5 kept), one of which can be put back. |
+| To do | The player's own to-do list for this playthrough ("sell the golden claw"). A task can be linked to an episode (the latest one by default) and is then also listed on that episode's card. Never sent to the writing service, never changed by an update. |
+| Add a task (icon) | On an episode card: new task linked to that episode. |
+| Add to tasks | Next to each open thread of "Status": copies it into the to-do list. |
+| Ctrl+F | In a chronicle: goes to its search. |
+| Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. |
+| About | At the bottom of the settings: the app's version, its licence, and links to the project's pages (new versions, reporting a problem, contributing). |
+| Game settings (icon) | On a game's hub tile, its page or its chronicle: that game's folders (saves, backups), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). |
+| Open in File Explorer (icon) | On the hub: opens the game's install folder, when it exists on the PC. |
+| Enable / Disable (icons) | On the hub: move a game between Enabled and Available. A disabled game keeps all its data. |
+| Delete (icon) | On the hub: sends a game's chronicles, notes, tasks and caches (and, if ticked, its save copies) to the recycle bin after a confirmation that offers an export first. The game then waits in the "Removed" tab, where "Put back" makes it available again. |
+| Ask for support (icon) | On an unsupported game of the hub: after a confirmation, opens GitHub in your browser, either to look for an existing request or to fill in a new one, with the game's name and store already there. Nothing is posted until you submit the form. |
+| Hide (icon) | On an unsupported game of the hub: hides its name; it moves to Removed, where "Show again" brings it back. |
+
+While episodes are being written, the chronicle is hidden behind a work screen and every
+other control is locked.
+
+The app only reads the game folders, so it can run while the game is open.
+
+## Writing service
+
+Claude is the default. The settings also offer:
+
+| Service | Needs |
+| --- | --- |
+| LM Studio, Ollama | the program running on the PC, its local server started, and a model |
+| OpenAI, Mistral, OpenRouter | an account and an access key; usually paid |
+| Other server | the address of any server that speaks OpenAI's API |
+
+"Find the models" lists what the server offers; "Test the connection" checks that the
+model answers. "Context size" must match what the server is set to: a session that
+does not fit is summed up in several goes first. How good the recap is depends on the
+model.
+
+With a model on the PC, nothing leaves it, and the recap waits for the game to close.
+Any other server receives the dialogue, progress and notes of the playthroughs: the app asks
+before saving. Access keys are kept in Windows' credential store (Credential Manager),
+never in the files below.
+
+## Data
+
+| What | Where |
+| --- | --- |
+| Config, chronicles, notes, to-do lists | `%APPDATA%\dev.local.gamechronicle\` |
+| Skyrim backups | `%APPDATA%\dev.local.gamechronicle\backups\skyrim-se\<name>_<id>\` (default; see `backupRoot`) |
+| CONTROL Resonant backups | `%APPDATA%\dev.local.gamechronicle\backups\control-resonant\slot-<n>\` (default; see `backupRoot`) |
+| Crimson Desert backups | `%APPDATA%\dev.local.gamechronicle\backups\crimson-desert\kliff\` (default; see `backupRoot`) |
+| Galactic Racer backups | `%APPDATA%\dev.local.gamechronicle\backups\star-wars-galactic-racer\shade\` (default; see `backupRoot`) |
+| Mass Effect backups | `%APPDATA%\dev.local.gamechronicle\backups\mass-effect-legendary-edition\ME<n>-<career>\` (default; see `backupRoot`) |
+
+Both settings screens write `config.json`; it can also be edited by hand:
+
+```json
+{
+  "model": "sonnet",
+  "gameSettings": {
+    "skyrim-se": {
+      "documentsDir": "C:\\Users\\me\\Documents\\My Games\\Skyrim Special Edition",
+      "backupRoot": "D:\\Backups\\Skyrim",
+      "gameDataDir": "D:\\Games\\Skyrim Special Edition\\Data"
+    },
+    "control-resonant": {
+      "saveDir": "C:\\Program Files (x86)\\Steam\\userdata\\12345\\3669870\\remote",
+      "gameDir": "D:\\Games\\CONTROL Resonant",
+      "backupRoot": "D:\\Backups\\Control"
+    },
+    "crimson-desert": {
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\Pearl Abyss\\CD\\save",
+      "gameDir": "D:\\Games\\Crimson Desert",
+      "backupRoot": "D:\\Backups\\Crimson Desert"
+    },
+    "star-wars-galactic-racer": {
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\StarWarsGalacticRacer\\Saved\\SaveGames",
+      "gameDir": "D:\\Games\\STAR WARS - Galactic Racer",
+      "backupRoot": "D:\\Backups\\Galactic Racer"
+    },
+    "mass-effect-legendary-edition": {
+      "saveDir": "C:\\Users\\me\\Documents\\BioWare\\Mass Effect Legendary Edition\\Save",
+      "gameDir": "D:\\Games\\Mass Effect Legendary Edition",
+      "backupRoot": "D:\\Backups\\Mass Effect"
+    }
+  }
+}
+```
+
+`model` is Claude's: it accepts a Claude Code alias (`sonnet`, `opus`, `haiku`) or a full model id. An
+empty or missing path means the default. `gameDataDir` is the game's `Data` folder, read
+to name NPCs and places; by default it is found through Steam's library list. For
+CONTROL Resonant, `saveDir` (Steam Cloud `remote` folder of app 3669870) and `gameDir`
+(the install folder, holding `data_pack2`) are found through Steam by default. For
+Crimson Desert, `saveDir` defaults to `%LOCALAPPDATA%\Pearl Abyss\CD\save` and `gameDir`
+(the install folder, holding the numbered archive folders) is found through Steam.
+For Star Wars Galactic Racer, `saveDir` defaults to
+`%LOCALAPPDATA%\StarWarsGalacticRacer\Saved\SaveGames` and `gameDir` (the folder holding
+`SWGR.exe`) is found in Windows' list of installed programs. For Mass Effect Legendary
+Edition, `saveDir` defaults to the folder above and `gameDir` (the folder holding `Game`) is
+found through Steam or Windows.

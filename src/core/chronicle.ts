@@ -1,0 +1,434 @@
+import { chapterOf, groupChapters } from "./chapters";
+import { AppError } from "./errors";
+import { restoreVersion, withPreviousVersion } from "./history";
+import type { Io } from "./io";
+import { FALLBACK_LANGUAGE, type Language } from "./language";
+import {
+  CHAPTER_PROMPT_VERSION,
+  CHAPTER_SCHEMA,
+  chapterMaterial,
+  chapterPrompt,
+  digestPrompt,
+  EPISODE_SCHEMA,
+  episodeMaterial,
+  episodePrompt,
+  maxOpenThreads,
+  PROMPT_VERSION,
+  STATUS_PROMPT_VERSION,
+  STATUS_SCHEMA,
+  statusMaterial,
+  statusPrompt,
+  systemPrompt,
+  type EpisodeText,
+  type PriorChapter,
+  type PriorEpisode,
+  type PriorStory,
+  type StatusText,
+} from "./prompts";
+import { isServer, type Writer } from "./services";
+import {
+  loadChronicle,
+  loadNotes,
+  loadTodos,
+  saveChronicle,
+  sha256,
+  type Chronicle,
+  type Notes,
+  type StoredEpisode,
+} from "./store";
+import type { Todo } from "./todos";
+import { buildEpisodes, type EpisodeSource } from "./timeline";
+import type { BackupReport, CharacterSummary, GameModule, ProgressItem } from "./types";
+import { warn } from "./warnings";
+import { writeTask, type WritingTask } from "./writer";
+
+export interface EpisodeView extends EpisodeSource {
+  text?: StoredEpisode;
+  /** Text missing or written from older material. */
+  isOutdated: boolean;
+  /** That of the stored text while the material is unreadable. */
+  sourceHash: string;
+}
+
+export interface ChronicleView {
+  character: CharacterSummary;
+  episodes: EpisodeView[];
+  chronicle: Chronicle;
+  notes: Notes;
+  /** The player's to-do list; read here for display only, never written by an update. */
+  todos: Todo[];
+  /** Notes whose episode no longer exists (kept, never deleted). */
+  orphanNotes: [string, string][];
+  isStatusOutdated: boolean;
+}
+
+export type Progress =
+  | { step: "backup" }
+  | { step: "episode"; number: number; total: number; title?: string }
+  | { step: "chapter"; number: number }
+  | { step: "status" }
+  /** Saves copied, nothing written (`isBackupOnly`). */
+  | { step: "postponed"; backup: BackupReport }
+  /** `durationMs`: the whole update, backup included, as the user waited for it. */
+  | { step: "done"; written: number; wroteStatus: boolean; durationMs: number; backup: BackupReport };
+
+async function episodeHash(ep: EpisodeSource, note: string | undefined): Promise<string> {
+  return sha256(
+    JSON.stringify({
+      v: PROMPT_VERSION,
+      saves: ep.saves.map((s) => s.file),
+      entries: ep.entries.map((e) => e.key),
+      // Absent for games without progress, which keeps their hashes unchanged.
+      progress: ep.progressNew?.map((p) => p.id),
+      note: note ?? "",
+    }),
+  );
+}
+
+/** An episode waiting for its material to be read is not part of the story yet. */
+const isWaiting = (ep: EpisodeView) => ep.isUnreadable === true && !ep.text;
+
+async function statusHash(episodes: EpisodeView[]): Promise<string> {
+  return sha256(
+    JSON.stringify({
+      v: PROMPT_VERSION,
+      s: STATUS_PROMPT_VERSION,
+      e: episodes.filter((e) => !isWaiting(e)).map((e) => e.text?.sourceHash ?? e.id),
+    }),
+  );
+}
+
+/** Covers the source of each of the chapter's episodes, like the status hash. */
+async function chapterHash(episodes: EpisodeView[]): Promise<string> {
+  return sha256(
+    JSON.stringify({
+      v: PROMPT_VERSION,
+      c: CHAPTER_PROMPT_VERSION,
+      e: episodes.map((e) => e.text?.sourceHash ?? e.id),
+    }),
+  );
+}
+
+/**
+ * Adds the quest journal before and after each episode. Optional material: a game
+ * without journals, or a failure, leaves the episodes as they are.
+ */
+async function withJournals(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  episodes: EpisodeSource[],
+  language: Language,
+): Promise<EpisodeSource[]> {
+  if (!game.readJournals || episodes.length === 0) return episodes;
+  const files = new Set<string>();
+  for (const ep of episodes) {
+    files.add(ep.saves[ep.saves.length - 1].file);
+    if (ep.previousSaveFile) files.add(ep.previousSaveFile);
+  }
+  try {
+    const journals = await game.readJournals(io, characterId, [...files], language);
+    return episodes.map((ep) => ({
+      ...ep,
+      // No save before the first episode: the journal starts empty.
+      journalStart: ep.previousSaveFile ? journals.get(ep.previousSaveFile) : [],
+      journalEnd: journals.get(ep.saves[ep.saves.length - 1].file),
+    }));
+  } catch (error) {
+    warn("quests", "Quest journals not read", error);
+    return episodes;
+  }
+}
+
+/**
+ * Adds the progress items that appeared during each episode and those at its end; an
+ * episode whose progress cannot be read is marked so. Only ids count for the hashes, so the
+ * texts' language does not make episodes outdated.
+ */
+async function withProgress(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  episodes: EpisodeSource[],
+  language: Language,
+): Promise<EpisodeSource[]> {
+  if (!game.readProgress || episodes.length === 0) return episodes;
+  const files = new Set<string>();
+  for (const ep of episodes) {
+    files.add(ep.saves[ep.saves.length - 1].file);
+    if (ep.previousSaveFile) files.add(ep.previousSaveFile);
+  }
+  let progress = new Map<string, ProgressItem[]>();
+  try {
+    progress = await game.readProgress(io, characterId, [...files], language);
+  } catch (error) {
+    warn("progress", "Game progress not read", error);
+  }
+  return episodes.map((ep) => {
+    const end = progress.get(ep.saves[ep.saves.length - 1].file);
+    // No save before the first episode: everything at its end is new.
+    const start = ep.previousSaveFile ? progress.get(ep.previousSaveFile) : [];
+    if (!end || !start) return { ...ep, isUnreadable: true };
+    const before = new Set(start.map((p) => p.id));
+    return { ...ep, progressNew: end.filter((p) => !before.has(p.id)), progressEnd: end };
+  });
+}
+
+/**
+ * `language`: of the game texts in the progress items and, for some games, the dialogue and
+ * the journal (ids and keys make the hashes).
+ */
+export async function loadView(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  language: Language = FALLBACK_LANGUAGE,
+): Promise<ChronicleView> {
+  const data = await game.loadCharacter(io, characterId, language);
+  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data), language);
+  const sources = await withProgress(io, game, characterId, withJournal, language);
+  const chronicle = await loadChronicle(io, game.id, characterId);
+  const notes = await loadNotes(io, game.id, characterId);
+  const todos = await loadTodos(io, game.id, characterId);
+  const episodes: EpisodeView[] = [];
+  for (const ep of sources) {
+    const text = chronicle.episodes[ep.id];
+    // Without its material the hash would be wrong, and the text would look outdated.
+    const sourceHash = ep.isUnreadable && text ? text.sourceHash : await episodeHash(ep, notes[ep.id]);
+    episodes.push({ ...ep, text, sourceHash, isOutdated: text?.sourceHash !== sourceHash });
+  }
+  const ids = new Set(sources.map((e) => e.id));
+  return {
+    character: data.character,
+    episodes,
+    chronicle,
+    notes,
+    todos,
+    orphanNotes: Object.entries(notes).filter(([id, note]) => !ids.has(id) && note.trim() !== ""),
+    isStatusOutdated: chronicle.status?.sourceHash !== (await statusHash(episodes)),
+  };
+}
+
+/** The view with another version of the stored texts (after a restore). */
+export function withChronicle(view: ChronicleView, chronicle: Chronicle): ChronicleView {
+  return {
+    ...view,
+    chronicle,
+    episodes: view.episodes.map((ep) => {
+      const text = chronicle.episodes[ep.id];
+      return { ...ep, text, isOutdated: text?.sourceHash !== ep.sourceHash };
+    }),
+  };
+}
+
+/** Puts an earlier text of an episode back in place and saves the chronicle. */
+export async function restoreEpisodeVersion(
+  io: Io,
+  gameId: string,
+  characterId: string,
+  episode: Pick<EpisodeView, "id" | "sourceHash">,
+  index: number,
+): Promise<Chronicle> {
+  const chronicle = restoreVersion(await loadChronicle(io, gameId, characterId), episode.id, index, episode.sourceHash);
+  await saveChronicle(io, gameId, characterId, chronicle);
+  return chronicle;
+}
+
+function toPrior(view: EpisodeView, notes: Notes): PriorEpisode | null {
+  if (!view.text) return null;
+  return { number: view.number, title: view.text.title, summary: view.text.summary, note: notes[view.id] };
+}
+
+function toPriorChapter(number: number, episodes: EpisodeView[], chronicle: Chronicle): PriorChapter | null {
+  const text = chronicle.chapters?.[number];
+  if (!text) return null;
+  return { number, firstEpisode: episodes[0].number, lastEpisode: episodes[episodes.length - 1].number, ...pickText(text) };
+}
+
+const pickText = ({ title, summary }: EpisodeText): EpisodeText => ({ title, summary });
+
+/**
+ * The story told before the episode at `index` (all of them when `index` is the count):
+ * the summary of each chapter before the current one, or its episodes when it has none
+ * yet, then the episodes of the current chapter.
+ */
+function priorStory(episodes: EpisodeView[], index: number, chronicle: Chronicle, notes: Notes): PriorStory {
+  const story: PriorStory = { chapters: [], episodes: [] };
+  const current = chapterOf(episodes[Math.min(index, episodes.length - 1)]?.number ?? 1);
+  for (const group of groupChapters(episodes.slice(0, index))) {
+    const summary = group.number < current ? toPriorChapter(group.number, group.episodes, chronicle) : null;
+    if (summary) story.chapters.push(summary);
+    else story.episodes.push(...group.episodes.map((e) => toPrior(e, notes)).filter((p): p is PriorEpisode => p !== null));
+  }
+  return story;
+}
+
+/** Thrown by updateChronicle when stopped; the previous chronicle has been restored. */
+export class UpdateCancelled extends AppError {
+  constructor() {
+    super({ code: "updateCancelled" });
+    this.name = "UpdateCancelled";
+  }
+}
+
+export interface UpdateOptions {
+  full: boolean;
+  /** The service and model that write the texts. */
+  writer: Writer;
+  /** Language the texts are written in. */
+  language: Language;
+  /** Only copies the new saves: a model on this PC leaves its power to the running game. */
+  isBackupOnly?: boolean;
+  onProgress: (p: Progress) => void;
+  /** Aborting stops the text being written and restores the chronicle as it was. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Backs up new files, then writes every missing or outdated episode (all of them when
+ * `full`), in order, and finally the "where am I" status. Saves after each step. Episodes
+ * whose material could not be read are left as they are, even when `full`.
+ */
+export async function updateChronicle(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  options: UpdateOptions,
+): Promise<ChronicleView> {
+  const startedAt = Date.now();
+  options.onProgress({ step: "backup" });
+  const backup = await game.backup(io, characterId);
+  if (options.isBackupOnly) {
+    const view = await loadView(io, game, characterId, options.language);
+    options.onProgress({ step: "postponed", backup });
+    return view;
+  }
+  const snapshot = await loadChronicle(io, game.id, characterId);
+  try {
+    return await writeChronicle(io, game, characterId, options, backup, startedAt);
+  } catch (error) {
+    if (!options.signal?.aborted) throw error;
+    await saveChronicle(io, game.id, characterId, snapshot);
+    throw new UpdateCancelled();
+  }
+}
+
+async function writeChronicle(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  options: UpdateOptions,
+  backup: BackupReport,
+  startedAt: number,
+): Promise<ChronicleView> {
+  const { signal, language, writer } = options;
+  let view = await loadView(io, game, characterId, language);
+  const { chronicle, notes, character } = view;
+  const total = view.episodes.length;
+  let written = 0;
+  const writtenChapters = new Set<number>();
+  // A session too long for a server's model is summed up in parts rather than truncated.
+  const maxTranscriptChars = isServer(writer) ? Infinity : undefined;
+  const writeText = (task: Omit<WritingTask, "systemPrompt" | "digestPrompt">) =>
+    writeTask(
+      io,
+      writer,
+      {
+        ...task,
+        systemPrompt: systemPrompt(language, game.readProgress !== undefined),
+        digestPrompt: (text, number, count) =>
+          digestPrompt(game.name, character, { text, number, total: count }, language),
+      },
+      signal,
+    );
+
+  /** Writes the summary of every complete chapter before `chapter` that needs one. */
+  const writeChaptersBefore = async (chapter: number) => {
+    for (const group of groupChapters(view.episodes)) {
+      if (group.number >= chapter || !group.isComplete || writtenChapters.has(group.number)) continue;
+      if (group.episodes.some(isWaiting)) continue;
+      const hash = await chapterHash(group.episodes);
+      const key = String(group.number);
+      if (!options.full && chronicle.chapters?.[key]?.sourceHash === hash) continue;
+      signal?.throwIfAborted();
+      options.onProgress({ step: "chapter", number: group.number });
+      const episodes = group.episodes.map((e) => toPrior(e, notes)).filter((p): p is PriorEpisode => p !== null);
+      const earlier = priorStory(view.episodes, view.episodes.indexOf(group.episodes[0]), chronicle, notes).chapters;
+      const text = (await writeText({
+        jsonSchema: CHAPTER_SCHEMA,
+        prior: { chapters: earlier, episodes: [] },
+        material: chapterMaterial(episodes),
+        prompt: ({ chapters }, digest) =>
+          chapterPrompt(game.name, character, { number: group.number, episodes }, chapters, language, digest),
+      })) as EpisodeText;
+      signal?.throwIfAborted();
+      chronicle.chapters = {
+        ...chronicle.chapters,
+        [key]: { ...pickText(text), sourceHash: hash, generatedAt: new Date().toISOString(), language, model: writer.model },
+      };
+      writtenChapters.add(group.number);
+      await saveChronicle(io, game.id, characterId, chronicle);
+    }
+  };
+
+  for (let i = 0; i < total; i++) {
+    const ep = view.episodes[i];
+    if (ep.isUnreadable || (!options.full && !ep.isOutdated)) continue;
+    // Earlier chapters first: their summaries are this episode's context.
+    await writeChaptersBefore(chapterOf(ep.number));
+    signal?.throwIfAborted();
+    options.onProgress({ step: "episode", number: ep.number, total, title: ep.text?.title });
+    const text = (await writeText({
+      jsonSchema: EPISODE_SCHEMA,
+      prior: priorStory(view.episodes, i, chronicle, notes),
+      material: episodeMaterial(ep),
+      prompt: (prior, digest) =>
+        episodePrompt(game.name, character, ep, prior, notes[ep.id], language, { digest, maxTranscriptChars }),
+    })) as EpisodeText;
+    signal?.throwIfAborted();
+    const stored: StoredEpisode = {
+      ...pickText(text),
+      sourceHash: ep.sourceHash,
+      generatedAt: new Date().toISOString(),
+      language,
+      model: writer.model,
+    };
+    const history = withPreviousVersion(chronicle.history?.[ep.id], chronicle.episodes[ep.id], stored);
+    if (history) chronicle.history = { ...chronicle.history, [ep.id]: history };
+    chronicle.episodes[ep.id] = stored;
+    view.episodes[i] = { ...ep, text: stored, isOutdated: false };
+    await saveChronicle(io, game.id, characterId, chronicle);
+    written++;
+  }
+  // Every complete chapter, also when none of the episodes after it changed.
+  await writeChaptersBefore(chapterOf(total));
+
+  const hash = await statusHash(view.episodes);
+  const isStatusHeld = view.episodes[total - 1]?.isUnreadable === true;
+  const wroteStatus = !isStatusHeld && (options.full || written > 0 || chronicle.status?.sourceHash !== hash);
+  if (wroteStatus) {
+    signal?.throwIfAborted();
+    options.onProgress({ step: "status" });
+    const last = view.episodes[total - 1];
+    const status = (await writeText({
+      jsonSchema: STATUS_SCHEMA,
+      prior: priorStory(view.episodes, total, chronicle, notes),
+      material: statusMaterial(last),
+      prompt: (story, digest) => statusPrompt(game.name, character, story, last, language, { digest, maxTranscriptChars }),
+    })) as StatusText;
+    signal?.throwIfAborted();
+    chronicle.status = {
+      whereNow: status.whereNow,
+      // The model sometimes gives more than asked; the cap is a product rule.
+      openThreads: status.openThreads.slice(0, maxOpenThreads(last)),
+      sourceHash: hash,
+      generatedAt: new Date().toISOString(),
+      language,
+    };
+    await saveChronicle(io, game.id, characterId, chronicle);
+  }
+
+  view = await loadView(io, game, characterId, language);
+  options.onProgress({ step: "done", written, wroteStatus, durationMs: Date.now() - startedAt, backup });
+  return view;
+}

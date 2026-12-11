@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Game Chronicle: an open book and a quill, in the app's palette. Source of every
+       size in this folder: npx tauri icon src-tauri/icons/icon.svg -->
+  <rect x="32" y="32" width="960" height="960" rx="200" fill="#211c16"/>
+  <rect x="32" y="32" width="960" height="960" rx="200" fill="none" stroke="#d4a85a" stroke-width="28"/>
+  <!-- Book: two pages meeting at the spine. -->
+  <path d="M512 330 C 420 270 290 262 170 292 L 170 772 C 290 742 420 750 512 810 Z" fill="#e8e0d2"/>
+  <path d="M512 330 C 604 270 734 262 854 292 L 854 772 C 734 742 604 750 512 810 Z" fill="#d9cdb8"/>
+  <path d="M512 330 L 512 810" stroke="#857059" stroke-width="14"/>
+  <!-- Written lines on the left page. -->
+  <g stroke="#857059" stroke-width="18" stroke-linecap="round" fill="none">
+    <path d="M232 400 C 300 386 380 388 452 412"/>
+    <path d="M232 480 C 300 466 380 468 452 492"/>
+    <path d="M232 560 C 300 546 380 548 452 572"/>
+    <path d="M232 640 C 290 628 340 630 380 642"/>
+  </g>
+  <!-- Quill, its nib on the right page. -->
+  <path d="M590 700 C 640 560 720 380 880 200 C 860 330 790 500 640 680 Z" fill="#d4a85a"/>
+  <path d="M590 700 L 862 214" stroke="#16130f" stroke-width="10" stroke-linecap="round"/>
+  <path d="M590 700 L 572 748" stroke="#16130f" stroke-width="16" stroke-linecap="round"/>
+</svg>

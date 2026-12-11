@@ -1,0 +1,33 @@
+# Comments on a pull request that adds a game and changes the app's core too.
+# `pull_request_target` so that it may comment on a
+# pull request from a fork; it runs the main branch's script and must never check out the
+# pull request's code.
+name: Game pull request
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: game-pr-${{ github.event.pull_request.number }}
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/gamePr.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
