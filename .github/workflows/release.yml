@@ -23,18 +23,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Check that the tag matches the app's version
+      - name: Check that the tag is on main and matches the app's version
         run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main."
+            exit 1
+          fi
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::The tag is $GITHUB_REF_NAME but src-tauri/tauri.conf.json says $version."
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          node scripts/release.ts notes "$version" > "$RUNNER_TEMP/notes.md"
       - run: npm ci
       - run: npm test
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -46,4 +52,4 @@ jobs:
         run: |
           installer="GameChronicle_${VERSION}_x64-setup.exe"
           cp "src-tauri/target/release/bundle/nsis/Game Chronicle_${VERSION}_x64-setup.exe" "$installer"
-          gh release create "$GITHUB_REF_NAME" "$installer" --draft --verify-tag --generate-notes --title "Game Chronicle $VERSION"
+          gh release create "$GITHUB_REF_NAME" "$installer" --draft --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "Game Chronicle $VERSION"

@@ -85,7 +85,8 @@ Anthropic, or any other company named here. All trademarks belong to their owner
 ## Contributing
 
 Bug reports, game requests and pull requests are welcome: see
-[CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
+[CONTRIBUTING.md](CONTRIBUTING.md). What each version changes is in the
+[changelog](CHANGELOG.md). Please report security problems
 [privately](SECURITY.md).
 
 ## Licence
