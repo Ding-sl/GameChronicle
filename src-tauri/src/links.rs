@@ -143,6 +143,8 @@ mod tests {
     fn fixed_pages() {
         assert_eq!(url(Link::Repository), REPOSITORY);
         assert_eq!(url(Link::Releases), format!("{REPOSITORY}/releases"));
+        // The default branch, whatever its name.
+        assert_eq!(url(Link::Contributing), format!("{REPOSITORY}/blob/HEAD/CONTRIBUTING.md"));
         assert_eq!(url(Link::BugReport), format!("{REPOSITORY}/issues/new?template=bug.yml&version=1.2.3"));
     }
 
