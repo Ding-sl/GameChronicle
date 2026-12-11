@@ -20,6 +20,9 @@
 ; confirmation nor progress, but a warning before erasing what the bin cannot take
 ; (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING).
 ; The installer is a 32-bit program: SHFILEOPSTRUCTW is then packed on one byte.
+!if ${NSIS_PTR_SIZE} != 4
+  !error "RecycleFolder builds the 32-bit SHFILEOPSTRUCTW: write the 64-bit layout first"
+!endif
 !macro RecycleFolder FOLDER
   ${If} ${FileExists} "${FOLDER}\*.*"
     Push $0
