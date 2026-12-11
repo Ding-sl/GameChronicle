@@ -59,6 +59,14 @@ recycle bin, reading an executable's icon and decompressing Oodle blocks of a ga
 archive), React 19, Lucide icons, TypeScript; game logic lives in `src/core` and runs in
 both the app and Node.
 
+## Branches
+
+- `develop` is where the work happens: branch from it, and open pull requests against it.
+- `main` holds the released versions only.
+
+Both change through pull requests only, the maintainer's included, and only the maintainer
+merges them.
+
 ## Rules
 
 - **Privacy comes first**: nothing about you or anyone else, your PC or your playthroughs
@@ -89,11 +97,14 @@ the pull request, with a module to copy. Two rules matter most:
 ## Releases
 
 For the maintainer. The version is in `src-tauri/tauri.conf.json`, `package.json` (then run
-`npm install`) and `src-tauri/Cargo.toml` (then run a build). Once the change is on `main`,
-push a tag named after it:
+`npm install`) and `src-tauri/Cargo.toml` (then run a build). Once the
+change is on `develop`, open a pull request from `develop` to `main` and merge it with a
+merge commit, so that the two branches keep the same history. Then push a tag named after
+the version:
 
 ```bash
-git tag v0.1.0
+git fetch origin
+git tag v0.1.0 origin/main
 git push origin v0.1.0
 ```
 

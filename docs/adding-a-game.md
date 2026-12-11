@@ -124,7 +124,7 @@ folder if you can, and run the diagnostics in the settings.
 ## Send the pull request
 
 Run `npm test`, `npm run typecheck` and `npm run privacy`, push your branch to your fork
-and open the pull request against `main`.
+and open the pull request against `develop`.
 
 One pull request adds one game, **and does not touch the core of the app**. It may contain:
 
@@ -146,7 +146,7 @@ needs it:
 
 ```bash
 git fetch upstream
-git switch -c core-for-my-game upstream/main
+git switch -c core-for-my-game upstream/develop
 # change the core alone, with its tests, then push and open the first pull request
 ```
 
@@ -155,7 +155,7 @@ Once it is merged, put your game on top of it and open the second one:
 ```bash
 git fetch upstream
 git switch my-game
-git rebase upstream/main
+git rebase upstream/develop
 git push --force-with-lease
 ```
 

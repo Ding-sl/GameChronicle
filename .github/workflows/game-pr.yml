@@ -1,6 +1,6 @@
 # Comments on a pull request that adds a game and changes the app's core too.
 # `pull_request_target` so that it may comment on a
-# pull request from a fork; it runs the main branch's script and must never check out the
+# pull request from a fork; it runs the default branch's script and must never check out the
 # pull request's code.
 name: Game pull request
 

@@ -2,7 +2,7 @@
  * Comments on a pull request that adds a game and changes the app's core too:
  * that part goes in a pull request of its own. One
  * comment per pull request, updated as it changes. Run by .github/workflows/game-pr.yml
- * from the main branch: the pull request's own code is never fetched nor run.
+ * from the default branch: the pull request's own code is never fetched nor run.
  *
  *   node scripts/gamePr.ts     (GH_TOKEN, REPOSITORY and PR_NUMBER in the environment)
  */
@@ -66,7 +66,7 @@ Thank you for adding a game! A pull request that adds a game leaves the core of 
 ${list}
 \`\`\`
 
-Please move those changes to a pull request of their own, which comes first. [How to split it](https://github.com/${repository}/blob/main/docs/adding-a-game.md#when-the-core-has-to-change).`;
+Please move those changes to a pull request of their own, which comes first. [How to split it](https://github.com/${repository}/blob/HEAD/docs/adding-a-game.md#when-the-core-has-to-change).`;
 }
 
 function api(args: string[], input?: object): string {
