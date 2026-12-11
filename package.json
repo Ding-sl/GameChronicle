@@ -15,7 +15,8 @@
     "smoke": "node scripts/smoke.mjs",
     "contrast": "node scripts/contrast.mjs",
     "privacy": "node scripts/privacy.mjs",
-    "licenses": "node scripts/licenses.mjs"
+    "licenses": "node scripts/licenses.mjs",
+    "release": "node scripts/release.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",

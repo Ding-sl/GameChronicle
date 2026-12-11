@@ -13,9 +13,9 @@ const GAME = [
   modified("src/core/games/index.ts"),
   added("tests/newGame.test.ts"),
   added("docs/new-game.md"),
-  added("docs/new-game.md"),
   added("third-party/newhash.txt"),
   modified("README.md"),
+  modified("CHANGELOG.md"),
   modified("docs/user-guide.md"),
 ];
 

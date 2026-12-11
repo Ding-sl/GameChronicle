@@ -1,8 +1,8 @@
 /**
  * Comments on a pull request that adds a game and changes the app's core too:
- * that part goes in a pull request of its own. One
- * comment per pull request, updated as it changes. Run by .github/workflows/game-pr.yml
- * from the main branch: the pull request's own code is never fetched nor run.
+ * that part goes in a pull request of its own. One comment per pull request, updated as it
+ * changes. Run by .github/workflows/game-pr.yml
+ * from the default branch: the pull request's own code is never fetched nor run.
  *
  *   node scripts/gamePr.ts     (GH_TOKEN, REPOSITORY and PR_NUMBER in the environment)
  */
@@ -19,8 +19,8 @@ export interface ChangedFile {
 const GAMES = "src/core/games";
 const GAME_FOLDER = new RegExp(`^${GAMES}/([^/]+)/`);
 /** Where a new game registers: any change is fine. */
-const REGISTRATION = new Set([`${GAMES}/index.ts`, "README.md", "docs/user-guide.md"]);
-/** Its tests, documentation, decision record and third-party licences: new files only. */
+const REGISTRATION = new Set([`${GAMES}/index.ts`, "README.md", "CHANGELOG.md", "docs/user-guide.md"]);
+/** Its tests, documentation and third-party licences: new files only. */
 const NEW_FILES = /^(tests|docs|third-party)\//;
 const MARKER = "<!-- game-pr -->";
 
@@ -66,7 +66,7 @@ Thank you for adding a game! A pull request that adds a game leaves the core of 
 ${list}
 \`\`\`
 
-Please move those changes to a pull request of their own, which comes first. [How to split it](https://github.com/${repository}/blob/main/docs/adding-a-game.md#when-the-core-has-to-change).`;
+Please move those changes to a pull request of their own, which comes first. [How to split it](https://github.com/${repository}/blob/HEAD/docs/adding-a-game.md#when-the-core-has-to-change).`;
 }
 
 function api(args: string[], input?: object): string {

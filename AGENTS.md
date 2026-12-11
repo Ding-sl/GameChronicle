@@ -27,8 +27,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then the document that matches th
 4. **Game folders are read-only.** The app copies saves to its backup folder and works on
    the copies.
 5. **The player's notes and tasks are theirs.** No update rewrites or deletes them.
-6. **The security model holds.** No new network access, no tools for the model, no wider
-   Rust command, no looser content security policy, no output of the model shown as HTML.
+6. **The security model holds.** No new network access from the app, no tools for the model,
+   no wider Rust command, no looser content security policy, no output of the model shown as
+   HTML.
 
 If a task seems to need breaking one of these, stop and say so.
 
@@ -42,6 +43,15 @@ If a task seems to need breaking one of these, stop and say so.
 
 Never simulate the keyboard or the mouse of their desktop: `scripts/smoke.mjs` drives the
 page through the DevTools protocol.
+
+## Branches
+
+Work goes on branches made from `develop`, named `feat/…`, `fix/…`…, and pull requests are
+opened against `develop`, titled `type: description`: the title decides the next version
+([CONTRIBUTING.md](CONTRIBUTING.md#pull-requests)). A change players will notice gets a line
+under "Unreleased" in `CHANGELOG.md`. Never change a version number yourself.
+`main` only moves when a version is released. Never push to either: both change through pull
+requests, which only the maintainer merges.
 
 ## Checks
 

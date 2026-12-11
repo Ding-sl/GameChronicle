@@ -82,7 +82,7 @@ fn target(link: &Link, version: &str) -> Result<OsString, String> {
     let url = match link {
         Link::Repository => page("", &[])?,
         Link::Releases => page("/releases", &[])?,
-        Link::Contributing => page("/blob/main/CONTRIBUTING.md", &[])?,
+        Link::Contributing => page("/blob/HEAD/CONTRIBUTING.md", &[])?,
         Link::BugReport => page("/issues/new", &[("template", "bug.yml"), ("version", version)])?,
         Link::GameRequest { game, store } => {
             let game = clean_name(game);
@@ -143,6 +143,8 @@ mod tests {
     fn fixed_pages() {
         assert_eq!(url(Link::Repository), REPOSITORY);
         assert_eq!(url(Link::Releases), format!("{REPOSITORY}/releases"));
+        // The default branch, whatever its name.
+        assert_eq!(url(Link::Contributing), format!("{REPOSITORY}/blob/HEAD/CONTRIBUTING.md"));
         assert_eq!(url(Link::BugReport), format!("{REPOSITORY}/issues/new?template=bug.yml&version=1.2.3"));
     }
 

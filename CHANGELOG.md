@@ -1,0 +1,24 @@
+# Changelog
+
+What changes for players, version by version. The numbers follow
+[Semantic Versioning](https://semver.org): see
+[CONTRIBUTING.md](CONTRIBUTING.md#versions).
+
+## Unreleased
+
+## 0.1.0 - 2026-12-11
+
+First public version.
+
+- Turns your saves into a story: one episode per play session, grouped into chapters, and
+  a summary of where you left off.
+- Five games: Skyrim Special Edition (with the Dialogue History mod), CONTROL Resonant,
+  Crimson Desert, Star Wars Galactic Racer and Mass Effect Legendary Edition.
+- Your own notes on each episode, and a to-do list, which the app never changes.
+- Stories written by Claude, by a model on your PC (LM Studio, Ollama) or by an online
+  service (OpenAI, Mistral, OpenRouter or a compatible server).
+- Six languages, for the interface and the stories: English, French, Spanish, Brazilian
+  Portuguese, Russian and Simplified Chinese.
+- Made to be used with the keyboard, a screen reader, zoom, light or dark colours and
+  reduced motion.
+- Only reads your games' folders, and works on copies of your saves.
