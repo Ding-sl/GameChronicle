@@ -6,6 +6,8 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- The installer shows the app's icon.
+
 ## 0.1.0 - 2026-12-11
 
 First public version.
