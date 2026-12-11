@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/128x128@2x.png" alt="Game Chronicle's icon: an open book and a quill" width="96" height="96">
+
 # Game Chronicle
 
 Game Chronicle reads your game saves and tells your playthrough as a story: one episode

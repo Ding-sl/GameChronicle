@@ -2,6 +2,7 @@
 
 ## Checks
 
+- [ ] The base branch is `develop`
 - [ ] `npm test` and `npm run typecheck` pass
 - [ ] The title looks like `feat: what it adds` (`CONTRIBUTING.md`, Pull requests), and
       `CHANGELOG.md` says what players will notice, if anything
