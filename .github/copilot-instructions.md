@@ -6,8 +6,8 @@
 game, and it must leave the core of the app alone. It may only contain:
 
 - files of that new folder;
-- changes to `src/core/games/index.ts`, `README.md` and `docs/user-guide.md`, to list the
-  game;
+- changes to `src/core/games/index.ts`, `README.md`, `CHANGELOG.md` and
+  `docs/user-guide.md`, to list the game;
 - new files in `tests/`, `docs/` and `third-party/`.
 
 If it changes or adds anything else, say so in a review comment on each of those files: the

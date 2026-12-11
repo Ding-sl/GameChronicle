@@ -120,18 +120,19 @@ folder if you can, and run the diagnostics in the settings.
   is left out. See [crimson-desert.md](crimson-desert.md).
 - The game's line in the [README](../README.md#supported-games) and its paragraphs in the
   [user guide](user-guide.md).
+- A line under "Unreleased" in the [changelog](../CHANGELOG.md).
 
 ## Send the pull request
 
 Run `npm test`, `npm run typecheck` and `npm run privacy`, push your branch to your fork
-and open the pull request against `main`.
+and open the pull request against `develop`, titled `feat: read <game>`.
 
 One pull request adds one game, **and does not touch the core of the app**. It may contain:
 
 | Files | Change |
 | --- | --- |
 | `src/core/games/<game>/` | anything |
-| `src/core/games/index.ts`, `README.md`, `docs/user-guide.md` | the lines that list the game |
+| `src/core/games/index.ts`, `README.md`, `CHANGELOG.md`, `docs/user-guide.md` | the lines that list the game |
 | `tests/`, `docs/`, `third-party/` | new files |
 
 Everything else is the core: the other games' modules, the tools shared between games,
@@ -146,7 +147,7 @@ needs it:
 
 ```bash
 git fetch upstream
-git switch -c core-for-my-game upstream/main
+git switch -c core-for-my-game upstream/develop
 # change the core alone, with its tests, then push and open the first pull request
 ```
 
@@ -155,7 +156,7 @@ Once it is merged, put your game on top of it and open the second one:
 ```bash
 git fetch upstream
 git switch my-game
-git rebase upstream/main
+git rebase upstream/develop
 git push --force-with-lease
 ```
 

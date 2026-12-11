@@ -1,0 +1,22 @@
+# A pull request's title becomes its commit on develop, from which the next version is
+# worked out (scripts/release.ts).
+name: Pull request title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|chore|ci)(\([a-z0-9-]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::The title must look like 'feat: what it adds' (CONTRIBUTING.md, Pull requests)."
+            exit 1
+          fi

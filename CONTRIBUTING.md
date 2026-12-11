@@ -23,7 +23,7 @@ Fork the repository on GitHub, then get the sources and a branch to work on:
 ```bash
 git clone https://github.com/<you>/GameChronicle.git
 cd GameChronicle
-git switch -c my-change
+git switch -c feat/my-change
 npm install
 ```
 
@@ -59,6 +59,36 @@ recycle bin, reading an executable's icon and decompressing Oodle blocks of a ga
 archive), React 19, Lucide icons, TypeScript; game logic lives in `src/core` and runs in
 both the app and Node.
 
+## Branches and pull requests
+
+- `develop` is where the work happens: branch from it, and open pull requests against it.
+- `main` holds the released versions only.
+
+Both change through pull requests only, the maintainer's included, and only the maintainer
+merges them.
+
+### Pull requests
+
+1. Name your branch after the kind of change: `feat/new-game`, `fix/empty-notes`.
+2. Title the pull request `type: description`. The title becomes its only commit on
+   `develop`, and tells which version comes next.
+3. If players will notice the change, tell them so in one line under "Unreleased" in
+   [CHANGELOG.md](CHANGELOG.md).
+4. The tests and the title are checked; both have to pass.
+
+| Type | What it is | Next version |
+| --- | --- | --- |
+| `feat` | a new game, a new feature | minor |
+| `fix`, `perf` | something repaired, or faster | patch |
+| `refactor`, `docs`, `test`, `chore`, `ci` | nothing players can see | none |
+| any type followed by `!` | players' existing data no longer reads as it is | major |
+
+### Versions
+
+Numbers follow [Semantic Versioning](https://semver.org), `major.minor.patch`. What must not
+break between two major versions is the players' data: chronicles, notes, tasks, settings
+and exports. Before 1.0.0, a minor version may break it.
+
 ## Rules
 
 - **Privacy comes first**: nothing about you or anyone else, your PC or your playthroughs
@@ -72,8 +102,7 @@ both the app and Node.
   Rust command ([SECURITY.md](SECURITY.md)).
 - Interface texts exist in six languages (`src/ui/i18n/`). If you do not speak one of them,
   say so in the pull request.
-- Code, comments and docs are in English. Commit messages follow `type: description` (feat,
-  fix, refactor, docs, test, chore, perf, ci).
+- Code, comments and docs are in English.
 
 ## Adding a game
 
@@ -88,20 +117,34 @@ the pull request, with a module to copy. Two rules matter most:
 
 ## Releases
 
-For the maintainer. The version is in `src-tauri/tauri.conf.json`, `package.json` (then run
-`npm install`) and `src-tauri/Cargo.toml` (then run a build). Once the change is on `main`,
-push a tag named after it:
+For the maintainer.
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
+1. On a branch made from `develop`, run `npm run release`. It works out the next version
+   from the pull requests merged since the last one, writes it wherever it is needed and
+   dates the changelog. `npm run release -- 1.0.0` sets the number instead.
+2. Open a pull request to `develop`, titled `chore: release 0.2.0`, and merge it.
+3. Open one from `develop` to `main`, with the same title, and merge it with a merge commit:
+   the two branches keep the same history.
+4. Push a tag named after the version:
 
-GitHub builds the installer and drafts the release; check it, then publish it. Never upload
-an installer built on your own PC: the compiler writes your Windows user name into it.
+   ```bash
+   git fetch origin
+   git tag v0.2.0 origin/main
+   git push origin v0.2.0
+   ```
+
+5. GitHub builds the installer and drafts the release, with what the changelog says of it.
+   Try the installer, then publish.
+
+An urgent fix goes to `develop` like any other change. If `develop` holds something that is
+not ready, branch from `main` instead, bring the fix over (`git cherry-pick`), follow the
+steps above with a pull request to `main`, then bring the new version back to `develop`.
+
+A published version is never changed: the next one corrects it. Never upload an installer built on your own PC: the compiler writes your Windows user name into it.
 
 ## Documentation
 
+- [CHANGELOG.md](CHANGELOG.md): what each version changes for players.
 - [docs/user-guide.md](docs/user-guide.md): how the app is used, its data and settings.
 - [docs/architecture.md](docs/architecture.md): update flow, episode rules, prompts,
   storage, Rust commands.

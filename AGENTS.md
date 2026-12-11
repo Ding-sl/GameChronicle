@@ -43,6 +43,15 @@ If a task seems to need breaking one of these, stop and say so.
 Never simulate the keyboard or the mouse of their desktop: `scripts/smoke.mjs` drives the
 page through the DevTools protocol.
 
+## Branches
+
+Work goes on branches made from `develop`, named `feat/…`, `fix/…`…, and pull requests are
+opened against `develop`, titled `type: description`: the title decides the next version
+([CONTRIBUTING.md](CONTRIBUTING.md#pull-requests)). A change players will notice gets a line
+under "Unreleased" in `CHANGELOG.md`. Never change a version number yourself.
+`main` only moves when a version is released. Never push to either: both change through pull
+requests, which only the maintainer merges.
+
 ## Checks
 
 Run these before you call a task finished, and report what failed:
