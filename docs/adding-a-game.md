@@ -27,7 +27,8 @@ on GitHub, then:
 git clone https://github.com/<you>/GameChronicle.git
 cd GameChronicle
 git remote add upstream https://github.com/Ding-sl/GameChronicle.git
-git switch -c my-game
+git fetch upstream
+git switch -c my-game upstream/develop
 npm install
 npm test
 npm run tauri dev
@@ -125,7 +126,8 @@ folder if you can, and run the diagnostics in the settings.
 ## Send the pull request
 
 Run `npm test`, `npm run typecheck` and `npm run privacy`, push your branch to your fork
-and open the pull request against `develop`, titled `feat: read <game>`.
+and open the pull request against `develop` (GitHub offers `main`), titled
+`feat: read <game>`.
 
 One pull request adds one game, **and does not touch the core of the app**. It may contain:
 

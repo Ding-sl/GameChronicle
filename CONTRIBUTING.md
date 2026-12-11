@@ -18,12 +18,14 @@ Requirements: Windows, Node 24, Rust 1.91 with the MSVC build tools, WebView2 an
 recaps, Claude Code signed in or another
 [writing service](docs/user-guide.md#writing-service).
 
-Fork the repository on GitHub, then get the sources and a branch to work on:
+Fork the repository on GitHub, then get the sources and a branch made from `develop`:
 
 ```bash
 git clone https://github.com/<you>/GameChronicle.git
 cd GameChronicle
-git switch -c feat/my-change
+git remote add upstream https://github.com/Ding-sl/GameChronicle.git
+git fetch upstream
+git switch -c feat/my-change upstream/develop
 npm install
 ```
 
@@ -62,7 +64,9 @@ both the app and Node.
 ## Branches and pull requests
 
 - `develop` is where the work happens: branch from it, and open pull requests against it.
-- `main` holds the released versions only.
+  GitHub offers `main` as the base of a pull request: change it to `develop`.
+- `main` holds the released versions only. It is the branch GitHub shows, so that its pages
+  match the version players download.
 
 Both change through pull requests only, the maintainer's included, and only the maintainer
 merges them.
