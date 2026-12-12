@@ -6,6 +6,12 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-11
+
+- Ticking "Delete the application data" when uninstalling sends the app's data
+  (chronicles, notes, tasks, and the save copies kept there) to the recycle bin instead of
+  erasing it.
+
 ## 0.1.1 - 2026-12-11
 
 - The installer shows the app's icon.
