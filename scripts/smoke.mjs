@@ -32,6 +32,11 @@
  *             as it was; todos.json is rewritten)
  *   language  switch the interface to English, audit, switch back (config.json is
  *             rewritten with both languages set explicitly)
+ *   tray      tick "La croix cache l'application…" in the settings, close the window (a
+ *             WM_CLOSE message, as Windows sends for the close button: no input simulated),
+ *             check the app runs on hidden, launch it again and check the window comes
+ *             back and the second launch ends, untick and save, then "Quitter" as the
+ *             icon's menu asks it (config.json is rewritten with the option unset)
  *   appearance  light theme, frost palette and the largest text size, then dark theme,
  *             blood palette and the smallest text size: audit, layout and a screenshot in
  *             the temp folder for each, then the previous choices back (config.json is
@@ -39,7 +44,7 @@
  *
  * Needs a release build (npx tauri build --no-bundle). Uses the real app data.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -113,6 +118,33 @@ function connect(page) {
     })()`);
   const opened = new Promise((resolve) => (ws.onopen = resolve));
   return { ws, logs, send, evaluate, waitFor, click, opened };
+}
+
+/**
+ * Asks Windows about the app's main window, or sends it WM_CLOSE (what the close button
+ * does); no keyboard or mouse input. Returns "visible", "hidden", "closed" or "none".
+ */
+function appWindow(pid, action) {
+  const script = `
+    Add-Type -Namespace Smoke -Name W -MemberDefinition '
+      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+      public delegate bool EnumProc(IntPtr h, IntPtr p);
+      [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr p);
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+    '
+    $found = [IntPtr]::Zero
+    [Smoke.W]::EnumWindows({ param($h, $p)
+      $owner = 0; [void][Smoke.W]::GetWindowThreadProcessId($h, [ref]$owner)
+      $title = New-Object System.Text.StringBuilder 256; [void][Smoke.W]::GetWindowText($h, $title, 256)
+      if ($owner -eq ${pid} -and $title.ToString() -eq 'Game Chronicle') { $script:found = $h; return $false }
+      return $true }, [IntPtr]::Zero) | Out-Null
+    if ($found -eq [IntPtr]::Zero) { 'none' }
+    elseif ('${action}' -eq 'close') { [void][Smoke.W]::PostMessage($found, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); 'closed' }
+    elseif ([Smoke.W]::IsWindowVisible($found)) { 'visible' } else { 'hidden' }`;
+  const out = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
+  return (out.stdout || out.stderr).trim();
 }
 
 const BUTTON_STATE = `JSON.stringify([...document.querySelectorAll('button')]
@@ -938,6 +970,38 @@ const scenarios = {
     console.log("screenshot:", file);
   },
 
+  async tray(app) {
+    await app.waitFor(`!!document.querySelector('.hub')`);
+    const pid = app.child.pid;
+    const option = `[...document.querySelectorAll('.settings label')].find((l) => l.textContent.includes('zone de notification'))?.querySelector('input')`;
+    const setOption = async (isOn) => {
+      console.log("open settings:", await app.click("Paramètres"));
+      await app.waitFor(`!!(${option})`, 5_000);
+      await app.evaluate(`(() => { const box = ${option}; if (box.checked !== ${isOn}) box.click(); return box.checked; })()`);
+      console.log("option:", await app.evaluate(`${option}.checked`), "described:", await app.evaluate(`!!document.getElementById(${option}.getAttribute('aria-describedby'))`));
+      if (isOn) console.log("audit:", await app.evaluate(A11Y_AUDIT));
+      console.log("save:", await app.click("Enregistrer"));
+      await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+    };
+    await setOption(true);
+    await wait(1_000);
+    console.log("window before:", appWindow(pid, "state"));
+    console.log("close button:", appWindow(pid, "close"));
+    await wait(1_500);
+    console.log("after close:", appWindow(pid, "state"), "app running:", app.child.exitCode === null, "page answers:", await app.evaluate("1 + 1"));
+    const second = spawn(EXE, [], { stdio: "ignore" });
+    const secondExit = new Promise((resolve) => second.on("exit", resolve));
+    console.log("second launch ended:", await Promise.race([secondExit.then(() => true), wait(10_000).then(() => false)]));
+    await wait(1_000);
+    console.log("after second launch:", appWindow(pid, "state"));
+    await setOption(false);
+    await wait(500);
+    const exit = new Promise((resolve) => app.child.on("exit", resolve));
+    // What the icon's "Quitter" sends; nothing is updating, so the app quits at once.
+    await app.evaluate(`window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tray', payload: 'quit' }).then(() => 'sent', (e) => String(e))`);
+    console.log("quit:", await Promise.race([exit.then(() => true), wait(10_000).then(() => false)]));
+  },
+
   async stop(app) {
     console.log("ready:", await openDefaultChronicle(app));
     console.log("regenerate:", await app.click("Tout régénérer"), await app.click("Confirmer"));
@@ -958,6 +1022,7 @@ if (!scenarios[scenario]) {
 
 const { child, page } = await launch();
 const app = connect(page);
+app.child = child;
 try {
   await app.opened;
   await app.send("Runtime.enable");

@@ -6,6 +6,13 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- A chronicle updates when you close its game even if it is not on screen, as long as it
+  has begun: the app watches every enabled game while it runs.
+- New setting: the window's close button can hide the app next to the clock, in the
+  notification area, where its icon brings it back, updates the game played last or quits.
+- Launching the app again while it runs brings its window back instead of opening a second
+  one.
+
 ## 0.1.2 - 2026-12-11
 
 - Ticking "Delete the application data" when uninstalling sends the app's data

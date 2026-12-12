@@ -52,6 +52,16 @@ the chronicle is open (`useGameExit` checks the module's `processNames` every 15
 a model that runs on this PC, the automatic update stops after the backup while the game
 runs (`isBackupOnly`, step `postponed`): the writing waits until it closes.
 
+The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
+screen: every enabled game is watched the same way, and when one closes without its
+chronicle on screen, the party of its latest save is updated, if its chronicle has at least
+one episode (`backgroundParty` in `src/core/background.ts`); a first chronicle is only
+written from its screen. The notification area icon's "Mettre à jour" does the same for the
+game played last (`lastPlayedGame`), through the chronicle on screen when it is that game's
+(`ChronicleHandle`). One update at a time: these wait for the chronicle's own update and for
+imports, lock navigation like it, and show in `BackgroundBar` and the icon's tooltip; a
+chronicle being written this way opens once it is done.
+
 `Progress` events (`backup`, `episode`, `chapter`, `status`, `postponed`, `done`) drive the UI; the work screen
 appears only from `episode` on, so updates with nothing to write stay discreet. `done`
 gives what was written and the update's wall-clock duration, shown in the status line
@@ -270,10 +280,16 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `open_folder` | shows an existing folder on a local drive in the Windows explorer (`ShellExecuteW`, `explore` verb); refuses files and network paths, so nothing can be started; unit-tested with `cargo test` |
 | `open_link` | opens in the browser one of the pages of the project's GitHub repository, named and never given as an address, or the component licences file next to the executable (`links.rs`); unit-tested with `cargo test` |
 | `has_component_licenses` | whether that file is there: only the installer brings it |
+| `set_tray` | shows the notification area icon with the page's texts (tooltip, Ouvrir, Mettre à jour, Quitter), or removes it; while it is there, the window's close button hides the window (`tray.rs`). Texts are cut to what Windows keeps; unit-tested with `cargo test` |
+| `set_tray_tooltip` | the icon's tooltip: the app's name, then what its own update is doing |
+| `show_window`, `quit_app` | bring the window back; quit the app (the page asks first during an update) |
 | `oodle_decompress` | raw bytes in (block count, each block's compressed and decompressed sizes, the blocks), the blocks decompressed out, in memory with the `oozextract` crate; no path, no file, sizes capped (Galactic Racer's texts, Mass Effect's packages); unit-tested with `cargo test` |
 
 The window's size, position and maximized state are restored at launch by
-`tauri-plugin-window-state`, registered on the Rust side only.
+`tauri-plugin-window-state`, registered on the Rust side only. `tauri-plugin-single-instance`,
+registered first, makes a second launch bring the running app's window back (its arguments
+are ignored), so two copies never write the same files. The icon's menu shows the window
+itself; "Mettre à jour" and "Quitter" reach the page as a `tray` event.
 
 The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; …`.
 

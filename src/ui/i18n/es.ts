@@ -12,6 +12,23 @@ export const es: Messages = {
     games: "Juegos",
     settings: "Ajustes",
   },
+  tray: {
+    open: "Abrir",
+    quit: "Salir",
+  },
+  quit: {
+    title: "¿Salir de Game Chronicle?",
+    text: "Se está actualizando una crónica. Salir la detiene y deja la crónica como estaba.",
+    keep: "Seguir actualizando",
+    confirm: "Detener y salir",
+    stopping: "Deteniendo la actualización antes de salir…",
+  },
+  background: {
+    about: (game, text) => `${game}: ${text}`,
+    nothing: (game) =>
+      game ? `${game}: no hay ninguna crónica empezada que actualizar.` : "Ningún juego activado tiene partidas guardadas todavía.",
+    wait: (game) => `La crónica de ${game} se está actualizando; se mostrará al terminar.`,
+  },
   common: {
     save: "Guardar",
     cancel: "Cancelar",
@@ -310,6 +327,10 @@ export const es: Messages = {
     modelOtherHelp: "Alias o identificador completo, p. ej. claude-opus-5-5.",
     modelId: "Identificador del modelo",
     modelRequired: "Indica un modelo.",
+    window: "Ventana",
+    closeToTray: "La X oculta la aplicación en el área de notificación",
+    closeToTrayHelp:
+      "En lugar de salir, la X guarda Game Chronicle junto al reloj; sus crónicas se siguen actualizando cuando cierras un juego. Un clic en su icono vuelve a abrir la ventana, y su menú permite actualizar o salir. En Windows 11, el icono puede estar en «Mostrar iconos ocultos», la flecha junto al reloj.",
   },
   service: {
     title: "Servicio de escritura",

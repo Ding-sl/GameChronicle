@@ -20,6 +20,8 @@ import { resolveWriter, type ServiceId } from "./core/services";
 import { loadConfig, saveConfig, type AppConfig } from "./core/store";
 import type { GameModule } from "./core/types";
 import { createTauriIo } from "./io/tauriIo";
+import { onTrayAction, quitApp, setTray, setTrayTooltip, showWindow } from "./io/tray";
+import { BackgroundBar } from "./ui/BackgroundBar";
 import { BottomNav, type NavEntry } from "./ui/BottomNav";
 import { ChronicleScreen } from "./ui/ChronicleScreen";
 import { DiagnosticsScreen } from "./ui/DiagnosticsScreen";
@@ -28,7 +30,9 @@ import { GameSettingsScreen } from "./ui/GameSettingsScreen";
 import { I18nProvider } from "./ui/i18n/context";
 import { errorText, MESSAGES, systemLanguages } from "./ui/i18n";
 import { OPEN_DIAGNOSTICS_ID, SettingsScreen } from "./ui/SettingsScreen";
+import { Modal } from "./ui/Modal";
 import { SetupScreen } from "./ui/SetupScreen";
+import { backgroundStatusText, useBackgroundUpdates, type ChronicleHandle } from "./ui/useBackgroundUpdates";
 import { useAppearance } from "./ui/useAppearance";
 
 /** Screens shown over the current one, which stays mounted (hidden) underneath. */
@@ -100,6 +104,16 @@ export default function App() {
   const [isChronicleClosed, setIsChronicleClosed] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const previousOverlay = useRef<Overlay | null>(null);
+  /** The chronicle on screen, if any: it updates its own game. */
+  const chronicleHandle = useRef<ChronicleHandle | null>(null);
+  const setChronicleHandle = useCallback((handle: ChronicleHandle | null) => {
+    chronicleHandle.current = handle;
+  }, []);
+  /** "Quitter" from the icon during an update: the user is asked first. */
+  const [isQuitAsked, setIsQuitAsked] = useState(false);
+  /** Quitting confirmed: the app closes once the update has stopped. */
+  const [isQuitting, setIsQuitting] = useState(false);
+  const keepUpdating = useRef<HTMLButtonElement>(null);
 
   // Back from an overlay, keyboard focus returns to the button that opened it, or to the
   // screen's heading when that screen was rebuilt (new paths) and the button is gone.
@@ -165,6 +179,78 @@ export default function App() {
 
   const loadedConfig = context?.config;
   const writer = useMemo(() => loadedConfig && resolveWriter(loadedConfig), [loadedConfig]);
+
+  const enabledKey = (context?.config.enabledGames ?? []).join("\n");
+  const allGames = context?.games;
+  const enabledGames = useMemo(
+    () => (allGames ?? []).filter((g) => enabledKey.split("\n").includes(g.id)),
+    [allGames, enabledKey],
+  );
+  const background = useBackgroundUpdates({
+    io: context?.io ?? null,
+    games: enabledGames,
+    writer,
+    writingLanguage,
+    chronicle: chronicleHandle,
+    isBlocked: isBusy || isImporting || isQuitting,
+  });
+  /** An update is under way, on the chronicle's screen or on the app's own. */
+  const isUpdating = isBusy || background.running !== null;
+
+  // The notification area icon, while the close button is to hide the app there.
+  const isLoaded = context !== null;
+  const isCloseToTray = context?.config.closeToTray === true;
+  const statusText = background.status ? backgroundStatusText(background.status, t) : null;
+  const tooltip = statusText ? `Game Chronicle\n${statusText}` : "Game Chronicle";
+  const latestTooltip = useRef(tooltip);
+  useEffect(() => {
+    latestTooltip.current = tooltip;
+  });
+  useEffect(() => {
+    if (!isLoaded) return;
+    const texts = isCloseToTray
+      ? { tooltip: latestTooltip.current, open: t.tray.open, update: t.chronicle.update, quit: t.tray.quit }
+      : null;
+    // Without the icon, the close button quits as before: nothing is lost.
+    setTray(texts).catch((e: unknown) => console.warn("Notification area icon not set", e));
+  }, [isLoaded, isCloseToTray, t]);
+  useEffect(() => {
+    if (isCloseToTray) setTrayTooltip(tooltip).catch((e: unknown) => console.warn("Tooltip not set", e));
+  }, [isCloseToTray, tooltip]);
+
+  const latestTray = useRef({ isUpdating, updateLastPlayed: background.updateLastPlayed });
+  useEffect(() => {
+    latestTray.current = { isUpdating, updateLastPlayed: background.updateLastPlayed };
+  });
+  useEffect(() => {
+    let isListening = true;
+    let unlisten: (() => void) | undefined;
+    onTrayAction((action) => {
+      const { isUpdating, updateLastPlayed } = latestTray.current;
+      if (action === "update") return void updateLastPlayed();
+      if (!isUpdating) return void quitApp().catch(setError);
+      setIsQuitAsked(true);
+      showWindow().catch((e: unknown) => console.warn("Window not shown", e));
+    }).then(
+      (stop) => (isListening ? (unlisten = stop) : stop()),
+      (e: unknown) => console.warn("Notification area icon not heard", e),
+    );
+    return () => {
+      isListening = false;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isQuitting && !isUpdating) quitApp().catch(setError);
+  }, [isQuitting, isUpdating]);
+
+  const confirmQuit = () => {
+    setIsQuitAsked(false);
+    setIsQuitting(true);
+    background.stop();
+    chronicleHandle.current?.stop();
+  };
 
   const navigate = useCallback((next: HubView) => {
     setOverlay(null);
@@ -260,8 +346,31 @@ export default function App() {
 
   return (
     <I18nProvider language={uiLanguage}>
-      <BottomNav current={overlay && overlay.kind !== "game-settings" ? "settings" : "games"} isLocked={isBusy || isImporting} onGo={goTo} />
+      <BottomNav current={overlay && overlay.kind !== "game-settings" ? "settings" : "games"} isLocked={isUpdating || isImporting} onGo={goTo} />
       <main className="page">
+        <BackgroundBar
+          status={background.status}
+          isQuitting={isQuitting}
+          isRunning={background.running !== null}
+          isStopping={background.isStopping}
+          onStop={background.stop}
+          onDismiss={background.dismiss}
+        />
+        <Modal
+          isOpen={isQuitAsked}
+          onClose={() => setIsQuitAsked(false)}
+          titleId="quit-title"
+          descriptionId="quit-text"
+          initialFocus={keepUpdating}
+          isAlert
+        >
+          <h2 id="quit-title">{t.quit.title}</h2>
+          <p id="quit-text">{t.quit.text}</p>
+          <div className="actions">
+            <button ref={keepUpdating} className="ghost" onClick={() => setIsQuitAsked(false)}>{t.quit.keep}</button>
+            <button className="danger" onClick={confirmQuit}>{t.quit.confirm}</button>
+          </div>
+        </Modal>
         {/* Kept mounted under the diagnostics: changes not saved yet are still there on the way back. */}
         {isSettingsMounted && (
           <div hidden={overlay?.kind !== "settings"}>
@@ -276,7 +385,7 @@ export default function App() {
               tileStyle={tileStyle}
               iconSize={iconSize}
               initialService={overlay?.kind === "settings" ? overlay.service : undefined}
-              isBusy={isBusy}
+              isBusy={isUpdating}
               onSave={saveSettings}
               onOpenDiagnostics={openDiagnostics}
               onClose={closeOverlay}
@@ -300,7 +409,7 @@ export default function App() {
             games={games}
             enabled={enabled}
             writingLanguage={writingLanguage}
-            isBusy={isBusy}
+            isBusy={isUpdating}
             onChooseModel={() => setOverlay({ kind: "settings", isForModel: true })}
             onOpenGameSettings={(game) => setOverlay({ kind: "game-settings", game, back: overlay })}
             onClose={closeOverlay}
@@ -312,7 +421,7 @@ export default function App() {
             game={overlay.game}
             values={config.gameSettings[overlay.game.id] ?? {}}
             onSave={(values) => saveGameSettings(overlay.game, values)}
-            isBusy={isBusy || isImporting}
+            isBusy={isUpdating || isImporting}
             onImporting={(isRunning) => {
               setIsImporting(isRunning);
               if (isRunning) setIsChronicleClosed(true);
@@ -334,7 +443,7 @@ export default function App() {
             gameSort={gameSort}
             lastCharacter={config.lastCharacter}
             view={screen}
-            isBusy={isBusy || isImporting}
+            isBusy={isUpdating || isImporting}
             onView={navigate}
             onSort={(sort: GameSort) => updateConfig({ ...config, gameSort: sort })}
             onOpenSettings={(game, from) => openOverlay({ kind: "game-settings", game }, from)}
@@ -347,6 +456,9 @@ export default function App() {
             onOpenChronicle={chooseCharacter}
             renderChronicle={(game, characterId) => isChronicleClosed ? (
               <p className="muted" role="status">{t.common.readingSaves}</p>
+            ) : background.running?.id === game.id ? (
+              // Its chronicle is being written by the app: it shows once that is done.
+              <p className="muted" role="status">{t.background.wait(game.name)}</p>
             ) : (
               <ChronicleScreen
                 key={`${characterId}/${pathsKey(game)}`}
@@ -358,6 +470,7 @@ export default function App() {
                 onBusyChange={setIsBusy}
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}
+                onHandle={setChronicleHandle}
               />
             )}
           />

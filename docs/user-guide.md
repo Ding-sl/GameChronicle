@@ -49,7 +49,11 @@ hover and on keyboard focus. Opening a chronicle:
 3. asks Claude (or the service chosen) to write the missing or outdated episodes, the
    summary of each complete chapter (ten episodes), then "Status".
 
-The same update runs when the game closes while the chronicle is open.
+The same update runs when you close a game, whichever screen is shown, even with the
+window minimized or hidden: the app watches every enabled game while it runs. Without its
+chronicle on screen, the app continues the playthrough of the game's latest save, and
+only once that chronicle has its first episode: a whole new chronicle is only written when
+you open it. A line above every screen says what is being written and has a Stop button.
 
 | Control | Effect |
 | --- | --- |
@@ -63,7 +67,7 @@ The same update runs when the game closes while the chronicle is open.
 | Add a task (icon) | On an episode card: new task linked to that episode. |
 | Add to tasks | Next to each open thread of "Status": copies it into the to-do list. |
 | Ctrl+F | In a chronicle: goes to its search. |
-| Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. |
+| Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), what the window's close button does (see below), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. |
 | About | At the bottom of the settings: the app's version, its licence, and links to the project's pages (new versions, reporting a problem, contributing). |
 | Game settings (icon) | On a game's hub tile, its page or its chronicle: that game's folders (saves, backups), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). |
 | Open in File Explorer (icon) | On the hub: opens the game's install folder, when it exists on the PC. |
@@ -76,6 +80,24 @@ While episodes are being written, the chronicle is hidden behind a work screen a
 other control is locked.
 
 The app only reads the game folders, so it can run while the game is open.
+
+### Keeping the app next to the clock
+
+The minimize button sends the app to the taskbar, as usual. To keep it out of the way while
+you play, tick "The close button hides the app in the notification area" in the settings:
+the close button then hides the window, out of the taskbar too, and the app keeps running
+with an icon in the notification area, next to the clock. On Windows 11 the icon may be
+under "Show hidden icons", the arrow next to the clock; it can be dragged out of it.
+
+| On the icon | Effect |
+| --- | --- |
+| Click | Shows the window again. |
+| Open (menu) | Same. |
+| Update (menu) | Updates the game played last, as closing it does. |
+| Quit (menu) | Quits the app. During an update, the window comes back and asks first: quitting stops the update and restores the chronicle. |
+| Tooltip | What the app is writing, or what it last wrote. |
+
+Launching the app again while it runs only brings its window back.
 
 ## Writing service
 

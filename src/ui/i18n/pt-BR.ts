@@ -12,6 +12,23 @@ export const ptBR: Messages = {
     games: "Jogos",
     settings: "Configurações",
   },
+  tray: {
+    open: "Abrir",
+    quit: "Sair",
+  },
+  quit: {
+    title: "Sair do Game Chronicle?",
+    text: "Uma crônica está sendo atualizada. Sair interrompe a atualização e deixa a crônica como estava.",
+    keep: "Continuar atualizando",
+    confirm: "Interromper e sair",
+    stopping: "Interrompendo a atualização antes de sair…",
+  },
+  background: {
+    about: (game, text) => `${game}: ${text}`,
+    nothing: (game) =>
+      game ? `${game}: nenhuma crônica iniciada para atualizar.` : "Nenhum jogo ativado tem jogos salvos ainda.",
+    wait: (game) => `A crônica de ${game} está sendo atualizada; ela aparecerá ao terminar.`,
+  },
   common: {
     save: "Salvar",
     cancel: "Cancelar",
@@ -309,6 +326,10 @@ export const ptBR: Messages = {
     modelOtherHelp: "Alias ou identificador completo, por ex. claude-opus-5-5.",
     modelId: "Identificador do modelo",
     modelRequired: "Informe um modelo.",
+    window: "Janela",
+    closeToTray: "O X esconde o app na área de notificação",
+    closeToTrayHelp:
+      "Em vez de sair, o X guarda o Game Chronicle ao lado do relógio; as crônicas continuam sendo atualizadas quando você fecha um jogo. Um clique no ícone reabre a janela, e o menu dele permite atualizar ou sair. No Windows 11, o ícone pode ficar em “Mostrar ícones ocultos”, a seta ao lado do relógio.",
   },
   service: {
     title: "Serviço de escrita",

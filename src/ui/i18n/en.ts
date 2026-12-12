@@ -12,6 +12,22 @@ export const en: Messages = {
     games: "Games",
     settings: "Settings",
   },
+  tray: {
+    open: "Open",
+    quit: "Quit",
+  },
+  quit: {
+    title: "Quit Game Chronicle?",
+    text: "A chronicle is being updated. Quitting stops it and puts the chronicle back as it was.",
+    keep: "Keep updating",
+    confirm: "Stop and quit",
+    stopping: "Stopping the update before quitting…",
+  },
+  background: {
+    about: (game, text) => `${game}: ${text}`,
+    nothing: (game) => (game ? `${game}: no chronicle begun to update.` : "No enabled game has a save yet."),
+    wait: (game) => `The chronicle of ${game} is being updated; it will show once that is done.`,
+  },
   common: {
     save: "Save",
     cancel: "Cancel",
@@ -308,6 +324,10 @@ export const en: Messages = {
     modelOtherHelp: "Alias or full id, e.g. claude-opus-5-5.",
     modelId: "Model id",
     modelRequired: "Enter a model.",
+    window: "Window",
+    closeToTray: "The close button hides the app in the notification area",
+    closeToTrayHelp:
+      "Instead of quitting, the close button tucks Game Chronicle away next to the clock; its chronicles keep updating when you close a game. Clicking its icon brings the window back, and its menu can update or quit. On Windows 11, the icon may be under “Show hidden icons”, the arrow next to the clock.",
   },
   service: {
     title: "Writing service",

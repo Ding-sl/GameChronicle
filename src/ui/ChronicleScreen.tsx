@@ -10,7 +10,6 @@ import {
   withChronicle,
   type ChronicleView,
   type EpisodeView,
-  type Progress,
 } from "../core/chronicle";
 import { isServiceError } from "../core/errors";
 import type { Io } from "../core/io";
@@ -24,14 +23,16 @@ import { ChapterSection } from "./ChapterSection";
 import { EpisodeCard } from "./EpisodeCard";
 import { chronicleMarkdown, exportFileName } from "./exportMarkdown";
 import { GameArt } from "./GameArt";
-import { errorText, formatDateTime, formatElapsed, type Messages } from "./i18n";
+import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
 import { Modal } from "./Modal";
+import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
 import { SearchField } from "./SearchField";
 import { TableOfContents } from "./TableOfContents";
 import { TodoSection } from "./TodoSection";
+import type { ChronicleHandle } from "./useBackgroundUpdates";
 import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
 
@@ -49,25 +50,8 @@ interface Props {
   onOpenGameSettings: (from: HTMLElement) => void;
   /** Opens the diagnostics; `from` gets the focus back. */
   onOpenDiagnostics: (from: HTMLElement) => void;
-}
-
-function progressLabel(p: Progress, t: Messages): string {
-  switch (p.step) {
-    case "backup":
-      return t.chronicle.progressBackup;
-    case "episode":
-      return t.chronicle.progressEpisode(p.number, p.total);
-    case "chapter":
-      return t.chronicle.progressChapter(p.number);
-    case "status":
-      return t.chronicle.progressStatus;
-    case "postponed":
-      return t.chronicle.progressPostponed(p.backup.copied);
-    case "done":
-      if (p.written > 0) return t.chronicle.progressDone(p.written, p.backup.copied, formatElapsed(p.durationMs, t));
-      if (p.wroteStatus) return t.chronicle.progressStatusDone(p.backup.copied, formatElapsed(p.durationMs, t));
-      return t.chronicle.progressUpToDate(p.backup.copied);
-  }
+  /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
+  onHandle: (handle: ChronicleHandle | null) => void;
 }
 
 /** When anything was last written for this character (an episode or "Statut"). */
@@ -78,7 +62,17 @@ function lastWrittenMs(chronicle: Chronicle): number | null {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
-export function ChronicleScreen({ io, game, characterId, writer, writingLanguage, onBusyChange, onOpenGameSettings, onOpenDiagnostics }: Props) {
+export function ChronicleScreen({
+  io,
+  game,
+  characterId,
+  writer,
+  writingLanguage,
+  onBusyChange,
+  onOpenGameSettings,
+  onOpenDiagnostics,
+  onHandle,
+}: Props) {
   const { language, t } = useI18n();
   const [view, setView] = useState<ChronicleView | null>(null);
   const [notes, setNotes] = useState<Notes>({});
@@ -186,11 +180,17 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
   // The game closing while the chronicle is open: write its last session right away.
   const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false));
 
-  const stop = () => {
+  const stop = useCallback(() => {
+    if (!controller.current) return;
     setIsStopping(true);
     setStatus(t.chronicle.stopping);
-    controller.current?.abort();
-  };
+    controller.current.abort();
+  }, [t]);
+
+  useEffect(() => {
+    onHandle({ gameId: game.id, update: () => void runUpdate(false), stop });
+    return () => onHandle(null);
+  }, [game.id, runUpdate, stop, onHandle]);
 
   /** A model on this PC would slow down the running game: its texts wait for the game to close. */
   const mustWaitForGame = useCallback(async () => {

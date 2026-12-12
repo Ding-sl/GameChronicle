@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Io } from "../core/io";
 
 /** How often the process list is checked. */
-const GAME_POLL_MS = 15_000;
+export const GAME_POLL_MS = 15_000;
 /** Lets the game finish writing its last files before the update reads them. */
-const AFTER_EXIT_MS = 5_000;
+export const AFTER_EXIT_MS = 5_000;
 
 /**
  * Watches the game's process while the chronicle is open and calls `onExit` once the game
