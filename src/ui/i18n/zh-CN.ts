@@ -347,6 +347,9 @@ export const zhCN: Messages = {
       unavailable: "Windows 只为已安装、并从快捷方式启动的应用显示通知。",
     },
     windowsNotifications: "Windows 通知设置",
+    searchLabel: "搜索设置",
+    searchHelp: "搜索设置的标题、说明和选项，不区分大小写和重音；西文单词只按词首匹配。快捷键：Ctrl + F。",
+    searchNone: (query) => `没有与“${query}”匹配的设置。`,
   },
   service: {
     title: "撰写服务",

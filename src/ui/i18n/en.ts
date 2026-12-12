@@ -359,6 +359,9 @@ export const en: Messages = {
       unavailable: "Windows only shows notifications for the installed app, started from its shortcut.",
     },
     windowsNotifications: "Windows notification settings",
+    searchLabel: "Search the settings",
+    searchHelp: "Words starting with what you type, in the titles, explanations and choices of the settings; case and accents don't matter. Shortcut: Ctrl + F.",
+    searchNone: (query) => `No setting matches “${query}”.`,
   },
   service: {
     title: "Writing service",

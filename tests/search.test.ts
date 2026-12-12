@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldForSearch, matchesAll, queryWords, splitMatches } from "../src/core/search";
+import { filterGroups, foldForSearch, matchesAll, queryWords, splitMatches, type SearchGroup } from "../src/core/search";
 
 describe("queryWords", () => {
   it("folds case and accents and splits on spaces", () => {
@@ -57,5 +57,68 @@ describe("splitMatches", () => {
     const decomposed = "fore\u0302t";
     expect(foldForSearch(decomposed)).toBe("foret");
     expect(marked(decomposed, "foret")).toBe(`[${decomposed}]`);
+  });
+});
+
+describe("filterGroups", () => {
+  const groups: SearchGroup[] = [
+    {
+      id: "look",
+      texts: ["Apparence"],
+      items: [
+        { id: "theme", texts: ["Thème", "Clair", "Sombre"] },
+        { id: "palette", texts: ["Couleurs", "Forêt"] },
+      ],
+    },
+    { id: "window", texts: ["Fenêtre"], items: [{ id: "tray", texts: ["Zone de notification"] }] },
+    { id: "about", texts: ["À propos", "Licence"], items: [] },
+  ];
+
+  it("keeps the items found, with their group", () => {
+    const found = filterGroups(groups, queryWords("sombre"), "anywhere");
+    expect([...found.shown]).toEqual(["look", "theme"]);
+    expect(found.count).toBe(1);
+  });
+
+  it("keeps a whole group when its title is found", () => {
+    const found = filterGroups(groups, queryWords("apparence"), "anywhere");
+    expect([...found.shown]).toEqual(["look", "theme", "palette"]);
+    expect(found.count).toBe(2);
+  });
+
+  it("finds an item from words split between it and its group", () => {
+    expect([...filterGroups(groups, queryWords("apparence foret"), "anywhere").shown]).toEqual(["look", "palette"]);
+  });
+
+  it("counts a block found as one", () => {
+    const found = filterGroups(groups, queryWords("licence"), "anywhere");
+    expect([...found.shown]).toEqual(["about"]);
+    expect(found.count).toBe(1);
+  });
+
+  it("keeps nothing when nothing matches", () => {
+    const found = filterGroups(groups, queryWords("brynja"), "anywhere");
+    expect(found.shown.size).toBe(0);
+    expect(found.count).toBe(0);
+  });
+});
+
+describe("word-start matching", () => {
+  it("finds a word only where a word starts", () => {
+    expect(matchesAll(["Game Chronicle"], queryWords("cle"), "wordStart")).toBe(false);
+    expect(matchesAll(["Game Chronicle"], queryWords("chron"), "wordStart")).toBe(true);
+    expect(matchesAll(["Clé d'accès"], queryWords("acces"), "wordStart")).toBe(true);
+    expect(matchesAll(["Game Chronicle"], queryWords("cle"))).toBe(true);
+  });
+
+  it("lets every character start a word in scripts written without spaces", () => {
+    expect(matchesAll(["搜索设置的标题"], queryWords("设置"), "wordStart")).toBe(true);
+  });
+
+  it("marks only the matches at a word's start", () => {
+    expect(splitMatches("Clé de Chronicle", ["cle"], "wordStart")).toEqual([
+      { text: "Clé", isMatch: true },
+      { text: " de Chronicle", isMatch: false },
+    ]);
   });
 });

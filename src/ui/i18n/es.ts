@@ -362,6 +362,9 @@ export const es: Messages = {
       unavailable: "Windows solo muestra notificaciones de la aplicación instalada, abierta desde su acceso directo.",
     },
     windowsNotifications: "Configuración de notificaciones de Windows",
+    searchLabel: "Buscar en los ajustes",
+    searchHelp: "Palabras que empiezan por lo que escribes, en los títulos, explicaciones y opciones de los ajustes, sin distinguir mayúsculas ni acentos. Atajo: Ctrl + F.",
+    searchNone: (query) => `Ningún ajuste coincide con «${query}».`,
   },
   service: {
     title: "Servicio de escritura",

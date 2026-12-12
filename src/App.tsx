@@ -417,6 +417,7 @@ export default function App() {
               tileStyle={tileStyle}
               iconSize={iconSize}
               initialService={overlay?.kind === "settings" ? overlay.service : undefined}
+              isForModel={overlay?.kind === "settings" && overlay.isForModel === true}
               isBusy={isUpdating}
               onSave={saveSettings}
               onOpenDiagnostics={openDiagnostics}

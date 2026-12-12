@@ -10,6 +10,7 @@ import {
   type ServerWriter,
 } from "../core/services";
 import { ConnectionTest } from "./ConnectionTest";
+import { Found } from "./Highlighted";
 import { errorText } from "./i18n";
 import { useI18n } from "./i18n/context";
 
@@ -65,7 +66,7 @@ function KeyField({ io, url }: { io: Io; url: string | null }) {
   const isEmpty = !url || key.trim() === "";
   return (
     <div className="field">
-      <label htmlFor="server-key">{t.service.key}</label>
+      <label htmlFor="server-key"><Found text={t.service.key} /></label>
       <input
         ref={field}
         id="server-key"
@@ -76,7 +77,7 @@ function KeyField({ io, url }: { io: Io; url: string | null }) {
         onChange={(e) => setKey(e.target.value)}
         aria-describedby="server-key-help server-key-state"
       />
-      <span className="muted" id="server-key-help">{t.service.keyHelp}</span>
+      <span className="muted" id="server-key-help"><Found text={t.service.keyHelp} /></span>
       <span className="muted" id="server-key-state" role="status">
         {isFailed ? t.service.keyFailed : hasKey ? t.service.keySaved : t.service.keyNone}
       </span>
@@ -165,7 +166,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
   return (
     <>
       <div className="field">
-        <label htmlFor="server-url">{t.service.url}</label>
+        <label htmlFor="server-url"><Found text={t.service.url} /></label>
         <input
           id="server-url"
           className="text-input"
@@ -176,7 +177,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
           placeholder="http://localhost:1234/v1"
           aria-describedby="server-url-help"
         />
-        <span className="muted" id="server-url-help">{t.service.urlHelp}</span>
+        <span className="muted" id="server-url-help"><Found text={t.service.urlHelp} /></span>
         <span role="status">
           {isUnencrypted(settings.url) && url && <span className="error">{t.service.unencrypted}</span>}
         </span>
@@ -185,7 +186,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
       {io.setServerKey && <KeyField io={io} url={url} />}
 
       <div className="field">
-        <label htmlFor="server-model">{t.service.model}</label>
+        <label htmlFor="server-model"><Found text={t.service.model} /></label>
         {isListed && (
           <select
             id="server-model"
@@ -217,7 +218,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
       </div>
 
       <div className="field">
-        <label htmlFor="server-context">{t.service.context}</label>
+        <label htmlFor="server-context"><Found text={t.service.context} /></label>
         <input
           id="server-context"
           type="number"
@@ -232,7 +233,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
           }}
           aria-describedby="server-context-help server-context-source"
         />
-        <span className="muted" id="server-context-help">{t.service.contextHelp}</span>
+        <span className="muted" id="server-context-help"><Found text={t.service.contextHelp} /></span>
         <span className="muted" id="server-context-source" role="status">
           {isContextKnown && t.service.contextFromServer}
         </span>
