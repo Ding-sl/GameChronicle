@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { backgroundParty, closedGames, lastPlayedGame } from "../core/background";
-import { updateChronicle, type Progress } from "../core/chronicle";
+import { UpdateCancelled, updateChronicle, type Progress } from "../core/chronicle";
 import type { Io } from "../core/io";
 import type { Language } from "../core/language";
 import { isLocalWriter, type Writer } from "../core/services";
 import type { GameModule } from "../core/types";
 import { errorText, type Messages } from "./i18n";
 import { progressLabel } from "./progressLabel";
+import type { NoticeTarget, UpdateNotice } from "./updateNotice";
 import { AFTER_EXIT_MS, GAME_POLL_MS } from "./useGameExit";
 
 /** The chronicle on screen: it updates its own game, as it always has. */
@@ -51,6 +52,8 @@ interface Options {
   chronicle: RefObject<ChronicleHandle | null>;
   /** A chronicle's own update, an import, or quitting: background updates wait. */
   isBlocked: boolean;
+  /** The Windows notification of an update. */
+  startNotice: (target: NoticeTarget) => UpdateNotice;
 }
 
 /** Whether the game is running; when that cannot be known, as if it were not. */
@@ -80,15 +83,15 @@ export function backgroundStatusText(status: BackgroundStatus, t: Messages): str
  * when no chronicle is on screen; the notification area icon asks the same for the game
  * played last. One update at a time; the others wait their turn.
  */
-export function useBackgroundUpdates({ io, games, writer, writingLanguage, chronicle, isBlocked }: Options) {
+export function useBackgroundUpdates({ io, games, writer, writingLanguage, chronicle, isBlocked, startNotice }: Options) {
   const [queue, setQueue] = useState<Request[]>([]);
   const [running, setRunning] = useState<BackgroundRun | null>(null);
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [isStopping, setIsStopping] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  const latest = useRef({ io, games, writer, writingLanguage });
+  const latest = useRef({ io, games, writer, writingLanguage, startNotice });
   useEffect(() => {
-    latest.current = { io, games, writer, writingLanguage };
+    latest.current = { io, games, writer, writingLanguage, startNotice };
   });
 
   const enqueue = useCallback((request: Request) => {
@@ -134,34 +137,41 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
   }, [io, games, enqueue]);
 
   const run = useCallback(async ({ gameId, source }: Request) => {
-    const { io, games, writer, writingLanguage } = latest.current;
+    const { io, games, writer, writingLanguage, startNotice } = latest.current;
     const game = games.find((g) => g.id === gameId);
     if (!io || !game || !writer || !writingLanguage) return;
     const abort = new AbortController();
     controller.current = abort;
     setRunning({ game, characterId: null });
+    let notice: UpdateNotice | null = null;
     try {
-      const characterId = await backgroundParty(io, game);
-      if (!characterId) {
+      const party = await backgroundParty(io, game);
+      if (!party) {
         if (source === "tray") setStatus({ kind: "nothing", game: game.name });
         return;
       }
       // That party's chronicle is on screen: it updates itself, on opening or when its game closes.
       const screen = chronicle.current;
-      if (screen?.gameId === gameId && screen.characterId === characterId) return;
-      setRunning({ game, characterId });
+      if (screen?.gameId === gameId && screen.characterId === party.id) return;
+      setRunning({ game, characterId: party.id });
+      notice = startNotice({ gameId: game.id, gameName: game.name, characterId: party.id, partyName: party.name });
       // A model on this PC would slow down the running game: its texts wait for the game to close.
       const isBackupOnly = isLocalWriter(writer) && (await isGameRunning(io, game));
-      await updateChronicle(io, game, characterId, {
+      await updateChronicle(io, game, party.id, {
         full: false,
         isBackupOnly,
         writer,
         language: writingLanguage,
         signal: abort.signal,
-        onProgress: (progress) => setStatus({ kind: "progress", game: game.name, progress }),
+        onProgress: (progress) => {
+          setStatus({ kind: "progress", game: game.name, progress });
+          notice?.progress(progress);
+        },
       });
     } catch (error) {
       setStatus({ kind: "failed", game: game.name, error });
+      if (error instanceof UpdateCancelled) notice?.cancelled();
+      else notice?.failed(error);
     } finally {
       controller.current = null;
       setRunning(null);
@@ -188,7 +198,7 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
     const screen = chronicle.current;
     // Not read: `run` tries again and reports the failure.
     const party = screen?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
-    if (screen && party === screen.characterId) return screen.update();
+    if (screen && party?.id === screen.characterId) return screen.update();
     enqueue({ gameId: game.id, source: "tray" });
   }, [chronicle, enqueue]);
 

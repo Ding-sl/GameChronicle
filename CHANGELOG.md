@@ -14,6 +14,10 @@ What changes for players, version by version. The numbers follow
   one.
 - The settings have a quick access to each of their sections, and Save and Cancel stay in
   view at the bottom of the window.
+- Windows notifications follow an update while the window is out of sight: its start with a
+  progress bar, then the new episodes or the reason it failed; clicking one opens the
+  chronicle. Each kind can be turned off in the settings, which can also send a test
+  notification and open Windows' notification settings.
 
 ## 0.1.2 - 2026-12-11
 

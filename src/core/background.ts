@@ -5,19 +5,19 @@
  */
 import type { Io } from "./io";
 import { loadChronicle } from "./store";
-import type { GameModule } from "./types";
+import type { CharacterSummary, GameModule } from "./types";
 import { warn } from "./warnings";
 
 /**
  * The party a background update continues: the one of the game's latest save, when its
  * chronicle has at least one episode; null otherwise.
  */
-export async function backgroundParty(io: Io, game: GameModule): Promise<string | null> {
+export async function backgroundParty(io: Io, game: GameModule): Promise<CharacterSummary | null> {
   const characters = await game.listCharacters(io);
   if (characters.length === 0) return null;
   const latest = characters.reduce((a, b) => (b.lastPlayedMs > a.lastPlayedMs ? b : a));
   const chronicle = await loadChronicle(io, game.id, latest.id);
-  return Object.keys(chronicle.episodes).length > 0 ? latest.id : null;
+  return Object.keys(chronicle.episodes).length > 0 ? latest : null;
 }
 
 /** The game whose latest save is the most recent; null when none has a save. */

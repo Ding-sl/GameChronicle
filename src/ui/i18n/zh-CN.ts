@@ -27,6 +27,16 @@ export const zhCN: Messages = {
     nothing: (game) => (game ? `${game}：没有已开始的编年史可更新。` : "已启用的游戏都还没有存档。"),
     wait: (game) => `${game} 的编年史正在更新，完成后就会显示。`,
   },
+  notices: {
+    title: (game, party) => `${game} — ${party}`,
+    started: "正在更新编年史…",
+    done: (written) => `${written} 集新内容`,
+    statusDone: "已重写“状态”",
+    upToDate: "编年史已是最新",
+    postponed: "关闭游戏后将开始撰写",
+    failed: (reason) => `更新失败：${reason}`,
+    testBody: "Game Chronicle 的通知显示正常。",
+  },
   common: {
     save: "保存",
     cancel: "取消",
@@ -319,6 +329,23 @@ export const zhCN: Messages = {
     closeToTray: "关闭按钮将应用隐藏到通知区域",
     closeToTrayHelp:
       "关闭按钮不再退出，而是把 Game Chronicle 收到时钟旁边；关闭游戏时，编年史会继续自动更新。单击它的图标可重新打开窗口，它的菜单可以更新或退出。在 Windows 11 中，图标可能位于“显示隐藏的图标”（时钟旁的箭头）里。",
+    notifications: "Windows 通知",
+    notificationsHelp:
+      "当 Game Chronicle 的窗口不在眼前（已隐藏、已最小化或位于其他窗口之后）时显示。单击通知即可打开相应的编年史。",
+    noticeKinds: {
+      started: "更新开始，并显示进度",
+      done: "编年史已更新",
+      failed: "更新失败",
+    },
+    noticeTest: "发送测试通知",
+    noticeSent: "通知已发送。如果没有出现，请检查 Windows 的通知设置。",
+    noticeStates: {
+      disabledForApp: "Windows 阻止了 Game Chronicle 的通知：请在通知设置中开启。",
+      disabledForUser: "Windows 已为所有应用关闭通知。",
+      disabledByPolicy: "管理员已在此电脑上关闭通知。",
+      unavailable: "Windows 只为已安装、并从快捷方式启动的应用显示通知。",
+    },
+    windowsNotifications: "Windows 通知设置",
   },
   service: {
     title: "撰写服务",

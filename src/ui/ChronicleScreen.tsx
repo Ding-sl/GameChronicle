@@ -32,6 +32,7 @@ import { QuestPanel } from "./QuestPanel";
 import { SearchField } from "./SearchField";
 import { TableOfContents } from "./TableOfContents";
 import { TodoSection } from "./TodoSection";
+import type { NoticeTarget, UpdateNotice } from "./updateNotice";
 import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
 import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
@@ -56,6 +57,8 @@ interface Props {
   onOpenDiagnostics: (from: HTMLElement) => void;
   /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
   onHandle: (handle: ChronicleHandle | null) => void;
+  /** The Windows notification of an update. */
+  startNotice: (target: NoticeTarget) => UpdateNotice;
 }
 
 /** When anything was last written for this character (an episode or "Statut"). */
@@ -78,6 +81,7 @@ export function ChronicleScreen({
   onOpenGameSettings,
   onOpenDiagnostics,
   onHandle,
+  startNotice,
 }: Props) {
   const { language, t } = useI18n();
   const [view, setView] = useState<ChronicleView | null>(null);
@@ -109,6 +113,8 @@ export function ChronicleScreen({
     { episodes: {}, chapters: {} },
   );
   const started = useRef(false);
+  /** The party's name, for the notifications; known once its saves are read. */
+  const partyName = useRef("");
   const controller = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   /** Safe choice of the confirmation: it gets the focus when the dialog opens. */
@@ -129,6 +135,10 @@ export function ChronicleScreen({
   }, [otherUpdate]);
 
   useEffect(() => () => onProgress(null), [onProgress]);
+
+  useEffect(() => {
+    if (view) partyName.current = view.character.name;
+  }, [view]);
 
   useEffect(() => {
     if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
@@ -166,6 +176,7 @@ export function ChronicleScreen({
       setIsRunning(true);
       setIsPending(false);
       setError(null);
+      const notice = startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
       try {
         const next = await updateChronicle(io, game, characterId, {
           full,
@@ -175,6 +186,7 @@ export function ChronicleScreen({
           signal: abort.signal,
           onProgress: (p) => {
             onProgress({ kind: "progress", game: game.name, progress: p });
+            notice.progress(p);
             setStatus(progressLabel(p, t));
             setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
           },
@@ -182,9 +194,11 @@ export function ChronicleScreen({
         setView(next);
       } catch (e) {
         if (e instanceof UpdateCancelled) {
+          notice.cancelled();
           setStatus(errorText(t, e));
           setView(await loadView(io, game, characterId, writingLanguage));
         } else {
+          notice.failed(e);
           setError(e);
           setStatus(null);
         }
@@ -196,7 +210,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice],
   );
 
   // The game closing while the chronicle is open: write its last session right away.
@@ -236,6 +250,7 @@ export function ChronicleScreen({
     started.current = true;
     loadView(io, game, characterId, writingLanguage)
       .then(async (v) => {
+        partyName.current = v.character.name;
         setView(v);
         latestNotes.current = v.notes;
         setNotes(v.notes);

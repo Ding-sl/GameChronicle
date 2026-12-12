@@ -31,6 +31,16 @@ export const fr = {
       game ? `${game} : aucune chronique commencée à mettre à jour.` : "Aucun jeu activé n'a encore de sauvegarde.",
     wait: (game: string) => `La chronique de ${game} est en cours de mise à jour ; elle s'affichera à la fin.`,
   },
+  notices: {
+    title: (game: string, party: string) => `${game} — ${party}`,
+    started: "Mise à jour de la chronique…",
+    done: (written: number) => count(written, "1 nouvel épisode", `${written} nouveaux épisodes`),
+    statusDone: "« Statut » réécrit",
+    upToDate: "Chronique déjà à jour",
+    postponed: "Le récit s'écrira à la fermeture du jeu",
+    failed: (reason: string) => `La mise à jour a échoué : ${reason}`,
+    testBody: "Les notifications de Game Chronicle s'affichent bien.",
+  },
   common: {
     save: "Enregistrer",
     cancel: "Annuler",
@@ -336,6 +346,23 @@ export const fr = {
     closeToTray: "La croix cache l'application dans la zone de notification",
     closeToTrayHelp:
       "Au lieu de quitter, la croix range Game Chronicle près de l'horloge ; ses chroniques continuent de se mettre à jour quand tu fermes un jeu. Un clic sur son icône rouvre la fenêtre, et son menu permet de mettre à jour ou de quitter. Sous Windows 11, l'icône peut se trouver dans « Afficher les icônes cachées », la flèche à côté de l'horloge.",
+    notifications: "Notifications Windows",
+    notificationsHelp:
+      "Elles s'affichent quand la fenêtre de Game Chronicle n'est pas sous tes yeux : cachée, réduite ou derrière une autre fenêtre. Un clic sur l'une d'elles ouvre la chronique concernée.",
+    noticeKinds: {
+      started: "Début d'une mise à jour, avec sa progression",
+      done: "Chronique mise à jour",
+      failed: "Échec d'une mise à jour",
+    },
+    noticeTest: "Envoyer une notification d'essai",
+    noticeSent: "Notification envoyée. Si elle n'apparaît pas, vérifie les paramètres de notification de Windows.",
+    noticeStates: {
+      disabledForApp: "Windows bloque les notifications de Game Chronicle : active-les dans ses paramètres de notification.",
+      disabledForUser: "Les notifications sont désactivées dans Windows pour toutes les applications.",
+      disabledByPolicy: "Un administrateur a désactivé les notifications sur ce PC.",
+      unavailable: "Windows n'affiche les notifications que pour l'application installée, lancée depuis son raccourci.",
+    },
+    windowsNotifications: "Paramètres de notification de Windows",
   },
   service: {
     title: "Service d'écriture",

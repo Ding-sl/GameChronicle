@@ -50,7 +50,7 @@ describe("backgroundParty", () => {
     const g = game("g", [party("old", 1), party("new", 2)]);
     expect(await backgroundParty(io, g)).toBeNull();
     await saveChronicle(io, "g", "new", { episodes: { e1: episode } });
-    expect(await backgroundParty(io, g)).toBe("new");
+    expect((await backgroundParty(io, g))?.id).toBe("new");
   });
 
   it("never starts a chronicle: an older party's begun chronicle does not count", async () => {

@@ -1,6 +1,7 @@
 //! The pages of the project's GitHub repository the page may ask Windows to open in the
-//! browser. The page names one of them, never an address:
-//! only `REPOSITORY` can be reached, and what it adds is encoded as query values.
+//! browser, and the notification page of Windows' settings. The page names one of them,
+//! never an address: only `REPOSITORY` and `WINDOWS_NOTIFICATIONS` can be reached, and
+//! what the page adds is encoded as query values.
 
 use crate::{err, shell_execute};
 use reqwest::Url;
@@ -12,6 +13,8 @@ use tauri::AppHandle;
 const REPOSITORY: &str = "https://github.com/Ding-sl/GameChronicle";
 /// Put next to the executable by the installer (tauri.release.conf.json).
 const COMPONENT_LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
+/// Windows' settings, at the page where each app's notifications are turned on or off.
+const WINDOWS_NOTIFICATIONS: &str = "ms-settings:notifications";
 const MAX_NAME_CHARS: usize = 150;
 
 #[derive(Deserialize)]
@@ -28,6 +31,8 @@ pub enum Link {
     GameSearch { game: String },
     /// Not a page: the licences of the third-party components, a text file of the app.
     ComponentLicenses,
+    /// Not a page: Windows' notification settings.
+    WindowsNotifications,
 }
 
 #[derive(Deserialize)]
@@ -77,7 +82,8 @@ fn component_licenses() -> Result<PathBuf, String> {
     Ok(folder.join(COMPONENT_LICENSES))
 }
 
-/// What Windows is asked to open: a page of the repository, or the licences file.
+/// What Windows is asked to open: a page of the repository, the licences file, or its
+/// notification settings.
 fn target(link: &Link, version: &str) -> Result<OsString, String> {
     let url = match link {
         Link::Repository => page("", &[])?,
@@ -104,6 +110,7 @@ fn target(link: &Link, version: &str) -> Result<OsString, String> {
             }
             return Ok(file.into_os_string());
         }
+        Link::WindowsNotifications => WINDOWS_NOTIFICATIONS.to_owned(),
     };
     Ok(url.into())
 }
@@ -146,6 +153,7 @@ mod tests {
         // The default branch, whatever its name.
         assert_eq!(url(Link::Contributing), format!("{REPOSITORY}/blob/HEAD/CONTRIBUTING.md"));
         assert_eq!(url(Link::BugReport), format!("{REPOSITORY}/issues/new?template=bug.yml&version=1.2.3"));
+        assert_eq!(url(Link::WindowsNotifications), "ms-settings:notifications");
     }
 
     #[test]
@@ -180,6 +188,8 @@ mod tests {
     fn the_page_names_links_not_addresses() {
         let parse = |json: &str| serde_json::from_str::<Link>(json);
         assert!(parse(r#""bugReport""#).is_ok());
+        assert!(parse(r#""windowsNotifications""#).is_ok());
+        assert!(parse(r#""ms-settings:notifications""#).is_err());
         assert!(parse(r#"{"gameRequest":{"game":"X","store":"steam"}}"#).is_ok());
         assert!(parse(r#"{"gameRequest":{"game":"X","store":null}}"#).is_ok());
         assert!(parse(r#"{"gameRequest":{"game":"X","store":"elsewhere"}}"#).is_err());

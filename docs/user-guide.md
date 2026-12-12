@@ -99,6 +99,21 @@ under "Show hidden icons", the arrow next to the clock; it can be dragged out of
 
 Launching the app again while it runs only brings its window back.
 
+### Windows notifications
+
+When the app's window is out of sight (hidden next to the clock, minimized, or behind
+another window), Windows notifications tell how an update goes: one appears when it starts,
+with a progress bar, and is replaced at the end by what was written ("Skyrim — Brynja:
+2 new episodes") or by the reason it failed. Nothing of the story itself is in them.
+Clicking one brings the window back on that chronicle. While the window is in view, the
+screen says it all and no notification appears.
+
+The "Windows notifications" settings turn each of the three on or off (start, chronicle
+updated, failure), send a test notification, and open Windows' own notification settings.
+Windows only shows the notifications of the installed app, started from its shortcut; if
+the test shows nothing, the message under the button says why, and Windows' settings may
+have Game Chronicle's notifications turned off, or "Do not disturb" on.
+
 ## Writing service
 
 Claude is the default. The settings also offer:

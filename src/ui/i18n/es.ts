@@ -30,6 +30,16 @@ export const es: Messages = {
       game ? `${game}: no hay ninguna crónica empezada que actualizar.` : "Ningún juego activado tiene partidas guardadas todavía.",
     wait: (game) => `La crónica de ${game} se está actualizando; se mostrará al terminar.`,
   },
+  notices: {
+    title: (game, party) => `${game} — ${party}`,
+    started: "Actualizando la crónica…",
+    done: (written) => count(written, "1 episodio nuevo", `${written} episodios nuevos`),
+    statusDone: "«Estado» reescrito",
+    upToDate: "La crónica ya está al día",
+    postponed: "El relato se escribirá cuando cierres el juego",
+    failed: (reason) => `La actualización falló: ${reason}`,
+    testBody: "Las notificaciones de Game Chronicle se muestran bien.",
+  },
   common: {
     save: "Guardar",
     cancel: "Cancelar",
@@ -334,6 +344,23 @@ export const es: Messages = {
     closeToTray: "La X oculta la aplicación en el área de notificación",
     closeToTrayHelp:
       "En lugar de salir, la X guarda Game Chronicle junto al reloj; sus crónicas se siguen actualizando cuando cierras un juego. Un clic en su icono vuelve a abrir la ventana, y su menú permite actualizar o salir. En Windows 11, el icono puede estar en «Mostrar iconos ocultos», la flecha junto al reloj.",
+    notifications: "Notificaciones de Windows",
+    notificationsHelp:
+      "Aparecen cuando la ventana de Game Chronicle no está a la vista: oculta, minimizada o detrás de otra ventana. Un clic en una de ellas abre su crónica.",
+    noticeKinds: {
+      started: "Inicio de una actualización, con su progreso",
+      done: "Crónica actualizada",
+      failed: "Fallo de una actualización",
+    },
+    noticeTest: "Enviar una notificación de prueba",
+    noticeSent: "Notificación enviada. Si no aparece, revisa la configuración de notificaciones de Windows.",
+    noticeStates: {
+      disabledForApp: "Windows bloquea las notificaciones de Game Chronicle: actívalas en su configuración de notificaciones.",
+      disabledForUser: "Las notificaciones están desactivadas en Windows para todas las aplicaciones.",
+      disabledByPolicy: "Un administrador desactivó las notificaciones en este PC.",
+      unavailable: "Windows solo muestra notificaciones de la aplicación instalada, abierta desde su acceso directo.",
+    },
+    windowsNotifications: "Configuración de notificaciones de Windows",
   },
   service: {
     title: "Servicio de escritura",

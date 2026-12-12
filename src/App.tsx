@@ -15,6 +15,7 @@ import { createGames } from "./core/games";
 import { classifyInstalledGames, scanInstalledGames, type ManualGame } from "./core/games/installed";
 import type { Io } from "./core/io";
 import { matchLanguage, resolveLanguages } from "./core/language";
+import { noticeSettings } from "./core/notices";
 import { deleteGameData } from "./core/removal";
 import { resolveWriter, type ServiceId } from "./core/services";
 import { loadConfig, saveConfig, type AppConfig } from "./core/store";
@@ -39,6 +40,8 @@ import {
   type ProgressStatus,
 } from "./ui/useBackgroundUpdates";
 import { useAppearance } from "./ui/useAppearance";
+import type { NoticeTarget } from "./ui/updateNotice";
+import { useUpdateNotices } from "./ui/useUpdateNotices";
 
 /** Screens shown over the current one, which stays mounted (hidden) underneath. */
 type Overlay =
@@ -187,6 +190,25 @@ export default function App() {
   const loadedConfig = context?.config;
   const writer = useMemo(() => loadedConfig && resolveWriter(loadedConfig), [loadedConfig]);
 
+  const navigate = useCallback((next: HubView) => {
+    setOverlay(null);
+    setScreen(next);
+  }, []);
+
+  // Windows notifications of the updates; a click opens the party's chronicle, unless an
+  // update or an import holds the navigation.
+  const notices = useMemo(() => noticeSettings(loadedConfig ?? {}), [loadedConfig]);
+  const noticeNavigation = useRef({ isLocked: false, enabled: [] as string[] });
+  const openFromNotice = useCallback(
+    (target: NoticeTarget) => {
+      const { isLocked, enabled } = noticeNavigation.current;
+      if (isLocked || !enabled.includes(target.gameId)) return;
+      navigate({ kind: "game", tab: "enabled", key: target.gameId, characterId: target.characterId });
+    },
+    [navigate],
+  );
+  const startNotice = useUpdateNotices(notices, t, openFromNotice);
+
   const enabledKey = (context?.config.enabledGames ?? []).join("\n");
   const allGames = context?.games;
   const enabledGames = useMemo(
@@ -200,9 +222,13 @@ export default function App() {
     writingLanguage,
     chronicle: chronicleHandle,
     isBlocked: isBusy || isImporting || isQuitting,
+    startNotice,
   });
   /** An update is under way, on the chronicle's screen or on the app's own. */
   const isUpdating = isBusy || background.running !== null;
+  useEffect(() => {
+    noticeNavigation.current = { isLocked: isUpdating || isImporting, enabled: context?.config.enabledGames ?? [] };
+  });
 
   // The notification area icon, while the close button is to hide the app there.
   const isLoaded = context !== null;
@@ -261,11 +287,6 @@ export default function App() {
     background.stop();
     chronicleHandle.current?.stop();
   };
-
-  const navigate = useCallback((next: HubView) => {
-    setOverlay(null);
-    setScreen(next);
-  }, []);
 
   if (error) return <main className="page"><p className="error" role="alert">{errorText(t, error)}</p></main>;
   if (!context || !writer || !writingLanguage) {
@@ -484,6 +505,7 @@ export default function App() {
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}
                 onHandle={setChronicleHandle}
+                startNotice={startNotice}
               />
             )}
           />

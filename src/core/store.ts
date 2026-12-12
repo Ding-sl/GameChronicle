@@ -27,6 +27,8 @@ export interface AppConfig extends LanguageChoice, AppearanceChoice, ServiceConf
   manualGames?: ManualGame[];
   /** The window's close button hides the app in the notification area instead of quitting. */
   closeToTray?: boolean;
+  /** Windows notifications the user turned on or off (see notices.ts); absent: all on. */
+  notifications?: Partial<Record<"started" | "done" | "failed", boolean>>;
 }
 
 export interface StoredEpisode extends EpisodeText {
