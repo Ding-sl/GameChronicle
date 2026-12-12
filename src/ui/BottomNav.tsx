@@ -1,4 +1,5 @@
 import { Gamepad2, Settings, type LucideIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useI18n } from "./i18n/context";
 
 export type NavEntry = "games" | "settings";
@@ -24,8 +25,23 @@ const ENTRIES: { entry: NavEntry; icon: LucideIcon }[] = [
 export function BottomNav({ current, isLocked, onGo }: Props) {
   const { t } = useI18n();
   const labels: Record<NavEntry, string> = { games: t.app.games, settings: t.app.settings };
+  const nav = useRef<HTMLElement>(null);
+
+  // Its height, which follows the text size and the zoom, for what must stay in view above it.
+  useEffect(() => {
+    const element = nav.current;
+    if (!element) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--bottom-nav-height", `${element.offsetHeight}px`));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--bottom-nav-height");
+    };
+  }, []);
+
   return (
-    <nav className="bottom-nav" aria-label={t.app.navigation}>
+    <nav ref={nav} className="bottom-nav" aria-label={t.app.navigation}>
       <ul>
         {ENTRIES.map(({ entry, icon: Icon }) => (
           <li key={entry}>

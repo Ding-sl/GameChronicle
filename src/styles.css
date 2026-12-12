@@ -453,6 +453,75 @@ fieldset.subgroup legend {
   margin-top: 1rem;
 }
 
+/* A field reached with Tab scrolls above what stays fixed at the bottom of the window: the
+   menu (its height set by BottomNav.tsx) and, in the app settings, the bar of actions. */
+html {
+  scroll-padding-bottom: var(--bottom-nav-height, 4.5rem);
+}
+
+html:has(.settings-actions) {
+  scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + 5rem);
+}
+
+/* App settings: the quick access, then the sections. Beside them and in view while
+   scrolling when the page is wide enough, as the chronicle's sidebar; above them otherwise
+   (narrow window, 200 % zoom, larger text). */
+.page:has(.settings-layout):not(:has([hidden] .settings-layout)) {
+  max-width: 66rem;
+}
+
+.settings-nav h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+
+.settings-nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-nav li + li {
+  margin-top: 0.375rem;
+}
+
+.settings-main > .card {
+  scroll-margin-top: 1rem;
+}
+
+/* Save and Cancel stay in view, just above the bottom menu. */
+.settings-actions {
+  position: sticky;
+  bottom: var(--bottom-nav-height, 4.5rem);
+  z-index: 5;
+  margin-top: 1rem;
+  padding: 0.75rem 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.settings-actions .actions {
+  margin-top: 0;
+}
+
+.settings-actions .error {
+  margin: 0 0 0.5rem;
+}
+
+@container (min-width: 50rem) {
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    column-gap: 1.75rem;
+    align-items: start;
+  }
+
+  .settings-nav {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
 .tiles,
 .characters {
   display: grid;

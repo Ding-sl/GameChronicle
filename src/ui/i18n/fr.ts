@@ -331,6 +331,7 @@ export const fr = {
     modelOtherHelp: "Alias ou identifiant complet, par ex. claude-opus-5-5.",
     modelId: "Identifiant du modèle",
     modelRequired: "Indique un modèle.",
+    quickAccess: "Accès rapide",
     window: "Fenêtre",
     closeToTray: "La croix cache l'application dans la zone de notification",
     closeToTrayHelp:

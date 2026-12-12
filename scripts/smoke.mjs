@@ -19,6 +19,9 @@
  *             update run (real Claude calls for the episodes to write), audit, print it
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
+ *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
+ *             actions bar in view), audit, screenshot in the temp folder; again in a
+ *             narrow window, where it goes above the sections; leaves without saving
  *   about     read the "À propos" card of the settings, audit, screenshot in the temp folder
  *             (its links are not followed: they would open the browser)
  *   diagnostics  open the diagnostics from the app settings, run them (one short real Claude
@@ -968,6 +971,55 @@ const scenarios = {
     const file = join(tmpdir(), "gamechronicle-about.png");
     writeFileSync(file, Buffer.from(shot.data, "base64"));
     console.log("screenshot:", file);
+  },
+
+  async quickaccess(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    await app.evaluate(`${NAV_SETTINGS}.click()`);
+    await app.waitFor(`!!document.querySelector('.settings-nav')`);
+    const LAYOUT = `(() => {
+      const nav = document.querySelector('.settings-nav').getBoundingClientRect();
+      const main = document.querySelector('.settings-main').getBoundingClientRect();
+      const bar = document.querySelector('.settings-actions').getBoundingClientRect();
+      const menu = document.querySelector('.bottom-nav').getBoundingClientRect();
+      return JSON.stringify({
+        width: innerWidth,
+        isBeside: nav.right <= main.left,
+        isAbove: nav.bottom <= main.top,
+        barAboveMenu: Math.round(menu.top - bar.bottom),
+      });
+    })()`;
+    // Each link: the section at the top of the window, holding the focus, the actions in view.
+    const visit = async () => {
+      const links = JSON.parse(await app.evaluate(`JSON.stringify([...document.querySelectorAll('.settings-nav button')].map((b) => b.textContent))`));
+      for (const [i, link] of links.entries()) {
+        await app.evaluate(`document.querySelectorAll('.settings-nav button')[${i}].click()`);
+        await wait(200);
+        console.log(link, await app.evaluate(`JSON.stringify({
+          focus: document.activeElement?.id,
+          top: Math.round(document.activeElement?.getBoundingClientRect().top),
+          nav: Math.round(document.querySelector('.settings-nav').getBoundingClientRect().top),
+          bar: Math.round(innerHeight - document.querySelector('.settings-actions').getBoundingClientRect().bottom),
+        })`));
+      }
+    };
+    console.log("layout:", await app.evaluate(LAYOUT));
+    await visit();
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    await app.evaluate(`document.querySelectorAll('.settings-nav button')[1].click()`);
+    await wait(300);
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    const file = join(tmpdir(), "gamechronicle-quick-access.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    // A narrow window: the quick access goes above the sections.
+    await app.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 800, deviceScaleFactor: 1, mobile: false });
+    await wait(300);
+    console.log("narrow layout:", await app.evaluate(LAYOUT));
+    await visit();
+    await app.send("Emulation.clearDeviceMetricsOverride");
+    console.log("cancel:", await app.evaluate(`[...document.querySelectorAll('.settings-actions button')].at(-1).click()`));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
   },
 
   async tray(app) {
