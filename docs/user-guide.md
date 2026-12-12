@@ -1,8 +1,13 @@
 # User guide
 
 How to install the app is in the [README](../README.md#install). The installer makes a
-per-user install with a Start menu entry and an uninstaller; the [data](#data) stays where
-it is when the app is removed.
+per-user install with a Start menu entry and an uninstaller. When the app is removed, its
+[data](#data) stays where it is, unless "Delete the application data" is ticked: the data
+folders then go to the recycle bin. Up to version 0.1.1, they were erased for good.
+
+To update, run the new version's installer. When it finds an older version, it offers to
+uninstall it first or to install over it. Both keep your data, as long as "Delete the
+application data" stays unticked if the old version's uninstaller opens.
 
 ## Games
 
