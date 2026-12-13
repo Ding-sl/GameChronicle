@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { backgroundParty, closedGames, lastPlayedGame } from "../core/background";
+import { updateChronicle, type Progress } from "../core/chronicle";
+import type { Io } from "../core/io";
+import type { Language } from "../core/language";
+import { isLocalWriter, type Writer } from "../core/services";
+import type { GameModule } from "../core/types";
+import { errorText, type Messages } from "./i18n";
+import { progressLabel } from "./progressLabel";
+import { AFTER_EXIT_MS, GAME_POLL_MS } from "./useGameExit";
+
+/** The chronicle on screen: it updates its own game, as it always has. */
+export interface ChronicleHandle {
+  gameId: string;
+  characterId: string;
+  update: () => void;
+  /** Stops its update under way, if any; the chronicle is restored. */
+  stop: () => void;
+}
+
+/** An update under way, the app's own or a chronicle's: the icon's tooltip says it. */
+export type ProgressStatus = { kind: "progress"; game: string; progress: Progress };
+
+/** What the last background update did, or is doing; shown in the window and the icon's tooltip. */
+export type BackgroundStatus =
+  | ProgressStatus
+  | { kind: "failed"; game: string; error: unknown }
+  /** "Update" from the icon found no chronicle begun (`game` null: no save at all). */
+  | { kind: "nothing"; game: string | null };
+
+/** Why an update was asked: only the icon's "Update" says when there is nothing to do. */
+type Source = "closed" | "tray";
+
+interface Request {
+  gameId: string;
+  source: Source;
+}
+
+/** The background update under way: its party once known. */
+export interface BackgroundRun {
+  game: GameModule;
+  characterId: string | null;
+}
+
+interface Options {
+  io: Io | null;
+  /** The enabled games, watched while the app runs. */
+  games: GameModule[];
+  writer: Writer | undefined;
+  writingLanguage: Language | undefined;
+  chronicle: RefObject<ChronicleHandle | null>;
+  /** A chronicle's own update, an import, or quitting: background updates wait. */
+  isBlocked: boolean;
+}
+
+/** Whether the game is running; when that cannot be known, as if it were not. */
+async function isGameRunning(io: Io, game: GameModule): Promise<boolean> {
+  if (!io.isProcessRunning || !game.processNames?.length) return false;
+  try {
+    return await io.isProcessRunning(game.processNames);
+  } catch (error) {
+    console.warn("Game process not checked", error);
+    return false;
+  }
+}
+
+export function backgroundStatusText(status: BackgroundStatus, t: Messages): string {
+  switch (status.kind) {
+    case "progress":
+      return t.background.about(status.game, progressLabel(status.progress, t));
+    case "failed":
+      return t.background.about(status.game, errorText(t, status.error));
+    case "nothing":
+      return t.background.nothing(status.game);
+  }
+}
+
+/**
+ * Watches the enabled games and continues a game's chronicle when the game closes, even
+ * when no chronicle is on screen; the notification area icon asks the same for the game
+ * played last. One update at a time; the others wait their turn.
+ */
+export function useBackgroundUpdates({ io, games, writer, writingLanguage, chronicle, isBlocked }: Options) {
+  const [queue, setQueue] = useState<Request[]>([]);
+  const [running, setRunning] = useState<BackgroundRun | null>(null);
+  const [status, setStatus] = useState<BackgroundStatus | null>(null);
+  const [isStopping, setIsStopping] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const latest = useRef({ io, games, writer, writingLanguage });
+  useEffect(() => {
+    latest.current = { io, games, writer, writingLanguage };
+  });
+
+  const enqueue = useCallback((request: Request) => {
+    setQueue((current) => (current.some((r) => r.gameId === request.gameId) ? current : [...current, request]));
+  }, []);
+
+  // A game that closes: asked even when its chronicle is on screen, which may be left during
+  // the wait; `run` leaves the party to that screen if it is still there.
+  useEffect(() => {
+    const isProcessRunning = io?.isProcessRunning;
+    const watched = games.filter((g) => g.processNames?.length);
+    if (!isProcessRunning || watched.length === 0) return;
+    let wasRunning = new Set<string>();
+    let isWatching = true;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const check = async () => {
+      const isRunning = new Set<string>();
+      for (const game of watched) {
+        try {
+          if (await isProcessRunning(game.processNames ?? [])) isRunning.add(game.id);
+        } catch (error) {
+          console.warn("Game process not checked", error);
+          if (wasRunning.has(game.id)) isRunning.add(game.id); // not known: as it was
+        }
+      }
+      if (!isWatching) return;
+      for (const gameId of closedGames(wasRunning, isRunning)) {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          enqueue({ gameId, source: "closed" });
+        }, AFTER_EXIT_MS);
+        timers.add(timer);
+      }
+      wasRunning = isRunning;
+    };
+    void check();
+    const interval = setInterval(check, GAME_POLL_MS);
+    return () => {
+      isWatching = false;
+      clearInterval(interval);
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [io, games, enqueue]);
+
+  const run = useCallback(async ({ gameId, source }: Request) => {
+    const { io, games, writer, writingLanguage } = latest.current;
+    const game = games.find((g) => g.id === gameId);
+    if (!io || !game || !writer || !writingLanguage) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setRunning({ game, characterId: null });
+    try {
+      const characterId = await backgroundParty(io, game);
+      if (!characterId) {
+        if (source === "tray") setStatus({ kind: "nothing", game: game.name });
+        return;
+      }
+      // That party's chronicle is on screen: it updates itself, on opening or when its game closes.
+      const screen = chronicle.current;
+      if (screen?.gameId === gameId && screen.characterId === characterId) return;
+      setRunning({ game, characterId });
+      // A model on this PC would slow down the running game: its texts wait for the game to close.
+      const isBackupOnly = isLocalWriter(writer) && (await isGameRunning(io, game));
+      await updateChronicle(io, game, characterId, {
+        full: false,
+        isBackupOnly,
+        writer,
+        language: writingLanguage,
+        signal: abort.signal,
+        onProgress: (progress) => setStatus({ kind: "progress", game: game.name, progress }),
+      });
+    } catch (error) {
+      setStatus({ kind: "failed", game: game.name, error });
+    } finally {
+      controller.current = null;
+      setRunning(null);
+      setIsStopping(false);
+    }
+  }, [chronicle]);
+
+  useEffect(() => {
+    if (running || isBlocked || queue.length === 0) return;
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    void run(next);
+  }, [queue, running, isBlocked, run]);
+
+  /**
+   * The icon's "Update": the party of the game played last, by its chronicle on screen when
+   * that is the one shown; another party of the same game on screen is left alone.
+   */
+  const updateLastPlayed = useCallback(async () => {
+    const { io, games } = latest.current;
+    if (!io) return;
+    const game = await lastPlayedGame(io, games);
+    if (!game) return setStatus({ kind: "nothing", game: null });
+    const screen = chronicle.current;
+    // Not read: `run` tries again and reports the failure.
+    const party = screen?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
+    if (screen && party === screen.characterId) return screen.update();
+    enqueue({ gameId: game.id, source: "tray" });
+  }, [chronicle, enqueue]);
+
+  /** Stops the update under way and drops those waiting. */
+  const stop = useCallback(() => {
+    setQueue([]);
+    if (!controller.current) return;
+    setIsStopping(true);
+    controller.current.abort();
+  }, []);
+
+  const dismiss = useCallback(() => setStatus(null), []);
+
+  return { running, status, isStopping, updateLastPlayed, stop, dismiss };
+}

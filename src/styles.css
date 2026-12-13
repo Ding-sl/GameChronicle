@@ -770,6 +770,19 @@ ul.tiles,
   font-size: 0.9rem;
 }
 
+/* An update the app runs on its own, above every screen. */
+.background-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.background-bar .status {
+  margin: 0;
+}
+
 .card {
   background: var(--panel);
   border: 1px solid var(--border);

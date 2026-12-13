@@ -12,6 +12,23 @@ export const en: Messages = {
     games: "Games",
     settings: "Settings",
   },
+  tray: {
+    open: "Open",
+    quit: "Quit",
+  },
+  quit: {
+    title: "Quit Game Chronicle?",
+    text: "A chronicle is being updated. Quitting stops it and puts the chronicle back as it was.",
+    keep: "Keep updating",
+    confirm: "Stop and quit",
+    stopping: "Stopping the update before quitting…",
+    afterImport: "Finishing the import before quitting…",
+  },
+  background: {
+    about: (game, text) => `${game}: ${text}`,
+    nothing: (game) => (game ? `${game}: no chronicle begun to update.` : "No enabled game has a save yet."),
+    wait: (game) => `The chronicle of ${game} is being updated; it will show once that is done.`,
+  },
   common: {
     save: "Save",
     cancel: "Cancel",
@@ -160,6 +177,7 @@ export const en: Messages = {
     exportAria: "Export the chronicle as Markdown",
     exported: (path) => `Chronicle exported: ${path}`,
     gameRunning: (game) => `${game} is running: the chronicle will update when you close it.`,
+    waitingOther: (game) => `This update waits for the one of ${game} to end.`,
     unreadable:
       "Part of what your saves tell could not be read. The episodes concerned stay as they are until it can be.",
     regenerateWarning: "Every episode will be rewritten. Your notes are never changed.",
@@ -308,6 +326,10 @@ export const en: Messages = {
     modelOtherHelp: "Alias or full id, e.g. claude-opus-5-5.",
     modelId: "Model id",
     modelRequired: "Enter a model.",
+    window: "Window",
+    closeToTray: "The close button hides the app in the notification area",
+    closeToTrayHelp:
+      "Instead of quitting, the close button tucks Game Chronicle away next to the clock; its chronicles keep updating when you close a game. Clicking its icon brings the window back, and its menu can update or quit. On Windows 11, the icon may be under “Show hidden icons”, the arrow next to the clock.",
   },
   service: {
     title: "Writing service",

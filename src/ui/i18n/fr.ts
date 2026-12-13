@@ -13,6 +13,24 @@ export const fr = {
     games: "Jeux",
     settings: "Paramètres",
   },
+  tray: {
+    open: "Ouvrir",
+    quit: "Quitter",
+  },
+  quit: {
+    title: "Quitter Game Chronicle ?",
+    text: "Une chronique est en cours de mise à jour. Quitter l'arrête et remet la chronique comme elle était.",
+    keep: "Continuer la mise à jour",
+    confirm: "Arrêter et quitter",
+    stopping: "Arrêt de la mise à jour avant de quitter…",
+    afterImport: "Fin de l'import avant de quitter…",
+  },
+  background: {
+    about: (game: string, text: string) => `${game} : ${text}`,
+    nothing: (game: string | null) =>
+      game ? `${game} : aucune chronique commencée à mettre à jour.` : "Aucun jeu activé n'a encore de sauvegarde.",
+    wait: (game: string) => `La chronique de ${game} est en cours de mise à jour ; elle s'affichera à la fin.`,
+  },
   common: {
     save: "Enregistrer",
     cancel: "Annuler",
@@ -164,6 +182,7 @@ export const fr = {
     exportAria: "Exporter la chronique en Markdown",
     exported: (path: string) => `Chronique exportée : ${path}`,
     gameRunning: (game: string) => `${game} est lancé : la chronique se mettra à jour quand tu le fermeras.`,
+    waitingOther: (game: string) => `Cette mise à jour attend la fin de celle de ${game}.`,
     unreadable:
       "Une partie de ce que racontent tes sauvegardes n'a pas pu être lue. Les épisodes concernés restent tels quels jusqu'à ce que la lecture réussisse.",
     regenerateWarning: "Tous les épisodes seront réécrits. Tes notes ne sont jamais modifiées.",
@@ -312,6 +331,10 @@ export const fr = {
     modelOtherHelp: "Alias ou identifiant complet, par ex. claude-opus-5-5.",
     modelId: "Identifiant du modèle",
     modelRequired: "Indique un modèle.",
+    window: "Fenêtre",
+    closeToTray: "La croix cache l'application dans la zone de notification",
+    closeToTrayHelp:
+      "Au lieu de quitter, la croix range Game Chronicle près de l'horloge ; ses chroniques continuent de se mettre à jour quand tu fermes un jeu. Un clic sur son icône rouvre la fenêtre, et son menu permet de mettre à jour ou de quitter. Sous Windows 11, l'icône peut se trouver dans « Afficher les icônes cachées », la flèche à côté de l'horloge.",
   },
   service: {
     title: "Service d'écriture",

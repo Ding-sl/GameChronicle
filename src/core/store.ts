@@ -25,6 +25,8 @@ export interface AppConfig extends LanguageChoice, AppearanceChoice, ServiceConf
   hiddenInstalledGames?: string[];
   /** Game folders the user added by hand, with the name they gave. */
   manualGames?: ManualGame[];
+  /** The window's close button hides the app in the notification area instead of quitting. */
+  closeToTray?: boolean;
 }
 
 export interface StoredEpisode extends EpisodeText {

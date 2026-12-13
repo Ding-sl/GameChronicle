@@ -10,6 +10,23 @@ export const zhCN: Messages = {
     games: "游戏",
     settings: "设置",
   },
+  tray: {
+    open: "打开",
+    quit: "退出",
+  },
+  quit: {
+    title: "退出 Game Chronicle？",
+    text: "一部编年史正在更新。退出会停止更新，并把编年史恢复原样。",
+    keep: "继续更新",
+    confirm: "停止并退出",
+    stopping: "正在停止更新，随后退出…",
+    afterImport: "正在完成导入，随后退出…",
+  },
+  background: {
+    about: (game, text) => `${game}：${text}`,
+    nothing: (game) => (game ? `${game}：没有已开始的编年史可更新。` : "已启用的游戏都还没有存档。"),
+    wait: (game) => `${game} 的编年史正在更新，完成后就会显示。`,
+  },
   common: {
     save: "保存",
     cancel: "取消",
@@ -150,6 +167,7 @@ export const zhCN: Messages = {
     exportAria: "将编年史导出为 Markdown",
     exported: (path) => `编年史已导出：${path}`,
     gameRunning: (game) => `${game} 正在运行：关闭游戏后编年史会自动更新。`,
+    waitingOther: (game) => `此更新将在 ${game} 的更新完成后开始。`,
     unreadable:
       "存档中的部分内容无法读取。相关集数将保持原样，直到能够读取为止。",
     regenerateWarning: "所有集数都将被重写。你的笔记永远不会被修改。",
@@ -296,6 +314,10 @@ export const zhCN: Messages = {
     modelOtherHelp: "别名或完整 ID，例如 claude-opus-5-5。",
     modelId: "模型 ID",
     modelRequired: "请填写模型。",
+    window: "窗口",
+    closeToTray: "关闭按钮将应用隐藏到通知区域",
+    closeToTrayHelp:
+      "关闭按钮不再退出，而是把 Game Chronicle 收到时钟旁边；关闭游戏时，编年史会继续自动更新。单击它的图标可重新打开窗口，它的菜单可以更新或退出。在 Windows 11 中，图标可能位于“显示隐藏的图标”（时钟旁的箭头）里。",
   },
   service: {
     title: "撰写服务",

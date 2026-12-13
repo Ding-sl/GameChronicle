@@ -120,6 +120,7 @@ export function SettingsScreen({
   const [textSize, setTextSize] = useState(currentTextSize);
   const [tileStyle, setTileStyle] = useState(currentTileStyle);
   const [iconSize, setIconSize] = useState(currentIconSize);
+  const [isCloseToTray, setIsCloseToTray] = useState(config.closeToTray === true);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -158,6 +159,7 @@ export function SettingsScreen({
       textSize,
       tileStyle,
       iconSize,
+      closeToTray: isCloseToTray,
     };
     if (service === "claude" || !server) {
       if (!model) return setError(t.settings.modelRequired);
@@ -253,6 +255,22 @@ export function SettingsScreen({
             </label>
           ))}
         </fieldset>
+      </fieldset>
+
+      <fieldset className="card">
+        <legend>{t.settings.window}</legend>
+        <div className="field">
+          <label>
+            <input
+              type="checkbox"
+              checked={isCloseToTray}
+              onChange={(e) => setIsCloseToTray(e.target.checked)}
+              aria-describedby="close-to-tray-help"
+            />{" "}
+            {t.settings.closeToTray}
+          </label>
+          <span className="muted" id="close-to-tray-help">{t.settings.closeToTrayHelp}</span>
+        </div>
       </fieldset>
 
       <fieldset className="card" aria-describedby="service-help">
