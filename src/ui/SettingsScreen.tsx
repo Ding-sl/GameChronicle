@@ -27,7 +27,7 @@ import {
   type ServiceId,
 } from "../core/services";
 import { filterGroups, queryWords, type Matching } from "../core/search";
-import { About } from "./About";
+import { About, useComponentLicenses } from "./About";
 import { ConnectionTest } from "./ConnectionTest";
 import { Found, SearchWords } from "./Highlighted";
 import { errorText, formatPercent } from "./i18n";
@@ -150,6 +150,8 @@ export function SettingsScreen({
 
   // A search only hides: what is changed in a hidden setting stays, and is saved.
   const [query, setQuery] = useState("");
+  const hasLicenses = useComponentLicenses(io);
+  const [listedModels, setListedModels] = useState<string[]>([]);
   // Cleared while rendering, so the field is on screen when App gives it the focus.
   const [wasForModel, setWasForModel] = useState(isForModel);
   if (isForModel !== wasForModel) {
@@ -161,6 +163,9 @@ export function SettingsScreen({
     language,
     appVersion: io.appVersion ?? "?",
     hasLinks: io.openLink !== undefined,
+    hasLicenses,
+    hasKeyField: io.setServerKey !== undefined,
+    listedModels,
   });
   const found = words.length > 0 ? filterGroups(sections, words, MATCHING) : null;
   const isShown = (id: string) => found === null || found.shown.has(id);
@@ -379,7 +384,15 @@ export function SettingsScreen({
                 </select>
               </div>
               {service !== "claude" && server ? (
-                <ServerSettings key={service} io={io} id={service} settings={server} isBusy={isBusy} onChange={changeServer} />
+                <ServerSettings
+                  key={service}
+                  io={io}
+                  id={service}
+                  settings={server}
+                  isBusy={isBusy}
+                  onChange={changeServer}
+                  onModelsListed={setListedModels}
+                />
               ) : (
                 <>
                   <fieldset className="subgroup" aria-describedby="model-help">
@@ -471,7 +484,7 @@ export function SettingsScreen({
               </button>
             </section>
 
-            <About io={io} id={P.about} isHidden={!isShown(P.about)} />
+            <About io={io} id={P.about} isHidden={!isShown(P.about)} hasLicenses={hasLicenses} />
 
             {/* Kept in view above the bottom menu: a section reached from the quick access is saved
                 without scrolling down. */}

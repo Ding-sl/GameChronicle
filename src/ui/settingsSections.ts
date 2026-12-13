@@ -42,6 +42,12 @@ export interface SettingsContext {
   appVersion: string;
   /** Links leave the app ("À propos", Windows' notification settings): absent outside it. */
   hasLinks: boolean;
+  /** The component licences file came with the app: "À propos" links to it. */
+  hasLicenses: boolean;
+  /** Windows' credential store is there: servers have an access key field. */
+  hasKeyField: boolean;
+  /** Models the server listed, offered as choices. */
+  listedModels: string[];
 }
 
 /** A section of the settings screen, as its quick access and its search see it. */
@@ -59,9 +65,11 @@ function section(id: string, title: string, items: SearchItem[], texts: string[]
  * diagnostics and "À propos" are searched as blocks: their switches share one help and a
  * test, their fields change with the service chosen, or they are not settings.
  */
-export function settingsSections(t: Messages, { language, appVersion, hasLinks }: SettingsContext): SettingsSection[] {
+export function settingsSections(t: Messages, context: SettingsContext): SettingsSection[] {
+  const { language, appVersion, hasLinks, hasLicenses, hasKeyField, listedModels } = context;
   const s = t.settings;
-  const links = (...texts: string[]) => (hasLinks ? texts : []);
+  const only = (isShown: boolean, ...texts: string[]) => (isShown ? texts : []);
+  const { componentLicenses, ...pages } = t.about.links;
   const languageNames = LANGUAGES.map((l) => LANGUAGE_NAMES[l]);
   return [
     section(P.languages, s.languages, [
@@ -83,7 +91,7 @@ export function settingsSections(t: Messages, { language, appVersion, hasLinks }
       s.notificationsHelp,
       ...NOTICE_KINDS.map((kind) => s.noticeKinds[kind]),
       s.noticeTest,
-      ...links(s.windowsNotifications),
+      ...only(hasLinks, s.windowsNotifications),
     ]),
     section(P.service, t.service.title, [], [
       t.service.help,
@@ -98,8 +106,9 @@ export function settingsSections(t: Messages, { language, appVersion, hasLinks }
       t.service.url,
       t.service.urlHelp,
       t.service.model,
-      t.service.key,
-      t.service.keyHelp,
+      ...listedModels,
+      t.service.findModels,
+      ...only(hasKeyField, t.service.key, t.service.keyHelp, t.service.saveKey),
       t.service.context,
       t.service.contextHelp,
     ]),
@@ -107,7 +116,8 @@ export function settingsSections(t: Messages, { language, appVersion, hasLinks }
     section(P.about, t.about.title, [], [
       t.about.version(appVersion),
       t.about.license,
-      ...links(t.about.linksHelp, ...Object.values(t.about.links)),
+      ...only(hasLinks, t.about.linksHelp, ...Object.values(pages)),
+      ...only(hasLinks && hasLicenses, componentLicenses),
     ]),
   ];
 }

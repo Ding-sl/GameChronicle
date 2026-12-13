@@ -4,6 +4,15 @@ import type { Io, ProjectLink } from "../core/io";
 import { Found } from "./Highlighted";
 import { useI18n } from "./i18n/context";
 
+/** Whether the component licences file came with the app (release builds). */
+export function useComponentLicenses(io: Io): boolean {
+  const [hasLicenses, setHasLicenses] = useState(false);
+  useEffect(() => {
+    io.hasComponentLicenses?.().then(setHasLicenses, (e: unknown) => console.warn("Licences file not checked", e));
+  }, [io]);
+  return hasLicenses;
+}
+
 const PAGES = ["repository", "releases", "bugReport", "contributing"] as const;
 const LICENSES = "componentLicenses";
 
@@ -11,14 +20,20 @@ const LICENSES = "componentLicenses";
  * "À propos", in the settings: version, licence and the project's pages. `id` makes it a
  * target of the settings' quick access; `isHidden`, left out by their search.
  */
-export function About({ io, id, isHidden }: { io: Io; id?: string; isHidden?: boolean }) {
+export function About({
+  io,
+  id,
+  isHidden,
+  hasLicenses,
+}: {
+  io: Io;
+  id?: string;
+  isHidden?: boolean;
+  /** From useComponentLicenses. */
+  hasLicenses: boolean;
+}) {
   const { t } = useI18n();
-  const [hasLicenses, setHasLicenses] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
-
-  useEffect(() => {
-    io.hasComponentLicenses?.().then(setHasLicenses, (e: unknown) => console.warn("Licences file not checked", e));
-  }, [io]);
 
   const open = (link: ProjectLink) => {
     setHasFailed(false);
