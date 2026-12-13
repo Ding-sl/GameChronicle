@@ -37,6 +37,8 @@ export type ProjectLink =
   | "contributing"
   | "bugReport"
   | "componentLicenses"
+  /** Windows' notification settings, not a page of the repository. */
+  | "windowsNotifications"
   | { gameRequest: { game: string; store: RequestStore | null } }
   | { gameSearch: { game: string } };
 

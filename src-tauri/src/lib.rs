@@ -3,6 +3,7 @@
 mod calls;
 mod claude;
 mod links;
+mod notifications;
 mod server;
 mod tray;
 mod vault;
@@ -1018,7 +1019,11 @@ pub fn run() {
             tray::set_tray,
             tray::set_tray_tooltip,
             tray::show_window,
-            tray::quit_app
+            tray::quit_app,
+            notifications::show_notification,
+            notifications::update_notification,
+            notifications::hide_notification,
+            notifications::notification_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

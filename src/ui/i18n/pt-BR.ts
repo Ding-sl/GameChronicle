@@ -30,6 +30,16 @@ export const ptBR: Messages = {
       game ? `${game}: nenhuma crônica iniciada para atualizar.` : "Nenhum jogo ativado tem jogos salvos ainda.",
     wait: (game) => `A crônica de ${game} está sendo atualizada; ela aparecerá ao terminar.`,
   },
+  notices: {
+    title: (game, party) => `${game} — ${party}`,
+    started: "Atualizando a crônica…",
+    done: (written) => count(written, "1 episódio escrito", `${written} episódios escritos`),
+    statusDone: "“Status” reescrito",
+    upToDate: "A crônica já está em dia",
+    postponed: "O relato será escrito quando você fechar o jogo",
+    failed: (reason) => `A atualização falhou: ${reason}`,
+    testBody: "As notificações do Game Chronicle aparecem normalmente.",
+  },
   common: {
     save: "Salvar",
     cancel: "Cancelar",
@@ -333,6 +343,24 @@ export const ptBR: Messages = {
     closeToTray: "O X esconde o app na área de notificação",
     closeToTrayHelp:
       "Em vez de sair, o X guarda o Game Chronicle ao lado do relógio; as crônicas continuam sendo atualizadas quando você fecha um jogo. Um clique no ícone reabre a janela, e o menu dele permite atualizar ou sair. No Windows 11, o ícone pode ficar em “Mostrar ícones ocultos”, a seta ao lado do relógio.",
+    notifications: "Notificações do Windows",
+    notificationsHelp:
+      "Elas aparecem quando a janela do Game Chronicle não está à vista: oculta, minimizada ou atrás de outra janela. Um clique em uma delas abre a crônica correspondente.",
+    noticeKinds: {
+      started: "Início de uma atualização, com o progresso",
+      done: "Crônica atualizada",
+      failed: "Falha de uma atualização",
+    },
+    noticeTest: "Enviar uma notificação de teste",
+    noticeNotSent: "O Windows não aceitou a notificação de teste.",
+    noticeSent: "Notificação enviada. Se ela não aparecer, confira as configurações de notificação do Windows.",
+    noticeStates: {
+      disabledForApp: "O Windows bloqueia as notificações do Game Chronicle: ative-as nas configurações de notificação dele.",
+      disabledForUser: "As notificações estão desativadas no Windows para todos os apps.",
+      disabledByPolicy: "Um administrador desativou as notificações neste PC.",
+      unavailable: "O Windows só mostra notificações do app instalado, aberto pelo atalho dele.",
+    },
+    windowsNotifications: "Configurações de notificação do Windows",
   },
   service: {
     title: "Serviço de escrita",

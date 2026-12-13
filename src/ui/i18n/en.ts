@@ -29,6 +29,16 @@ export const en: Messages = {
     nothing: (game) => (game ? `${game}: no chronicle begun to update.` : "No enabled game has a save yet."),
     wait: (game) => `The chronicle of ${game} is being updated; it will show once that is done.`,
   },
+  notices: {
+    title: (game, party) => `${game} — ${party}`,
+    started: "Updating the chronicle…",
+    done: (written) => count(written, "1 episode written", `${written} episodes written`),
+    statusDone: "“Status” rewritten",
+    upToDate: "Chronicle already up to date",
+    postponed: "The story will be written when you close the game",
+    failed: (reason) => `The update failed: ${reason}`,
+    testBody: "Game Chronicle's notifications show up fine.",
+  },
   common: {
     save: "Save",
     cancel: "Cancel",
@@ -331,6 +341,24 @@ export const en: Messages = {
     closeToTray: "The close button hides the app in the notification area",
     closeToTrayHelp:
       "Instead of quitting, the close button tucks Game Chronicle away next to the clock; its chronicles keep updating when you close a game. Clicking its icon brings the window back, and its menu can update or quit. On Windows 11, the icon may be under “Show hidden icons”, the arrow next to the clock.",
+    notifications: "Windows notifications",
+    notificationsHelp:
+      "They show when Game Chronicle's window is out of sight: hidden, minimized or behind another window. Clicking one opens its chronicle.",
+    noticeKinds: {
+      started: "An update starting, with its progress",
+      done: "Chronicle updated",
+      failed: "An update failed",
+    },
+    noticeTest: "Send a test notification",
+    noticeNotSent: "Windows did not accept the test notification.",
+    noticeSent: "Notification sent. If it does not show up, check Windows' notification settings.",
+    noticeStates: {
+      disabledForApp: "Windows blocks Game Chronicle's notifications: turn them on in its notification settings.",
+      disabledForUser: "Notifications are turned off in Windows for every app.",
+      disabledByPolicy: "An administrator turned notifications off on this PC.",
+      unavailable: "Windows only shows notifications for the installed app, started from its shortcut.",
+    },
+    windowsNotifications: "Windows notification settings",
   },
   service: {
     title: "Writing service",

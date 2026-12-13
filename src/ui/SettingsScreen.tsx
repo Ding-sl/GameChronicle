@@ -13,6 +13,7 @@ import {
 } from "../core/appearance";
 import type { Io } from "../core/io";
 import { isLanguage, LANGUAGE_NAMES, LANGUAGES, type Language } from "../core/language";
+import { noticeSettings } from "../core/notices";
 import type { AppConfig } from "../core/store";
 import {
   isUnencrypted,
@@ -30,6 +31,7 @@ import { ConnectionTest } from "./ConnectionTest";
 import { errorText, formatPercent, type Messages } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { Modal } from "./Modal";
+import { NotificationSettings } from "./NotificationSettings";
 import { ServerSettings } from "./ServerSettings";
 import { useHeightVariable } from "./useHeightVariable";
 
@@ -45,6 +47,7 @@ export const OPEN_DIAGNOSTICS_ID = "open-diagnostics";
 const LANGUAGES_ID = "settings-languages";
 const APPEARANCE_ID = "settings-appearance";
 const WINDOW_ID = "settings-window";
+const NOTIFICATIONS_ID = "settings-notifications";
 const SERVICE_ID = "settings-service";
 const DIAGNOSTICS_ID = "settings-diagnostics";
 const ABOUT_ID = "settings-about";
@@ -53,6 +56,7 @@ const SECTIONS: { id: string; label: (t: Messages) => string }[] = [
   { id: LANGUAGES_ID, label: (t) => t.settings.languages },
   { id: APPEARANCE_ID, label: (t) => t.settings.appearance },
   { id: WINDOW_ID, label: (t) => t.settings.window },
+  { id: NOTIFICATIONS_ID, label: (t) => t.settings.notifications },
   { id: SERVICE_ID, label: (t) => t.service.title },
   { id: DIAGNOSTICS_ID, label: (t) => t.diagnostics.title },
   { id: ABOUT_ID, label: (t) => t.about.title },
@@ -146,6 +150,7 @@ export function SettingsScreen({
   const [tileStyle, setTileStyle] = useState(currentTileStyle);
   const [iconSize, setIconSize] = useState(currentIconSize);
   const [isCloseToTray, setIsCloseToTray] = useState(config.closeToTray === true);
+  const [notices, setNotices] = useState(() => noticeSettings(config));
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -187,6 +192,7 @@ export function SettingsScreen({
       tileStyle,
       iconSize,
       closeToTray: isCloseToTray,
+      notifications: notices,
     };
     if (service === "claude" || !server) {
       if (!model) return setError(t.settings.modelRequired);
@@ -312,6 +318,8 @@ export function SettingsScreen({
               <span className="muted" id="close-to-tray-help">{t.settings.closeToTrayHelp}</span>
             </div>
           </fieldset>
+
+          <NotificationSettings id={NOTIFICATIONS_ID} io={io} value={notices} onChange={setNotices} />
 
           <fieldset className="card" id={SERVICE_ID} tabIndex={-1} aria-describedby="service-help">
             <legend>{t.service.title}</legend>

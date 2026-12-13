@@ -40,6 +40,11 @@
  *             check the app runs on hidden, launch it again and check the window comes
  *             back and the second launch ends, untick and save, then "Quitter" as the
  *             icon's menu asks it (config.json is rewritten with the option unset)
+ *   notifications  read the "Notifications Windows" settings, audit, send a test notification
+ *             (it shows on the desktop) and print what the settings say of it, check that a
+ *             malformed tag is refused, then minimize and restore the window (window
+ *             messages, no input simulated) and print whether the page knows it is out of
+ *             view; leaves the settings without saving
  *   appearance  light theme, frost palette and the largest text size, then dark theme,
  *             blood palette and the smallest text size: audit, layout and a screenshot in
  *             the temp folder for each, then the previous choices back (config.json is
@@ -145,6 +150,8 @@ function appWindow(pid, action) {
       return $true }, [IntPtr]::Zero) | Out-Null
     if ($found -eq [IntPtr]::Zero) { 'none' }
     elseif ('${action}' -eq 'close') { [void][Smoke.W]::PostMessage($found, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); 'closed' }
+    elseif ('${action}' -eq 'minimize') { [void][Smoke.W]::PostMessage($found, 0x112, [IntPtr]0xF020, [IntPtr]::Zero); 'minimized' }
+    elseif ('${action}' -eq 'restore') { [void][Smoke.W]::PostMessage($found, 0x112, [IntPtr]0xF120, [IntPtr]::Zero); 'restored' }
     elseif ([Smoke.W]::IsWindowVisible($found)) { 'visible' } else { 'hidden' }`;
   const out = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
   return (out.stdout || out.stderr).trim();
@@ -1068,6 +1075,33 @@ const scenarios = {
     // What the icon's "Quitter" sends; nothing is updating, so the app quits at once.
     await app.evaluate(`window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tray', payload: 'quit' }).then(() => 'sent', (e) => String(e))`);
     console.log("quit:", await Promise.race([exit.then(() => true), wait(10_000).then(() => false)]));
+  },
+
+  async notifications(app) {
+    await app.waitFor(`!!document.querySelector('.hub')`);
+    const pid = app.child.pid;
+    const section = `[...document.querySelectorAll('.settings fieldset')].find((f) => f.querySelector('legend')?.textContent === 'Notifications Windows')`;
+    const invoke = (command, args) =>
+      app.evaluate(`window.__TAURI_INTERNALS__.invoke('${command}', ${JSON.stringify(args)}).then((r) => JSON.stringify(r ?? 'ok'), (e) => 'refused: ' + String(e))`);
+    console.log("open settings:", await app.click("Paramètres"));
+    await app.waitFor(`!!(${section})`, 5_000);
+    console.log("switches:", await app.evaluate(`JSON.stringify([...(${section}).querySelectorAll('input[type=checkbox]')].map((b) => b.parentElement.textContent + ': ' + b.checked))`));
+    console.log("audit:", await app.evaluate(A11Y_AUDIT));
+    console.log("state:", await invoke("notification_state", {}));
+    console.log("test:", await app.click("Envoyer une notification d'essai"));
+    await app.waitFor(`!!(${section}).querySelector('p.status')`, 10_000);
+    console.log("result:", await app.evaluate(`(${section}).querySelector('[role=status]').textContent`));
+    console.log("malformed tag:", await invoke("show_notification", { notice: { tag: "a b", title: "x", body: "y" } }));
+    console.log("test taken away:", await invoke("hide_notification", { tag: "test" }));
+    console.log("cancel:", await app.click("Annuler"));
+    const inView = `JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus() })`;
+    console.log("shown:", await app.evaluate(inView));
+    console.log(appWindow(pid, "minimize"));
+    await wait(1_500);
+    console.log("minimized:", await app.evaluate(inView));
+    console.log(appWindow(pid, "restore"));
+    await wait(1_500);
+    console.log("restored:", await app.evaluate(inView));
   },
 
   async stop(app) {
