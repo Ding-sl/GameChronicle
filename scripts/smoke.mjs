@@ -20,7 +20,7 @@
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
- *             actions bar in view), audit, screenshot in the temp folder; again in a
+ *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
  *   about     read the "À propos" card of the settings, audit, screenshot in the temp folder
  *             (its links are not followed: they would open the browser)
@@ -987,6 +987,10 @@ const scenarios = {
         isBeside: nav.right <= main.left,
         isAbove: nav.bottom <= main.top,
         barAboveMenu: Math.round(menu.top - bar.bottom),
+        // What Tab scrolling keeps clear at the bottom, against the bar and the menu.
+        scrollPadding: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        barAndMenu: Math.round(bar.height + menu.height) + 'px',
+        smallestLink: Math.min(...[...document.querySelectorAll('.settings-nav button')].map((b) => Math.round(b.getBoundingClientRect().height))),
       });
     })()`;
     // Each link: the section at the top of the window, holding the focus, the actions in view.
@@ -1006,6 +1010,18 @@ const scenarios = {
     console.log("layout:", await app.evaluate(LAYOUT));
     await visit();
     console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    // A long error message makes the bar taller: the scroll padding must follow it. The
+    // message is a stand-in added to the page and removed right after.
+    await app.evaluate(`(() => {
+      const p = document.createElement('p');
+      p.id = 'smoke-error';
+      p.textContent = 'Lorem ipsum dolor sit amet. '.repeat(12);
+      document.querySelector('.settings-actions').prepend(p);
+    })()`);
+    await wait(300);
+    console.log("with an error:", await app.evaluate(LAYOUT));
+    await app.evaluate(`document.getElementById('smoke-error').remove()`);
+    await wait(300);
     await app.evaluate(`document.querySelectorAll('.settings-nav button')[1].click()`);
     await wait(300);
     const shot = await app.send("Page.captureScreenshot", { format: "png" });

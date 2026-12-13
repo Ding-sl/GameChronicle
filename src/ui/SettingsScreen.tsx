@@ -31,6 +31,7 @@ import { errorText, formatPercent, type Messages } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { Modal } from "./Modal";
 import { ServerSettings } from "./ServerSettings";
+import { useHeightVariable } from "./useHeightVariable";
 
 const MODEL_PRESETS: { value: string; label: string; help: (t: Messages) => string }[] = [
   { value: "sonnet", label: "Sonnet", help: (t) => t.settings.modelSonnet },
@@ -148,6 +149,8 @@ export function SettingsScreen({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Its height grows with an error message: the scroll padding follows it (styles.css).
+  const actionsBar = useHeightVariable<HTMLDivElement>("--settings-actions-height");
 
   // Announce the new screen and start keyboard navigation from its top.
   useEffect(() => heading.current?.focus(), []);
@@ -416,7 +419,7 @@ export function SettingsScreen({
 
           {/* Kept in view above the bottom menu: a section reached from the quick access is saved
               without scrolling down. */}
-          <div className="settings-actions">
+          <div ref={actionsBar} className="settings-actions">
             {error && <p className="error" role="alert">{error}</p>}
             <div className="actions">
               <button onClick={save} disabled={isSaving}>{t.common.save}</button>

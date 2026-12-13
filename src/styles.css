@@ -454,13 +454,14 @@ fieldset.subgroup legend {
 }
 
 /* A field reached with Tab scrolls above what stays fixed at the bottom of the window: the
-   menu (its height set by BottomNav.tsx) and, in the app settings, the bar of actions. */
+   menu and, in the app settings, the bar of actions, error message included (their
+   heights measured by BottomNav.tsx and SettingsScreen.tsx). */
 html {
   scroll-padding-bottom: var(--bottom-nav-height, 4.5rem);
 }
 
 html:has(.settings-actions) {
-  scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + 5rem);
+  scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + var(--settings-actions-height, 5rem));
 }
 
 /* App settings: the quick access, then the sections. Beside them and in view while
