@@ -329,6 +329,7 @@ export const es: Messages = {
     modelOtherHelp: "Alias o identificador completo, p. ej. claude-opus-5-5.",
     modelId: "Identificador del modelo",
     modelRequired: "Indica un modelo.",
+    quickAccess: "Acceso rápido",
     window: "Ventana",
     closeToTray: "La X oculta la aplicación en el área de notificación",
     closeToTrayHelp:

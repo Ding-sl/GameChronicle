@@ -314,6 +314,7 @@ export const zhCN: Messages = {
     modelOtherHelp: "别名或完整 ID，例如 claude-opus-5-5。",
     modelId: "模型 ID",
     modelRequired: "请填写模型。",
+    quickAccess: "快速访问",
     window: "窗口",
     closeToTray: "关闭按钮将应用隐藏到通知区域",
     closeToTrayHelp:

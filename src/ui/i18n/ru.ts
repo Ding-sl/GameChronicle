@@ -341,6 +341,7 @@ export const ru: Messages = {
     modelOtherHelp: "Псевдоним или полный идентификатор, например claude-opus-5-5.",
     modelId: "Идентификатор модели",
     modelRequired: "Укажи модель.",
+    quickAccess: "Быстрый доступ",
     window: "Окно",
     closeToTray: "Крестик скрывает приложение в область уведомлений",
     closeToTrayHelp:

@@ -328,6 +328,7 @@ export const ptBR: Messages = {
     modelOtherHelp: "Alias ou identificador completo, por ex. claude-opus-5-5.",
     modelId: "Identificador do modelo",
     modelRequired: "Informe um modelo.",
+    quickAccess: "Acesso rápido",
     window: "Janela",
     closeToTray: "O X esconde o app na área de notificação",
     closeToTrayHelp:

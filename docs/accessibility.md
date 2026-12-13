@@ -177,6 +177,12 @@ Done:
   pauses. Escape or "Effacer" clears it and keeps the focus in the field.
 - "Sommaire" and quest links clear the search, open their chapter or episode and move the
   focus to its heading. Search and contents are checked by `npm run smoke -- a11y`.
+- App settings: a `nav` "Accès rapide" lists the sections as buttons; each one scrolls its
+  section to the top of the window and moves the focus to it (the fieldset or region, so
+  its name is read). Beside the sections from 50 rem of page width and kept in view, above
+  them otherwise. Save and Cancel stay in view above the bottom menu, and the page's scroll
+  padding keeps a field reached with Tab clear of both bars (WCAG 2.4.11). Checked by
+  `npm run smoke -- quickaccess` (wide and narrow window).
 - Character list: each button is named by the character alone (`aria-labelledby`), the
   level, place and last session are its description.
 

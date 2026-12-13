@@ -6,8 +6,8 @@ import { useI18n } from "./i18n/context";
 const PAGES = ["repository", "releases", "bugReport", "contributing"] as const;
 const LICENSES = "componentLicenses";
 
-/** "À propos", in the settings: version, licence and the project's pages. */
-export function About({ io }: { io: Io }) {
+/** "À propos", in the settings: version, licence and the project's pages. `id` makes it a target of the settings' quick access. */
+export function About({ io, id }: { io: Io; id?: string }) {
   const { t } = useI18n();
   const [hasLicenses, setHasLicenses] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
@@ -26,7 +26,7 @@ export function About({ io }: { io: Io }) {
 
   const links = hasLicenses ? [...PAGES, LICENSES] as const : PAGES;
   return (
-    <section className="card" aria-labelledby="about-title">
+    <section className="card" id={id} tabIndex={id ? -1 : undefined} aria-labelledby="about-title">
       <h2 id="about-title">{t.about.title}</h2>
       <p>{t.about.version(io.appVersion ?? "?")}</p>
       <p className="muted">{t.about.license}</p>

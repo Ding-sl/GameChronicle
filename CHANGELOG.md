@@ -12,6 +12,8 @@ What changes for players, version by version. The numbers follow
   notification area, where its icon brings it back, updates the game played last or quits.
 - Launching the app again while it runs brings its window back instead of opening a second
   one.
+- The settings have a quick access to each of their sections, and Save and Cancel stay in
+  view at the bottom of the window.
 
 ## 0.1.2 - 2026-12-11
 

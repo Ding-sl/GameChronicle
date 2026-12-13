@@ -326,6 +326,7 @@ export const en: Messages = {
     modelOtherHelp: "Alias or full id, e.g. claude-opus-5-5.",
     modelId: "Model id",
     modelRequired: "Enter a model.",
+    quickAccess: "Quick access",
     window: "Window",
     closeToTray: "The close button hides the app in the notification area",
     closeToTrayHelp:
