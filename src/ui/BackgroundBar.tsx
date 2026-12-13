@@ -5,8 +5,9 @@ import { backgroundStatusText, type BackgroundStatus } from "./useBackgroundUpda
 
 interface Props {
   status: BackgroundStatus | null;
-  /** Quitting waits for the update to stop. */
+  /** Quitting waits for the update to stop, or for the import to end. */
   isQuitting: boolean;
+  isImporting: boolean;
   isRunning: boolean;
   isStopping: boolean;
   onStop: () => void;
@@ -17,9 +18,10 @@ interface Props {
  * What an update the app runs on its own (a game closed, the notification area icon) is
  * doing, above every screen: navigation waits for it, and this says why.
  */
-export function BackgroundBar({ status, isQuitting, isRunning, isStopping, onStop, onDismiss }: Props) {
+export function BackgroundBar({ status, isQuitting, isImporting, isRunning, isStopping, onStop, onDismiss }: Props) {
   const { t } = useI18n();
-  const text = isQuitting ? t.quit.stopping : status ? backgroundStatusText(status, t) : "";
+  const quitText = isImporting ? t.quit.afterImport : t.quit.stopping;
+  const text = isQuitting ? quitText : status ? backgroundStatusText(status, t) : "";
   return (
     <div className={text ? "background-bar" : undefined}>
       {/* Always mounted so screen readers announce every change. */}

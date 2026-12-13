@@ -22,6 +22,7 @@ export const ptBR: Messages = {
     keep: "Continuar atualizando",
     confirm: "Interromper e sair",
     stopping: "Interrompendo a atualização antes de sair…",
+    afterImport: "Concluindo a importação antes de sair…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -178,6 +179,7 @@ export const ptBR: Messages = {
     exportAria: "Exportar a crônica em Markdown",
     exported: (path) => `Crônica exportada: ${path}`,
     gameRunning: (game) => `${game} está aberto: a crônica será atualizada quando você fechá-lo.`,
+    waitingOther: (game) => `Esta atualização aguarda o fim da de ${game}.`,
     unreadable:
       "Não foi possível ler uma parte do que seus jogos salvos contam. Os episódios afetados ficam como estão até que a leitura funcione.",
     regenerateWarning: "Todos os episódios serão reescritos. Suas notas nunca são alteradas.",

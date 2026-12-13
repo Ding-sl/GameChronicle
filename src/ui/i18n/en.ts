@@ -22,6 +22,7 @@ export const en: Messages = {
     keep: "Keep updating",
     confirm: "Stop and quit",
     stopping: "Stopping the update before quitting…",
+    afterImport: "Finishing the import before quitting…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -176,6 +177,7 @@ export const en: Messages = {
     exportAria: "Export the chronicle as Markdown",
     exported: (path) => `Chronicle exported: ${path}`,
     gameRunning: (game) => `${game} is running: the chronicle will update when you close it.`,
+    waitingOther: (game) => `This update waits for the one of ${game} to end.`,
     unreadable:
       "Part of what your saves tell could not be read. The episodes concerned stay as they are until it can be.",
     regenerateWarning: "Every episode will be rewritten. Your notes are never changed.",

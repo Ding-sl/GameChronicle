@@ -12,14 +12,18 @@ import { AFTER_EXIT_MS, GAME_POLL_MS } from "./useGameExit";
 /** The chronicle on screen: it updates its own game, as it always has. */
 export interface ChronicleHandle {
   gameId: string;
+  characterId: string;
   update: () => void;
   /** Stops its update under way, if any; the chronicle is restored. */
   stop: () => void;
 }
 
+/** An update under way, the app's own or a chronicle's: the icon's tooltip says it. */
+export type ProgressStatus = { kind: "progress"; game: string; progress: Progress };
+
 /** What the last background update did, or is doing; shown in the window and the icon's tooltip. */
 export type BackgroundStatus =
-  | { kind: "progress"; game: string; progress: Progress }
+  | ProgressStatus
   | { kind: "failed"; game: string; error: unknown }
   /** "Update" from the icon found no chronicle begun (`game` null: no save at all). */
   | { kind: "nothing"; game: string | null };
@@ -30,6 +34,12 @@ type Source = "closed" | "tray";
 interface Request {
   gameId: string;
   source: Source;
+}
+
+/** The background update under way: its party once known. */
+export interface BackgroundRun {
+  game: GameModule;
+  characterId: string | null;
 }
 
 interface Options {
@@ -72,8 +82,7 @@ export function backgroundStatusText(status: BackgroundStatus, t: Messages): str
  */
 export function useBackgroundUpdates({ io, games, writer, writingLanguage, chronicle, isBlocked }: Options) {
   const [queue, setQueue] = useState<Request[]>([]);
-  /** The game being updated. */
-  const [running, setRunning] = useState<GameModule | null>(null);
+  const [running, setRunning] = useState<BackgroundRun | null>(null);
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [isStopping, setIsStopping] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -86,7 +95,8 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
     setQueue((current) => (current.some((r) => r.gameId === request.gameId) ? current : [...current, request]));
   }, []);
 
-  // A game that closes: its chronicle on screen, if any, updates itself (useGameExit).
+  // A game that closes: asked even when its chronicle is on screen, which may be left during
+  // the wait; `run` leaves the party to that screen if it is still there.
   useEffect(() => {
     const isProcessRunning = io?.isProcessRunning;
     const watched = games.filter((g) => g.processNames?.length);
@@ -106,7 +116,6 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
       }
       if (!isWatching) return;
       for (const gameId of closedGames(wasRunning, isRunning)) {
-        if (chronicle.current?.gameId === gameId) continue;
         const timer = setTimeout(() => {
           timers.delete(timer);
           enqueue({ gameId, source: "closed" });
@@ -122,23 +131,25 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
       clearInterval(interval);
       for (const timer of timers) clearTimeout(timer);
     };
-  }, [io, games, chronicle, enqueue]);
+  }, [io, games, enqueue]);
 
   const run = useCallback(async ({ gameId, source }: Request) => {
     const { io, games, writer, writingLanguage } = latest.current;
     const game = games.find((g) => g.id === gameId);
     if (!io || !game || !writer || !writingLanguage) return;
-    // Its chronicle opened meanwhile: the screen has updated it.
-    if (source === "closed" && chronicle.current?.gameId === gameId) return;
     const abort = new AbortController();
     controller.current = abort;
-    setRunning(game);
+    setRunning({ game, characterId: null });
     try {
       const characterId = await backgroundParty(io, game);
       if (!characterId) {
         if (source === "tray") setStatus({ kind: "nothing", game: game.name });
         return;
       }
+      // That party's chronicle is on screen: it updates itself, on opening or when its game closes.
+      const screen = chronicle.current;
+      if (screen?.gameId === gameId && screen.characterId === characterId) return;
+      setRunning({ game, characterId });
       // A model on this PC would slow down the running game: its texts wait for the game to close.
       const isBackupOnly = isLocalWriter(writer) && (await isGameRunning(io, game));
       await updateChronicle(io, game, characterId, {
@@ -165,13 +176,19 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
     void run(next);
   }, [queue, running, isBlocked, run]);
 
-  /** The icon's "Update": the game played last, by its chronicle on screen when it is that one. */
+  /**
+   * The icon's "Update": the party of the game played last, by its chronicle on screen when
+   * that is the one shown; another party of the same game on screen is left alone.
+   */
   const updateLastPlayed = useCallback(async () => {
     const { io, games } = latest.current;
     if (!io) return;
     const game = await lastPlayedGame(io, games);
     if (!game) return setStatus({ kind: "nothing", game: null });
-    if (chronicle.current?.gameId === game.id) return chronicle.current.update();
+    const screen = chronicle.current;
+    // Not read: `run` tries again and reports the failure.
+    const party = screen?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
+    if (screen && party === screen.characterId) return screen.update();
     enqueue({ gameId: game.id, source: "tray" });
   }, [chronicle, enqueue]);
 

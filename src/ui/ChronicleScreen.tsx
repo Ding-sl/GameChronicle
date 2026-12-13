@@ -32,7 +32,7 @@ import { QuestPanel } from "./QuestPanel";
 import { SearchField } from "./SearchField";
 import { TableOfContents } from "./TableOfContents";
 import { TodoSection } from "./TodoSection";
-import type { ChronicleHandle } from "./useBackgroundUpdates";
+import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
 import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
 
@@ -44,8 +44,12 @@ interface Props {
   writer: Writer;
   /** Language new texts are written in. */
   writingLanguage: Language;
-  /** Lets the app lock navigation while an update runs. */
+  /** Lets the app lock navigation while an update runs or waits. */
   onBusyChange: (isBusy: boolean) => void;
+  /** The game an update of the app's own is writing, if any: this screen's updates wait for it. */
+  otherUpdate: string | null;
+  /** Each step of this screen's update, then null at its end: the notification area icon says it. */
+  onProgress: (status: ProgressStatus | null) => void;
   /** Opens this game's own settings; `from` gets the focus back. */
   onOpenGameSettings: (from: HTMLElement) => void;
   /** Opens the diagnostics; `from` gets the focus back. */
@@ -69,6 +73,8 @@ export function ChronicleScreen({
   writer,
   writingLanguage,
   onBusyChange,
+  otherUpdate,
+  onProgress,
   onOpenGameSettings,
   onOpenDiagnostics,
   onHandle,
@@ -84,6 +90,9 @@ export function ChronicleScreen({
   /** True once the model is writing: the chronicle is then hidden behind the work screen. */
   const [isWriting, setIsWriting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  /** An update asked while the app's own was running (opening, game closed, icon): it runs next. */
+  const [isPending, setIsPending] = useState(false);
+  const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
   const [confirmFull, setConfirmFull] = useState(false);
   /** Episodes the user opened or closed; the others follow the default (only the latest open). */
@@ -112,7 +121,14 @@ export function ChronicleScreen({
 
   const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
 
-  useEffect(() => onBusyChange(isRunning), [isRunning, onBusyChange]);
+  // Waiting counts as busy: the app's next update must not start before this one.
+  useEffect(() => onBusyChange(isRunning || isPending), [isRunning, isPending, onBusyChange]);
+
+  useEffect(() => {
+    isOtherRunning.current = otherUpdate !== null;
+  }, [otherUpdate]);
+
+  useEffect(() => () => onProgress(null), [onProgress]);
 
   useEffect(() => {
     if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
@@ -142,9 +158,13 @@ export function ChronicleScreen({
   const runUpdate = useCallback(
     async (full: boolean, isBackupOnly = false) => {
       if (controller.current) return;
+      // One update at a time: only "Mettre à jour" and "Tout régénérer" ask for a full one,
+      // and they are unavailable meanwhile.
+      if (isOtherRunning.current) return void setIsPending(true);
       const abort = new AbortController();
       controller.current = abort;
       setIsRunning(true);
+      setIsPending(false);
       setError(null);
       try {
         const next = await updateChronicle(io, game, characterId, {
@@ -154,6 +174,7 @@ export function ChronicleScreen({
           language: writingLanguage,
           signal: abort.signal,
           onProgress: (p) => {
+            onProgress({ kind: "progress", game: game.name, progress: p });
             setStatus(progressLabel(p, t));
             setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
           },
@@ -169,18 +190,20 @@ export function ChronicleScreen({
         }
       } finally {
         controller.current = null;
+        onProgress(null);
         setIsRunning(false);
         setIsWriting(false);
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t],
+    [io, game, characterId, writer, writingLanguage, t, onProgress],
   );
 
   // The game closing while the chronicle is open: write its last session right away.
   const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false));
 
   const stop = useCallback(() => {
+    setIsPending(false);
     if (!controller.current) return;
     setIsStopping(true);
     setStatus(t.chronicle.stopping);
@@ -188,9 +211,9 @@ export function ChronicleScreen({
   }, [t]);
 
   useEffect(() => {
-    onHandle({ gameId: game.id, update: () => void runUpdate(false), stop });
+    onHandle({ gameId: game.id, characterId, update: () => void runUpdate(false), stop });
     return () => onHandle(null);
-  }, [game.id, runUpdate, stop, onHandle]);
+  }, [game.id, characterId, runUpdate, stop, onHandle]);
 
   /** A model on this PC would slow down the running game: its texts wait for the game to close. */
   const mustWaitForGame = useCallback(async () => {
@@ -201,6 +224,12 @@ export function ChronicleScreen({
       return false; // not known: as with every other service
     }
   }, [io, game, writer]);
+
+  // The app's own update is over: the one that waited runs now.
+  useEffect(() => {
+    if (!isPending || otherUpdate !== null) return;
+    void mustWaitForGame().then((isBackupOnly) => runUpdate(false, isBackupOnly));
+  }, [isPending, otherUpdate, mustWaitForGame, runUpdate]);
 
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in development
@@ -384,8 +413,13 @@ export function ChronicleScreen({
               <button className="danger" onClick={stop} disabled={isStopping}>{t.chronicle.stop}</button>
             ) : (
               <>
-                <button onClick={() => runUpdate(false)}>{t.chronicle.update}</button>
-                <button className="ghost" aria-haspopup="dialog" onClick={() => setConfirmFull(true)}>
+                <button onClick={() => runUpdate(false)} disabled={otherUpdate !== null}>{t.chronicle.update}</button>
+                <button
+                  className="ghost"
+                  aria-haspopup="dialog"
+                  onClick={() => setConfirmFull(true)}
+                  disabled={otherUpdate !== null}
+                >
                   {t.chronicle.regenerate}
                 </button>
                 {io.saveMarkdownAs && (
@@ -443,6 +477,7 @@ export function ChronicleScreen({
           </>
         )}
         {isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+        {isPending && otherUpdate !== null && <p className="status">{t.chronicle.waitingOther(otherUpdate)}</p>}
       </div>
 
       {isWriting ? (

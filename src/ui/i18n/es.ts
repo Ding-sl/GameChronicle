@@ -22,6 +22,7 @@ export const es: Messages = {
     keep: "Seguir actualizando",
     confirm: "Detener y salir",
     stopping: "Deteniendo la actualización antes de salir…",
+    afterImport: "Terminando la importación antes de salir…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -179,6 +180,7 @@ export const es: Messages = {
     exportAria: "Exportar la crónica en Markdown",
     exported: (path) => `Crónica exportada: ${path}`,
     gameRunning: (game) => `${game} está abierto: la crónica se actualizará cuando lo cierres.`,
+    waitingOther: (game) => `Esta actualización espera a que termine la de ${game}.`,
     unreadable:
       "No se ha podido leer una parte de lo que cuentan tus partidas guardadas. Los episodios afectados se quedan como están hasta que se pueda leer.",
     regenerateWarning: "Se reescribirán todos los episodios. Tus notas nunca se modifican.",

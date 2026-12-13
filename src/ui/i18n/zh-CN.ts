@@ -20,6 +20,7 @@ export const zhCN: Messages = {
     keep: "继续更新",
     confirm: "停止并退出",
     stopping: "正在停止更新，随后退出…",
+    afterImport: "正在完成导入，随后退出…",
   },
   background: {
     about: (game, text) => `${game}：${text}`,
@@ -166,6 +167,7 @@ export const zhCN: Messages = {
     exportAria: "将编年史导出为 Markdown",
     exported: (path) => `编年史已导出：${path}`,
     gameRunning: (game) => `${game} 正在运行：关闭游戏后编年史会自动更新。`,
+    waitingOther: (game) => `此更新将在 ${game} 的更新完成后开始。`,
     unreadable:
       "存档中的部分内容无法读取。相关集数将保持原样，直到能够读取为止。",
     regenerateWarning: "所有集数都将被重写。你的笔记永远不会被修改。",

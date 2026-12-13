@@ -32,7 +32,12 @@ import { errorText, MESSAGES, systemLanguages } from "./ui/i18n";
 import { OPEN_DIAGNOSTICS_ID, SettingsScreen } from "./ui/SettingsScreen";
 import { Modal } from "./ui/Modal";
 import { SetupScreen } from "./ui/SetupScreen";
-import { backgroundStatusText, useBackgroundUpdates, type ChronicleHandle } from "./ui/useBackgroundUpdates";
+import {
+  backgroundStatusText,
+  useBackgroundUpdates,
+  type ChronicleHandle,
+  type ProgressStatus,
+} from "./ui/useBackgroundUpdates";
 import { useAppearance } from "./ui/useAppearance";
 
 /** Screens shown over the current one, which stays mounted (hidden) underneath. */
@@ -109,9 +114,11 @@ export default function App() {
   const setChronicleHandle = useCallback((handle: ChronicleHandle | null) => {
     chronicleHandle.current = handle;
   }, []);
+  /** The update of the chronicle on screen, for the icon's tooltip. */
+  const [screenProgress, setScreenProgress] = useState<ProgressStatus | null>(null);
   /** "Quitter" from the icon during an update: the user is asked first. */
   const [isQuitAsked, setIsQuitAsked] = useState(false);
-  /** Quitting confirmed: the app closes once the update has stopped. */
+  /** Quitting confirmed: the app closes once the update has stopped, or the import ended. */
   const [isQuitting, setIsQuitting] = useState(false);
   const keepUpdating = useRef<HTMLButtonElement>(null);
 
@@ -200,7 +207,8 @@ export default function App() {
   // The notification area icon, while the close button is to hide the app there.
   const isLoaded = context !== null;
   const isCloseToTray = context?.config.closeToTray === true;
-  const statusText = background.status ? backgroundStatusText(background.status, t) : null;
+  const tooltipStatus = screenProgress ?? background.status;
+  const statusText = tooltipStatus ? backgroundStatusText(tooltipStatus, t) : null;
   const tooltip = statusText ? `Game Chronicle\n${statusText}` : "Game Chronicle";
   const latestTooltip = useRef(tooltip);
   useEffect(() => {
@@ -218,18 +226,20 @@ export default function App() {
     if (isCloseToTray) setTrayTooltip(tooltip).catch((e: unknown) => console.warn("Tooltip not set", e));
   }, [isCloseToTray, tooltip]);
 
-  const latestTray = useRef({ isUpdating, updateLastPlayed: background.updateLastPlayed });
+  const latestTray = useRef({ isUpdating, isImporting, updateLastPlayed: background.updateLastPlayed });
   useEffect(() => {
-    latestTray.current = { isUpdating, updateLastPlayed: background.updateLastPlayed };
+    latestTray.current = { isUpdating, isImporting, updateLastPlayed: background.updateLastPlayed };
   });
   useEffect(() => {
     let isListening = true;
     let unlisten: (() => void) | undefined;
     onTrayAction((action) => {
-      const { isUpdating, updateLastPlayed } = latestTray.current;
+      const { isUpdating, isImporting, updateLastPlayed } = latestTray.current;
       if (action === "update") return void updateLastPlayed();
-      if (!isUpdating) return void quitApp().catch(setError);
-      setIsQuitAsked(true);
+      if (!isUpdating && !isImporting) return void quitApp().catch(setError);
+      // An import cannot stop halfway: the app quits once it has ended.
+      if (isImporting) setIsQuitting(true);
+      else setIsQuitAsked(true);
       showWindow().catch((e: unknown) => console.warn("Window not shown", e));
     }).then(
       (stop) => (isListening ? (unlisten = stop) : stop()),
@@ -242,8 +252,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (isQuitting && !isUpdating) quitApp().catch(setError);
-  }, [isQuitting, isUpdating]);
+    if (isQuitting && !isUpdating && !isImporting) quitApp().catch(setError);
+  }, [isQuitting, isUpdating, isImporting]);
 
   const confirmQuit = () => {
     setIsQuitAsked(false);
@@ -351,6 +361,7 @@ export default function App() {
         <BackgroundBar
           status={background.status}
           isQuitting={isQuitting}
+          isImporting={isImporting}
           isRunning={background.running !== null}
           isStopping={background.isStopping}
           onStop={background.stop}
@@ -456,7 +467,7 @@ export default function App() {
             onOpenChronicle={chooseCharacter}
             renderChronicle={(game, characterId) => isChronicleClosed ? (
               <p className="muted" role="status">{t.common.readingSaves}</p>
-            ) : background.running?.id === game.id ? (
+            ) : background.running?.game.id === game.id && background.running.characterId === characterId ? (
               // Its chronicle is being written by the app: it shows once that is done.
               <p className="muted" role="status">{t.background.wait(game.name)}</p>
             ) : (
@@ -468,6 +479,8 @@ export default function App() {
                 writer={writer}
                 writingLanguage={writingLanguage}
                 onBusyChange={setIsBusy}
+                otherUpdate={background.running?.game.name ?? null}
+                onProgress={setScreenProgress}
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}
                 onHandle={setChronicleHandle}
