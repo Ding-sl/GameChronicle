@@ -60,7 +60,7 @@ describe("createUpdateNotice", () => {
     expect(await sent()).toEqual([
       ["show", { tag: "update-1", title: "Skyrim — Brynja", body: t.notices.started, progress: { value: null, status: t.chronicle.progressBackup } }],
       ["update", "update-1", { value: 0.25, status: t.chronicle.progressEpisode(2, 4) }],
-      ["show", { tag: "update-1", title: "Skyrim — Brynja", body: "3 new episodes", progress: undefined }],
+      ["show", { tag: "update-1", title: "Skyrim — Brynja", body: "3 episodes written", progress: undefined }],
     ]);
   });
 
@@ -88,6 +88,44 @@ describe("createUpdateNotice", () => {
     inView = false;
     notice.progress(episode(1, 2));
     expect((await sent()).map((c) => c[0])).toEqual(["show"]);
+  });
+
+  it("shows the start as soon as the window leaves view, between two steps", async () => {
+    let inView = true;
+    const { notice, sent } = setup(ALL_ON, () => inView);
+    notice.refresh();
+    notice.progress(episode(3, 4));
+    inView = false;
+    notice.refresh();
+    notice.refresh();
+    expect(await sent()).toEqual([
+      ["show", expect.objectContaining({ body: t.notices.started, progress: { value: 0.5, status: t.chronicle.progressEpisode(3, 4) } })],
+    ]);
+  });
+
+  it("says when its update is over, and no longer shows a start afterwards", async () => {
+    let ends = 0;
+    const calls: string[] = [];
+    const notice = createUpdateNotice({
+      io: {
+        show: async () => void calls.push("show"),
+        update: async () => void calls.push("update"),
+        hide: async () => void calls.push("hide"),
+      },
+      settings: { ...ALL_ON, done: false },
+      t,
+      tag: "update-3",
+      target: { gameId: "g", gameName: "G", characterId: "c", partyName: "P" },
+      isInView: () => true,
+      onEnd: () => ends++,
+    });
+    notice.progress({ step: "backup" });
+    notice.progress(done(1));
+    notice.cancelled();
+    notice.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ends).toBe(1);
+    expect(calls).toEqual([]);
   });
 
   it("says when there was nothing new only over a start it showed", async () => {

@@ -18,6 +18,8 @@ export interface UpdateNotice {
   failed(error: unknown): void;
   /** Stopped by the user: its notification goes away. */
   cancelled(): void;
+  /** The window may have gone out of view: the start shows, with the latest progress. */
+  refresh(): void;
 }
 
 interface Options {
@@ -29,6 +31,8 @@ interface Options {
   target: NoticeTarget;
   /** Whether the user sees the window: no notification then, the screen says it. */
   isInView: () => boolean;
+  /** The update is over, whatever its notification became. */
+  onEnd?: () => void;
 }
 
 /** The bar while the update works: the share of episodes written, or no measure. */
@@ -49,10 +53,12 @@ function endLine(progress: Progress & { step: "done" | "postponed" }, t: Message
  * starts with a progress bar, which the end replaces. Calls to Windows are chained, so a
  * late progress never lands after the end; a failure of theirs is only logged.
  */
-export function createUpdateNotice({ io, settings, t, tag, target, isInView }: Options): UpdateNotice {
+export function createUpdateNotice({ io, settings, t, tag, target, isInView, onEnd }: Options): UpdateNotice {
   const title = t.notices.title(target.gameName, target.partyName);
   let isShown = false;
   let isEnded = false;
+  /** The bar of the latest progress, for a start shown between two of them. */
+  let lastBar: NoticeProgress | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   const send = (call: () => Promise<void>) => {
     queue = queue.then(call).catch((e: unknown) => console.warn("Notification not sent", e));
@@ -70,8 +76,12 @@ export function createUpdateNotice({ io, settings, t, tag, target, isInView }: O
   const end = (finish: () => void) => {
     if (isEnded) return;
     isEnded = true;
+    onEnd?.();
     if (isInView()) return hide();
     finish();
+  };
+  const showStart = () => {
+    if (lastBar && !isShown && settings.started && !isInView()) show(t.notices.started, lastBar);
   };
 
   return {
@@ -87,8 +97,9 @@ export function createUpdateNotice({ io, settings, t, tag, target, isInView }: O
         });
       }
       const bar = barOf(progress, t);
+      lastBar = bar;
       if (isShown) return send(() => io.update(tag, bar));
-      if (settings.started && !isInView()) show(t.notices.started, bar);
+      showStart();
     },
     failed(error) {
       end(() => (settings.failed ? show(t.notices.failed(errorText(t, error))) : hide()));
@@ -96,7 +107,11 @@ export function createUpdateNotice({ io, settings, t, tag, target, isInView }: O
     cancelled() {
       if (isEnded) return;
       isEnded = true;
+      onEnd?.();
       hide();
+    },
+    refresh() {
+      if (!isEnded) showStart();
     },
   };
 }

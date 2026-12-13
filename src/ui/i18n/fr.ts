@@ -34,7 +34,7 @@ export const fr = {
   notices: {
     title: (game: string, party: string) => `${game} — ${party}`,
     started: "Mise à jour de la chronique…",
-    done: (written: number) => count(written, "1 nouvel épisode", `${written} nouveaux épisodes`),
+    done: (written: number) => count(written, "1 épisode rédigé", `${written} épisodes rédigés`),
     statusDone: "« Statut » réécrit",
     upToDate: "Chronique déjà à jour",
     postponed: "Le récit s'écrira à la fermeture du jeu",
@@ -355,6 +355,7 @@ export const fr = {
       failed: "Échec d'une mise à jour",
     },
     noticeTest: "Envoyer une notification d'essai",
+    noticeNotSent: "Windows n'a pas accepté la notification d'essai.",
     noticeSent: "Notification envoyée. Si elle n'apparaît pas, vérifie les paramètres de notification de Windows.",
     noticeStates: {
       disabledForApp: "Windows bloque les notifications de Game Chronicle : active-les dans ses paramètres de notification.",

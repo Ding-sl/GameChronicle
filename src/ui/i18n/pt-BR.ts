@@ -33,7 +33,7 @@ export const ptBR: Messages = {
   notices: {
     title: (game, party) => `${game} — ${party}`,
     started: "Atualizando a crônica…",
-    done: (written) => count(written, "1 episódio novo", `${written} episódios novos`),
+    done: (written) => count(written, "1 episódio escrito", `${written} episódios escritos`),
     statusDone: "“Status” reescrito",
     upToDate: "A crônica já está em dia",
     postponed: "O relato será escrito quando você fechar o jogo",
@@ -352,6 +352,7 @@ export const ptBR: Messages = {
       failed: "Falha de uma atualização",
     },
     noticeTest: "Enviar uma notificação de teste",
+    noticeNotSent: "O Windows não aceitou a notificação de teste.",
     noticeSent: "Notificação enviada. Se ela não aparecer, confira as configurações de notificação do Windows.",
     noticeStates: {
       disabledForApp: "O Windows bloqueia as notificações do Game Chronicle: ative-as nas configurações de notificação dele.",

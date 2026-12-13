@@ -35,7 +35,7 @@ export const ru: Messages = {
     title: (game, party) => `${game} — ${party}`,
     started: "Хроника обновляется…",
     done: (written) =>
-      count(written, `${written} новый эпизод`, `${written} новых эпизода`, `${written} новых эпизодов`),
+      count(written, `Написан ${written} эпизод`, `Написано ${written} эпизода`, `Написано ${written} эпизодов`),
     statusDone: "«Статус» переписан",
     upToDate: "Хроника уже актуальна",
     postponed: "Рассказ будет написан, когда ты закроешь игру",
@@ -366,6 +366,7 @@ export const ru: Messages = {
       failed: "Обновление не удалось",
     },
     noticeTest: "Отправить пробное уведомление",
+    noticeNotSent: "Windows не приняла пробное уведомление.",
     noticeSent: "Уведомление отправлено. Если оно не появилось, проверь параметры уведомлений Windows.",
     noticeStates: {
       disabledForApp: "Windows блокирует уведомления Game Chronicle: включи их в параметрах уведомлений.",

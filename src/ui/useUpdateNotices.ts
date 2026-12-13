@@ -26,6 +26,27 @@ export function useUpdateNotices(
   });
   const targets = useRef(new Map<string, NoticeTarget>());
   const count = useRef(0);
+  /** Updates under way: their start shows as soon as the window goes out of view. */
+  const active = useRef(new Set<UpdateNotice>());
+
+  // A step may last minutes (a model writing an episode): leaving the window must not wait
+  // for the next one. Checked once the change is done, when the page knows its focus.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        for (const notice of active.current) notice.refresh();
+      }, 0);
+    };
+    window.addEventListener("blur", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     let isListening = true;
@@ -53,6 +74,16 @@ export function useUpdateNotices(
       known.delete(old);
     }
     const { settings, t } = latest.current;
-    return createUpdateNotice({ io: windowsNotices, settings, t, tag, target, isInView });
+    const notice = createUpdateNotice({
+      io: windowsNotices,
+      settings,
+      t,
+      tag,
+      target,
+      isInView,
+      onEnd: () => active.current.delete(notice),
+    });
+    active.current.add(notice);
+    return notice;
   }, []);
 }

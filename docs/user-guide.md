@@ -104,7 +104,7 @@ Launching the app again while it runs only brings its window back.
 When the app's window is out of sight (hidden next to the clock, minimized, or behind
 another window), Windows notifications tell how an update goes: one appears when it starts,
 with a progress bar, and is replaced at the end by what was written ("Skyrim — Brynja:
-2 new episodes") or by the reason it failed. Nothing of the story itself is in them.
+2 episodes written") or by the reason it failed. Nothing of the story itself is in them.
 Clicking one brings the window back on that chronicle. While the window is in view, the
 screen says it all and no notification appears.
 

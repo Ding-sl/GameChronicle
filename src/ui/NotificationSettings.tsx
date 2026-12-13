@@ -22,18 +22,23 @@ export function NotificationSettings({ id, io, value, onChange }: Props) {
 
   /** Shown whatever the window: the user is looking at it and asked for one. */
   const test = async () => {
+    if (isTesting) return;
     setIsTesting(true);
     setResult("");
+    let isSent = true;
     try {
       await windowsNotices.show({ tag: "test", title: "Game Chronicle", body: t.notices.testBody });
     } catch (e) {
       console.warn("Test notification not shown", e);
+      isSent = false;
     }
     const state = await noticeState().catch((e: unknown) => {
       console.warn("Notification state not read", e);
       return "unavailable" as const;
     });
-    setResult(state === "enabled" ? t.settings.noticeSent : t.settings.noticeStates[state]);
+    // Windows' setting says why none can show; it says nothing of a send that failed.
+    if (state !== "enabled") setResult(t.settings.noticeStates[state]);
+    else setResult(isSent ? t.settings.noticeSent : t.settings.noticeNotSent);
     setIsTesting(false);
   };
 
@@ -60,7 +65,8 @@ export function NotificationSettings({ id, io, value, onChange }: Props) {
         </label>
       ))}
       <div className="actions">
-        <button className="ghost" onClick={test} disabled={isTesting}>{t.settings.noticeTest}</button>
+        {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
+        <button className="ghost" onClick={test} aria-disabled={isTesting}>{t.settings.noticeTest}</button>
         {io.openLink && (
           <button className="link" onClick={openWindowsSettings}>
             {t.settings.windowsNotifications}

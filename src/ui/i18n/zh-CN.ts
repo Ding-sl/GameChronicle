@@ -30,7 +30,7 @@ export const zhCN: Messages = {
   notices: {
     title: (game, party) => `${game} — ${party}`,
     started: "正在更新编年史…",
-    done: (written) => `${written} 集新内容`,
+    done: (written) => `已撰写 ${written} 集`,
     statusDone: "已重写“状态”",
     upToDate: "编年史已是最新",
     postponed: "关闭游戏后将开始撰写",
@@ -338,6 +338,7 @@ export const zhCN: Messages = {
       failed: "更新失败",
     },
     noticeTest: "发送测试通知",
+    noticeNotSent: "Windows 未接受测试通知。",
     noticeSent: "通知已发送。如果没有出现，请检查 Windows 的通知设置。",
     noticeStates: {
       disabledForApp: "Windows 阻止了 Game Chronicle 的通知：请在通知设置中开启。",

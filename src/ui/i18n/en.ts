@@ -32,7 +32,7 @@ export const en: Messages = {
   notices: {
     title: (game, party) => `${game} — ${party}`,
     started: "Updating the chronicle…",
-    done: (written) => count(written, "1 new episode", `${written} new episodes`),
+    done: (written) => count(written, "1 episode written", `${written} episodes written`),
     statusDone: "“Status” rewritten",
     upToDate: "Chronicle already up to date",
     postponed: "The story will be written when you close the game",
@@ -350,6 +350,7 @@ export const en: Messages = {
       failed: "An update failed",
     },
     noticeTest: "Send a test notification",
+    noticeNotSent: "Windows did not accept the test notification.",
     noticeSent: "Notification sent. If it does not show up, check Windows' notification settings.",
     noticeStates: {
       disabledForApp: "Windows blocks Game Chronicle's notifications: turn them on in its notification settings.",

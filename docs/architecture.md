@@ -68,7 +68,10 @@ Every update, the chronicle's own or the app's, also has a Windows notification
 (`src/ui/updateNotice.ts`, started by `useUpdateNotices`), fed by the same `Progress`
 events, while the window is out of view (`document.visibilityState` and
 `document.hasFocus()`): the start with a progress bar, then the end or the failure under
-the same tag, which replaces it; a stopped update's notification is taken away. Which of
+the same tag, which replaces it; a stopped update's notification is taken away. The start
+also shows when the window loses focus or is hidden between two steps (`blur`,
+`visibilitychange`), since a step may last minutes. The end says how many episodes were
+written, rewritten ones included. Which of
 the three kinds show is set in `config.json` (`notifications`, `src/core/notices.ts`, all on
 by default). A click brings the window back and opens the party's chronicle, unless an
 update or an import holds the navigation.
