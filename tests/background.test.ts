@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundParty, closedGames, lastPlayedGame, latestParty } from "../src/core/background";
+import { backgroundParty, closedGames, lastPlayedGame, latestParty, partyById } from "../src/core/background";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { saveChronicle } from "../src/core/store";
@@ -66,6 +66,14 @@ describe("backgroundParty", () => {
     const latest = await latestParty(io, game("g", [party("old", 1), party("new", 2)]));
     expect(latest).toMatchObject({ party: { id: "new" }, isBegun: false });
     expect(await latestParty(io, game("g", []))).toBeNull();
+  });
+
+  it("finds a given party, the one whose texts were put off, whichever played last", async () => {
+    const io = memoryIo();
+    await saveChronicle(io, "g", "old", { episodes: { e1: episode } });
+    const g = game("g", [party("old", 1), party("new", 2)]);
+    expect(await partyById(io, g, "old")).toMatchObject({ party: { id: "old" }, isBegun: true });
+    expect(await partyById(io, g, "gone")).toBeNull();
   });
 });
 

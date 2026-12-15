@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countEpisodesToWrite, loadView, restoreEpisodeVersion, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
+import { countEpisodesToWrite, loadView, restoreEpisodeVersion, withEpisodeNote, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { CHAPTER_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
@@ -79,6 +79,16 @@ describe("updateChronicle", () => {
     expect(await toWrite()).toBe(2);
     await updateChronicle(io, game, "C", { ...base, full: false });
     expect(await toWrite()).toBe(0);
+  });
+
+  it("counts an episode whose note changed, as a reload would", async () => {
+    const io = memoryIo(async () => answer("v1"));
+    const view = await updateChronicle(io, game, "C", { ...base, full: false });
+    const edited = await withEpisodeNote(view.episodes[0], "sold the claw");
+    expect(countEpisodesToWrite([edited, view.episodes[1]])).toBe(1);
+    await saveNotes(io, "test", "C", { [edited.id]: "sold the claw" });
+    expect((await loadView(io, game, "C", "en")).episodes[0].sourceHash).toBe(edited.sourceHash);
+    expect((await withEpisodeNote(edited, "")).isOutdated).toBe(false);
   });
 
   it("keeps the previous text of a rewritten episode, with the model that wrote it", async () => {

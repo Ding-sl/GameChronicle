@@ -9,6 +9,7 @@ import {
   UpdateCancelled,
   updateChronicle,
   withChronicle,
+  withEpisodeNote,
   type ChronicleView,
   type EpisodeView,
 } from "../core/chronicle";
@@ -67,6 +68,11 @@ interface Props {
   onOpenDiagnostics: (from: HTMLElement) => void;
   /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
   onHandle: (handle: ChronicleHandle | null) => void;
+  /**
+   * Texts asked and put off until the game closes (a model on this PC), or written since:
+   * the app keeps it, so they are written at the close even once this screen is left.
+   */
+  onPostpone: (isPostponed: boolean) => void;
   /** The Windows notification of an update. */
   startNotice: (target: NoticeTarget) => UpdateNotice;
 }
@@ -92,6 +98,7 @@ export function ChronicleScreen({
   onOpenGameSettings,
   onOpenDiagnostics,
   onHandle,
+  onPostpone,
   startNotice,
 }: Props) {
   const { language, t } = useI18n();
@@ -154,7 +161,16 @@ export function ChronicleScreen({
 
   useEffect(() => () => onProgress(null), [onProgress]);
 
+  /** Given anew at each render of the app: kept apart, so `runUpdate` stays the same. */
+  const latestOnPostpone = useRef(onPostpone);
   useEffect(() => {
+    latestOnPostpone.current = onPostpone;
+  });
+
+  /** The view of the latest render, for the note saves chained below. */
+  const latestView = useRef<ChronicleView | null>(null);
+  useEffect(() => {
+    latestView.current = view;
     if (view) partyName.current = view.character.name;
   }, [view]);
 
@@ -171,11 +187,11 @@ export function ChronicleScreen({
 
   const runUpdate = useCallback(
     async (full: boolean, mode: UpdateMode = "write") => {
-      // One update at a time. Texts asked during a copy, or while the app's own update runs,
-      // are written next; a copy waiting gives way to them.
+      // One update at a time. A copy asked meanwhile, texts asked during a copy, and anything
+      // asked while the app's own update runs come next; a copy waiting gives way to texts.
       const isCopy = mode === "copy";
-      const isBehindCopy = runningMode.current === "copy" && !isCopy;
-      if (controller.current && !isBehindCopy) return;
+      const canWait = isCopy || runningMode.current === "copy";
+      if (controller.current && !canWait) return;
       if (controller.current || isOtherRunning.current) {
         return void setPending((current) => {
           if (full || current === "full") return "full";
@@ -185,8 +201,10 @@ export function ChronicleScreen({
       const abort = new AbortController();
       controller.current = abort;
       runningMode.current = mode;
-      if (mode === "write") isWriteOnExit.current = false;
-      if (mode === "wait") isWriteOnExit.current = true;
+      if (mode !== "copy") {
+        isWriteOnExit.current = mode === "wait";
+        latestOnPostpone.current(mode === "wait");
+      }
       setIsRunning(!isCopy);
       setIsCopying(isCopy);
       setPending(null);
@@ -318,6 +336,18 @@ export function ChronicleScreen({
     setNotes(next);
     savingNotes.current = savingNotes.current
       .then(() => saveNotes(io, game.id, characterId, next))
+      // The note is part of the episode's material: it may now need writing again.
+      .then(async () => {
+        const ep = latestView.current?.episodes.find((e) => e.id === episodeId);
+        if (!ep) return;
+        const { sourceHash } = await withEpisodeNote(ep, text);
+        setView((current) => current && {
+          ...current,
+          episodes: current.episodes.map((e) =>
+            e.id === episodeId && !(e.isUnreadable && e.text) ? { ...e, sourceHash, isOutdated: e.text?.sourceHash !== sourceHash } : e,
+          ),
+        });
+      })
       .catch(showError);
     return savingNotes.current;
   };

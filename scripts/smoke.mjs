@@ -191,8 +191,8 @@ const HUB_READY = `!!document.querySelector('.hub') && !document.querySelector('
 /** A game's page with its parties loaded (or none found). */
 const PARTIES_OR_CHRONICLE = `!!document.querySelector('.character, .chronicle-header') || document.body.innerText.includes('Aucune sauvegarde')`;
 
-/** The chronicle on screen with nothing under way: its "Mettre à jour" button is back. */
-const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.disabled)`;
+/** The chronicle on screen with nothing under way: its "Mettre à jour" button is back and the menu unlocked. */
+const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.disabled) && !document.getElementById('nav-settings')?.disabled`;
 
 /**
  * Until the chronicle on screen is idle, its update on opening (or copy of the saves) done.

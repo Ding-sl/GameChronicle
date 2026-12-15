@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { backgroundParty, closedGames, lastPlayedGame, latestParty } from "../core/background";
+import { backgroundParty, closedGames, lastPlayedGame, latestParty, partyById } from "../core/background";
 import { UpdateCancelled, updateChronicle, type Progress } from "../core/chronicle";
 import type { Io } from "../core/io";
 import type { Language } from "../core/language";
@@ -29,12 +29,17 @@ export type BackgroundStatus =
   /** "Update" from the icon found no chronicle begun (`game` null: no save at all). */
   | { kind: "nothing"; game: string | null };
 
-/** Why an update was asked: only the icon's "Update" says when there is nothing to do. */
-type Source = "closed" | "tray";
+/**
+ * Why an update was asked: only the icon's "Update" says when there is nothing to do;
+ * "postponed" writes the texts of a party asked while its game ran, once it has closed.
+ */
+type Source = "closed" | "tray" | "postponed";
 
 interface Request {
   gameId: string;
   source: Source;
+  /** The party of a "postponed" request; the others take the game's latest one. */
+  characterId?: string;
 }
 
 /** The background update under way: its party once known. */
@@ -98,16 +103,25 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     latest.current = { io, games, autoUpdateGames, writer, writingLanguage, startNotice };
   });
 
-  /** Games whose texts, asked from the icon, wait for the game to close (a model on this PC). */
-  const postponed = useRef(new Set<string>());
+  /** Per game, the party whose texts wait for the game to close (a model on this PC). */
+  const postponed = useRef(new Map<string, string>());
 
-  /** One request per game; the icon's, which always writes, takes the place of a closed game's. */
+  /**
+   * One request per game and party; the icon's, which always writes, takes the place of a
+   * closed game's.
+   */
   const enqueue = useCallback((request: Request) => {
     setQueue((current) => {
-      const queued = current.find((r) => r.gameId === request.gameId);
+      const queued = current.find((r) => r.gameId === request.gameId && r.characterId === request.characterId);
       if (!queued) return [...current, request];
       return request.source === "tray" ? current.map((r) => (r === queued ? request : r)) : current;
     });
+  }, []);
+
+  /** A chronicle's own texts put off until its game closes, or written since. */
+  const setPostponed = useCallback((gameId: string, characterId: string, isPostponed: boolean) => {
+    if (isPostponed) postponed.current.set(gameId, characterId);
+    else if (postponed.current.get(gameId) === characterId) postponed.current.delete(gameId);
   }, []);
 
   // A game that closes: asked even when its chronicle is on screen, which may be left during
@@ -148,7 +162,7 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     };
   }, [io, games, enqueue]);
 
-  const run = useCallback(async ({ gameId, source }: Request) => {
+  const run = useCallback(async ({ gameId, source, characterId }: Request) => {
     const { io, games, autoUpdateGames, writer, writingLanguage, startNotice } = latest.current;
     const game = games.find((g) => g.id === gameId);
     if (!io || !game || !writer || !writingLanguage) return;
@@ -157,22 +171,26 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     setRunning({ game, characterId: null, isCopy: false });
     let notice: UpdateNotice | null = null;
     try {
-      const latestOne = await latestParty(io, game);
+      const found = source === "postponed" && characterId ? await partyById(io, game, characterId) : await latestParty(io, game);
       // The icon only continues a chronicle begun; a closed game's saves are copied all the same.
-      if (!latestOne || (source === "tray" && !latestOne.isBegun)) {
+      if (!found || (source === "tray" && !found.isBegun)) {
         if (source === "tray") setStatus({ kind: "nothing", game: game.name });
         return;
       }
-      const { party, isBegun } = latestOne;
-      const isPostponed = postponed.current.has(game.id);
+      const { party, isBegun } = found;
+      // Texts put off for this game's party: written now that it has closed. Those of another
+      // party (the player changed meanwhile) get a request of their own.
+      const postponedId = source === "closed" ? postponed.current.get(game.id) : undefined;
+      if (postponedId !== undefined) postponed.current.delete(game.id);
+      if (postponedId !== undefined && postponedId !== party.id) {
+        enqueue({ gameId, source: "postponed", characterId: postponedId });
+      }
+      const isPostponed = source === "postponed" || postponedId === party.id;
       // That party's chronicle is on screen: it updates itself, on opening or when its game
-      // closes; texts asked from the icon and postponed until then are asked of it.
+      // closes; texts put off until then are asked of it.
       const screen = chronicle.current;
       if (screen?.gameId === gameId && screen.characterId === party.id) {
-        if (source === "closed" && isPostponed) {
-          postponed.current.delete(game.id);
-          screen.update();
-        }
+        if (isPostponed) screen.update();
         return;
       }
       // Written on demand, or not begun: the saves are copied in silence, so none is lost meanwhile.
@@ -183,8 +201,7 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
       }
       // A model on this PC would slow down the running game: its texts wait for the game to close.
       const isWaiting = !isCopy && isLocalWriter(writer) && (await isGameRunning(io, game));
-      if (isWaiting) postponed.current.add(game.id);
-      else if (!isCopy) postponed.current.delete(game.id);
+      if (!isCopy) setPostponed(game.id, party.id, isWaiting);
       const isBackupOnly = isCopy || isWaiting;
       await updateChronicle(io, game, party.id, {
         full: false,
@@ -207,7 +224,7 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
       setRunning(null);
       setIsStopping(false);
     }
-  }, [chronicle]);
+  }, [chronicle, enqueue, setPostponed]);
 
   useEffect(() => {
     if (running || isBlocked || queue.length === 0) return;
@@ -242,5 +259,5 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
 
   const dismiss = useCallback(() => setStatus(null), []);
 
-  return { running, status, isStopping, updateLastPlayed, stop, dismiss };
+  return { running, status, isStopping, updateLastPlayed, stop, dismiss, setPostponed };
 }

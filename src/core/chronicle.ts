@@ -214,6 +214,13 @@ export async function loadView(
   };
 }
 
+/** The episode once its note changed: the note is part of its material, as in `loadView`. */
+export async function withEpisodeNote(ep: EpisodeView, note: string): Promise<EpisodeView> {
+  if (ep.isUnreadable && ep.text) return ep;
+  const sourceHash = await episodeHash(ep, note);
+  return { ...ep, sourceHash, isOutdated: ep.text?.sourceHash !== sourceHash };
+}
+
 /** The view with another version of the stored texts (after a restore). */
 export function withChronicle(view: ChronicleView, chronicle: Chronicle): ChronicleView {
   return {
