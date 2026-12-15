@@ -189,6 +189,8 @@ export const es: Messages = {
     export: "Exportar",
     exportAria: "Exportar la crónica en Markdown",
     exported: (path) => `Crónica exportada: ${path}`,
+    toWrite: (n) =>
+      count(n, "Queda 1 episodio por escribir: «Actualizar» lo redacta.", `Quedan ${n} episodios por escribir: «Actualizar» los redacta.`),
     gameRunning: (game) => `${game} está abierto: la crónica se actualizará cuando lo cierres.`,
     waitingOther: (game) => `Esta actualización espera a que termine la de ${game}.`,
     unreadable:
@@ -343,7 +345,7 @@ export const es: Messages = {
     window: "Ventana",
     closeToTray: "La X oculta la aplicación en el área de notificación",
     closeToTrayHelp:
-      "En lugar de salir, la X guarda Game Chronicle junto al reloj; sus crónicas se siguen actualizando cuando cierras un juego. Un clic en su icono vuelve a abrir la ventana, y su menú permite actualizar o salir. En Windows 11, el icono puede estar en «Mostrar iconos ocultos», la flecha junto al reloj.",
+      "En lugar de salir, la X guarda Game Chronicle junto al reloj; sigue pendiente de tus juegos cuando los cierras. Un clic en su icono vuelve a abrir la ventana, y su menú permite actualizar o salir. En Windows 11, el icono puede estar en «Mostrar iconos ocultos», la flecha junto al reloj.",
     notifications: "Notificaciones de Windows",
     notificationsHelp:
       "Aparecen cuando la ventana de Game Chronicle no está a la vista: oculta, minimizada o detrás de otra ventana. Un clic en una de ellas abre su crónica.",
@@ -513,6 +515,10 @@ export const es: Messages = {
     intro:
       "Las carpetas que lee la aplicación y donde copia las partidas guardadas de este juego. Cámbialas solo si tu instalación no está en la ubicación habitual.",
     leaveEmpty: (defaultValue) => `Déjalo vacío para usar el valor predeterminado: ${defaultValue}`,
+    updates: "Actualización",
+    autoUpdate: "Actualizar la crónica automáticamente",
+    autoUpdateHelp:
+      "El relato se escribe al abrir una crónica y al cerrar el juego. Si no, solo se escribe cuando pulsas «Actualizar». Las partidas guardadas se copian en ambos casos.",
   },
   transfer: {
     title: "Copia de los datos",

@@ -188,6 +188,8 @@ export const ptBR: Messages = {
     export: "Exportar",
     exportAria: "Exportar a crônica em Markdown",
     exported: (path) => `Crônica exportada: ${path}`,
+    toWrite: (n) =>
+      count(n, "Falta 1 episódio a escrever: “Atualizar” o redige.", `Faltam ${n} episódios a escrever: “Atualizar” os redige.`),
     gameRunning: (game) => `${game} está aberto: a crônica será atualizada quando você fechá-lo.`,
     waitingOther: (game) => `Esta atualização aguarda o fim da de ${game}.`,
     unreadable:
@@ -342,7 +344,7 @@ export const ptBR: Messages = {
     window: "Janela",
     closeToTray: "O X esconde o app na área de notificação",
     closeToTrayHelp:
-      "Em vez de sair, o X guarda o Game Chronicle ao lado do relógio; as crônicas continuam sendo atualizadas quando você fecha um jogo. Um clique no ícone reabre a janela, e o menu dele permite atualizar ou sair. No Windows 11, o ícone pode ficar em “Mostrar ícones ocultos”, a seta ao lado do relógio.",
+      "Em vez de sair, o X guarda o Game Chronicle ao lado do relógio; ele continua acompanhando seus jogos quando você os fecha. Um clique no ícone reabre a janela, e o menu dele permite atualizar ou sair. No Windows 11, o ícone pode ficar em “Mostrar ícones ocultos”, a seta ao lado do relógio.",
     notifications: "Notificações do Windows",
     notificationsHelp:
       "Elas aparecem quando a janela do Game Chronicle não está à vista: oculta, minimizada ou atrás de outra janela. Um clique em uma delas abre a crônica correspondente.",
@@ -512,6 +514,10 @@ export const ptBR: Messages = {
     intro:
       "As pastas que o aplicativo lê e onde copia os jogos salvos deste jogo. Só as altere se a sua instalação não estiver no local habitual.",
     leaveEmpty: (defaultValue) => `Deixe vazio para usar o valor padrão: ${defaultValue}`,
+    updates: "Atualização",
+    autoUpdate: "Atualizar a crônica automaticamente",
+    autoUpdateHelp:
+      "O relato é escrito ao abrir uma crônica e ao fechar o jogo. Caso contrário, só é escrito quando você clica em “Atualizar”. Os jogos salvos são copiados nos dois casos.",
   },
   transfer: {
     title: "Backup dos dados",

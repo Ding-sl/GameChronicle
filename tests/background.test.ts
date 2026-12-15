@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundParty, closedGames, lastPlayedGame } from "../src/core/background";
+import { backgroundParty, closedGames, lastPlayedGame, latestParty } from "../src/core/background";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { saveChronicle } from "../src/core/store";
@@ -58,6 +58,14 @@ describe("backgroundParty", () => {
     await saveChronicle(io, "g", "old", { episodes: { e1: episode } });
     expect(await backgroundParty(io, game("g", [party("old", 1), party("new", 2)]))).toBeNull();
     expect(await backgroundParty(io, game("g", []))).toBeNull();
+  });
+
+  it("still names the latest party when its chronicle has not begun, for the copy of its saves", async () => {
+    const io = memoryIo();
+    await saveChronicle(io, "g", "old", { episodes: { e1: episode } });
+    const latest = await latestParty(io, game("g", [party("old", 1), party("new", 2)]));
+    expect(latest).toMatchObject({ party: { id: "new" }, isBegun: false });
+    expect(await latestParty(io, game("g", []))).toBeNull();
   });
 });
 

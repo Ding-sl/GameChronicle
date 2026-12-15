@@ -6,8 +6,15 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- Chronicles are now written only when you press "Update": opening one, or closing its
+  game, copies the new saves and says how many episodes are left to write. "Update the
+  chronicle automatically", in each game's settings, brings back the automatic writing for
+  that game.
+- With a model on your PC, "Update" from the notification area icon now writes at once, even
+  while the game runs, like the chronicle's own button.
 - A chronicle updates when you close its game even if it is not on screen, as long as it
-  has begun: the app watches every enabled game while it runs.
+  has begun and its game updates automatically: the app watches every enabled game while
+  it runs.
 - New setting: the window's close button can hide the app next to the clock, in the
   notification area, where its icon brings it back, updates the game played last or quits.
 - Launching the app again while it runs brings its window back instead of opening a second

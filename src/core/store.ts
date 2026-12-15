@@ -29,6 +29,11 @@ export interface AppConfig extends LanguageChoice, AppearanceChoice, ServiceConf
   closeToTray?: boolean;
   /** Windows notifications the user turned on or off (see notices.ts); absent: all on. */
   notifications?: Partial<Record<"started" | "done" | "failed", boolean>>;
+  /**
+   * Games whose chronicles write themselves, on opening and when the game closes; the
+   * others are written on demand (see activation.ts). Absent: none.
+   */
+  autoUpdateGames?: string[];
 }
 
 export interface StoredEpisode extends EpisodeText {

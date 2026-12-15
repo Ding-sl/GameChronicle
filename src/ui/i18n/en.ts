@@ -186,6 +186,7 @@ export const en: Messages = {
     export: "Export",
     exportAria: "Export the chronicle as Markdown",
     exported: (path) => `Chronicle exported: ${path}`,
+    toWrite: (n) => count(n, "1 episode left to write: “Update” writes it.", `${n} episodes left to write: “Update” writes them.`),
     gameRunning: (game) => `${game} is running: the chronicle will update when you close it.`,
     waitingOther: (game) => `This update waits for the one of ${game} to end.`,
     unreadable:
@@ -340,7 +341,7 @@ export const en: Messages = {
     window: "Window",
     closeToTray: "The close button hides the app in the notification area",
     closeToTrayHelp:
-      "Instead of quitting, the close button tucks Game Chronicle away next to the clock; its chronicles keep updating when you close a game. Clicking its icon brings the window back, and its menu can update or quit. On Windows 11, the icon may be under “Show hidden icons”, the arrow next to the clock.",
+      "Instead of quitting, the close button tucks Game Chronicle away next to the clock; it keeps following your games when you close them. Clicking its icon brings the window back, and its menu can update or quit. On Windows 11, the icon may be under “Show hidden icons”, the arrow next to the clock.",
     notifications: "Windows notifications",
     notificationsHelp:
       "They show when Game Chronicle's window is out of sight: hidden, minimized or behind another window. Clicking one opens its chronicle.",
@@ -508,6 +509,10 @@ export const en: Messages = {
     intro:
       "The folders the app reads and where it copies this game's saves. Only change them if your installation differs from the usual location.",
     leaveEmpty: (defaultValue) => `Leave empty to keep the default: ${defaultValue}`,
+    updates: "Updates",
+    autoUpdate: "Update the chronicle automatically",
+    autoUpdateHelp:
+      "The story is written when a chronicle opens and when the game closes. Otherwise it is written only when you press “Update”. The saves are backed up either way.",
   },
   transfer: {
     title: "Data backup",

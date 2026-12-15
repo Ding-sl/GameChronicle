@@ -10,7 +10,9 @@ interface Props {
   game: GameModule;
   /** This game's overrides from the config; empty or missing means the default. */
   values: Record<string, string>;
-  onSave: (values: Record<string, string>) => Promise<void>;
+  /** Whether the game's chronicles write themselves, on opening and when the game closes. */
+  isAutoUpdate: boolean;
+  onSave: (values: Record<string, string>, isAutoUpdate: boolean) => Promise<void>;
   /** An update or an import is running: no other import meanwhile. */
   isBusy: boolean;
   /** Called as an import of the game's data starts, then ends. */
@@ -18,10 +20,11 @@ interface Props {
   onClose: () => void;
 }
 
-/** Settings that belong to one game (its folders), apart from the app-wide settings. */
-export function GameSettingsScreen({ io, game, values, onSave, isBusy, onImporting, onClose }: Props) {
+/** Settings that belong to one game (updates, folders), apart from the app-wide settings. */
+export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
+  const [isAutoUpdateDraft, setIsAutoUpdateDraft] = useState(isAutoUpdate);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -33,7 +36,7 @@ export function GameSettingsScreen({ io, game, values, onSave, isBusy, onImporti
     setIsSaving(true);
     try {
       const trimmed = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, value.trim()]));
-      await onSave(trimmed);
+      await onSave(trimmed, isAutoUpdateDraft);
     } catch (e) {
       setError(errorText(t, e));
       setIsSaving(false);
@@ -43,6 +46,22 @@ export function GameSettingsScreen({ io, game, values, onSave, isBusy, onImporti
   return (
     <section className="settings">
       <h1 ref={heading} tabIndex={-1}>{t.gameSettings.title(game.name)}</h1>
+
+      <fieldset className="card">
+        <legend>{t.gameSettings.updates}</legend>
+        <div className="field">
+          <label>
+            <input
+              type="checkbox"
+              checked={isAutoUpdateDraft}
+              onChange={(e) => setIsAutoUpdateDraft(e.target.checked)}
+              aria-describedby="auto-update-help"
+            />{" "}
+            {t.gameSettings.autoUpdate}
+          </label>
+          <span className="muted" id="auto-update-help">{t.gameSettings.autoUpdateHelp}</span>
+        </div>
+      </fieldset>
 
       <div className="card">
         <p className="muted">{t.gameSettings.intro}</p>

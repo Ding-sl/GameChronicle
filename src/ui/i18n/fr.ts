@@ -191,6 +191,8 @@ export const fr = {
     export: "Exporter",
     exportAria: "Exporter la chronique en Markdown",
     exported: (path: string) => `Chronique exportée : ${path}`,
+    toWrite: (n: number) =>
+      count(n, "1 épisode reste à écrire : « Mettre à jour » le rédige.", `${n} épisodes restent à écrire : « Mettre à jour » les rédige.`),
     gameRunning: (game: string) => `${game} est lancé : la chronique se mettra à jour quand tu le fermeras.`,
     waitingOther: (game: string) => `Cette mise à jour attend la fin de celle de ${game}.`,
     unreadable:
@@ -345,7 +347,7 @@ export const fr = {
     window: "Fenêtre",
     closeToTray: "La croix cache l'application dans la zone de notification",
     closeToTrayHelp:
-      "Au lieu de quitter, la croix range Game Chronicle près de l'horloge ; ses chroniques continuent de se mettre à jour quand tu fermes un jeu. Un clic sur son icône rouvre la fenêtre, et son menu permet de mettre à jour ou de quitter. Sous Windows 11, l'icône peut se trouver dans « Afficher les icônes cachées », la flèche à côté de l'horloge.",
+      "Au lieu de quitter, la croix range Game Chronicle près de l'horloge ; elle continue de suivre tes jeux quand tu les fermes. Un clic sur son icône rouvre la fenêtre, et son menu permet de mettre à jour ou de quitter. Sous Windows 11, l'icône peut se trouver dans « Afficher les icônes cachées », la flèche à côté de l'horloge.",
     notifications: "Notifications Windows",
     notificationsHelp:
       "Elles s'affichent quand la fenêtre de Game Chronicle n'est pas sous tes yeux : cachée, réduite ou derrière une autre fenêtre. Un clic sur l'une d'elles ouvre la chronique concernée.",
@@ -516,6 +518,10 @@ export const fr = {
     intro:
       "Les dossiers que l'application lit et où elle copie les sauvegardes de ce jeu. Ne les change que si ton installation diffère de l'emplacement habituel.",
     leaveEmpty: (defaultValue: string) => `Laisse vide pour garder la valeur par défaut : ${defaultValue}`,
+    updates: "Mise à jour",
+    autoUpdate: "Mettre à jour la chronique automatiquement",
+    autoUpdateHelp:
+      "Le récit s'écrit à l'ouverture d'une chronique et à la fermeture du jeu. Sinon, il ne s'écrit que lorsque tu appuies sur « Mettre à jour ». Les sauvegardes sont copiées dans les deux cas.",
   },
   transfer: {
     title: "Sauvegarde des données",

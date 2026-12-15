@@ -1,23 +1,30 @@
 /**
  * Updates the app runs without a chronicle on screen: when a watched game closes, or from
- * the notification area icon. They only continue a chronicle already begun: writing a
- * whole playthrough is long, and always asked for on its chronicle's screen.
+ * the notification area icon. They only write a chronicle already begun: writing a whole
+ * playthrough is long, and always asked for on its chronicle's screen. The saves of a
+ * chronicle not begun are still copied when its game closes.
  */
 import type { Io } from "./io";
 import { loadChronicle } from "./store";
 import type { CharacterSummary, GameModule } from "./types";
 import { warn } from "./warnings";
 
+/** The party of the game's latest save, and whether its chronicle has at least one episode; null without a save. */
+export async function latestParty(io: Io, game: GameModule): Promise<{ party: CharacterSummary; isBegun: boolean } | null> {
+  const characters = await game.listCharacters(io);
+  if (characters.length === 0) return null;
+  const party = characters.reduce((a, b) => (b.lastPlayedMs > a.lastPlayedMs ? b : a));
+  const chronicle = await loadChronicle(io, game.id, party.id);
+  return { party, isBegun: Object.keys(chronicle.episodes).length > 0 };
+}
+
 /**
- * The party a background update continues: the one of the game's latest save, when its
+ * The party a background update writes for: the one of the game's latest save, when its
  * chronicle has at least one episode; null otherwise.
  */
 export async function backgroundParty(io: Io, game: GameModule): Promise<CharacterSummary | null> {
-  const characters = await game.listCharacters(io);
-  if (characters.length === 0) return null;
-  const latest = characters.reduce((a, b) => (b.lastPlayedMs > a.lastPlayedMs ? b : a));
-  const chronicle = await loadChronicle(io, game.id, latest.id);
-  return Object.keys(chronicle.episodes).length > 0 ? latest : null;
+  const latest = await latestParty(io, game);
+  return latest?.isBegun ? latest.party : null;
 }
 
 /** The game whose latest save is the most recent; null when none has a save. */
