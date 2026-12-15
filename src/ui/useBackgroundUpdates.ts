@@ -29,12 +29,13 @@ export type BackgroundStatus =
   /** "Update" from the icon found no chronicle begun (`game` null: no save at all). */
   | { kind: "nothing"; game: string | null };
 
-/** Why an update was asked: only the icon's "Update" says when there is nothing to do. */
-type Source = "closed" | "tray";
-
+/** What a game's update was asked for; one request per game holds both. */
 interface Request {
   gameId: string;
-  source: Source;
+  /** The icon's "Update": it writes, and says when there is nothing to do. */
+  isAsked: boolean;
+  /** The game closed: its saves are copied at least, even for a chronicle not begun. */
+  isClosed: boolean;
 }
 
 /** The background update under way: its party once known. */
@@ -98,14 +99,14 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     latest.current = { io, games, autoUpdateGames, writer, writingLanguage, startNotice };
   });
 
-  /**
-   * One request per game and source: the icon's writes and a closed game's may only copy,
-   * so neither takes the place of the other.
-   */
+  /** One request per game: a second one adds what it asks to the one waiting. */
   const enqueue = useCallback((request: Request) => {
-    setQueue((current) =>
-      current.some((r) => r.gameId === request.gameId && r.source === request.source) ? current : [...current, request],
-    );
+    setQueue((current) => {
+      const queued = current.find((r) => r.gameId === request.gameId);
+      if (!queued) return [...current, request];
+      const merged = { ...queued, isAsked: queued.isAsked || request.isAsked, isClosed: queued.isClosed || request.isClosed };
+      return current.map((r) => (r === queued ? merged : r));
+    });
   }, []);
 
   // A game that closes: asked even when its chronicle is on screen, which may be left during
@@ -131,7 +132,7 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
       for (const gameId of closedGames(wasRunning, isRunning)) {
         const timer = setTimeout(() => {
           timers.delete(timer);
-          enqueue({ gameId, source: "closed" });
+          enqueue({ gameId, isAsked: false, isClosed: true });
         }, AFTER_EXIT_MS);
         timers.add(timer);
       }
@@ -146,38 +147,37 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     };
   }, [io, games, enqueue]);
 
-  const run = useCallback(async ({ gameId, source }: Request) => {
+  const run = useCallback(async ({ gameId, isAsked, isClosed }: Request) => {
     const { io, games, autoUpdateGames, writer, writingLanguage, startNotice } = latest.current;
     const game = games.find((g) => g.id === gameId);
     if (!io || !game || !writer || !writingLanguage) return;
     const abort = new AbortController();
     controller.current = abort;
-    setRunning({ game, characterId: null, isCopy: false });
+    // Silent until it is known to write: a copy shows no Stop.
+    setRunning({ game, characterId: null, isCopy: !isAsked });
     let notice: UpdateNotice | null = null;
     try {
       const found = await latestParty(io, game);
       // The icon only continues a chronicle begun; a closed game's saves are copied all the same.
-      if (!found || (source === "tray" && !found.isBegun)) {
-        if (source === "tray") setStatus({ kind: "nothing", game: game.name });
-        return;
-      }
+      if (isAsked && !found?.isBegun) setStatus({ kind: "nothing", game: game.name });
+      if (!found || (!found.isBegun && !isClosed)) return;
       const { party, isBegun } = found;
       // That party's chronicle is on screen: it updates itself when its game closes, and the
       // icon's request, asked before it opened, goes to it.
       const screen = chronicle.current;
       if (screen?.gameId === gameId && screen.characterId === party.id) {
-        if (source === "tray") screen.update();
+        if (isAsked && isBegun) screen.update();
         return;
       }
       // Written on demand, or not begun: the saves are copied in silence, so none is lost meanwhile.
-      const isCopy = source === "closed" && (!isBegun || !autoUpdateGames.includes(game.id));
+      const isCopy = !isBegun || (!isAsked && !autoUpdateGames.includes(game.id));
       setRunning({ game, characterId: party.id, isCopy });
       if (!isCopy) {
         notice = startNotice({ gameId: game.id, gameName: game.name, characterId: party.id, partyName: party.name });
       }
       // An automatic update with a model on this PC would slow down the game started again:
       // its texts wait for the game to close. The icon's, asked by the player, writes.
-      const isWaiting = source === "closed" && !isCopy && isLocalWriter(writer) && (await isGameRunning(io, game));
+      const isWaiting = !isAsked && !isCopy && isLocalWriter(writer) && (await isGameRunning(io, game));
       const isBackupOnly = isCopy || isWaiting;
       await updateChronicle(io, game, party.id, {
         full: false,
@@ -222,7 +222,7 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     // Not read: `run` tries again and reports the failure.
     const party = screen?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
     if (screen && party?.id === screen.characterId) return screen.update();
-    enqueue({ gameId: game.id, source: "tray" });
+    enqueue({ gameId: game.id, isAsked: true, isClosed: false });
   }, [chronicle, enqueue]);
 
   /** Stops the update under way and drops those waiting. */

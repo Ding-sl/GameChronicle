@@ -56,9 +56,9 @@ screen counts the episodes left to write (`countEpisodesToWrite`; a note edited 
 episode's hash at once, `withEpisodeNote`; the count also goes to the live region). Updates
 asked while another runs (a copy, the app's own update) run once it ends, merged into one
 that does all they asked. With a model that runs on this PC, an automatic update stops
-after the backup while the game runs (`isBackupOnly`, step `postponed`): the writing waits
-until it closes. An update the player asks for, from the chronicle or the icon, always
-writes.
+after the backup while the game runs (`isBackupOnly`, step `postponed`), checked as it
+starts, also after waiting its turn: the writing waits until it closes. An update the player
+asks for, from the chronicle or the icon, always writes.
 
 The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
 screen: every enabled game is watched the same way, and when one closes, the party of its
@@ -68,7 +68,8 @@ episode and the game's automatic update is on; otherwise its saves are only copi
 silence: a first chronicle is only written from its screen. The notification area icon's
 "Mettre à jour" writes for the game played last (`lastPlayedGame`), if its chronicle has
 begun (`backgroundParty`), through the chronicle on screen when it shows that party
-(`ChronicleHandle`); a closed game's request waiting in the queue gives way to it. One update at a time: these wait for the chronicle's
+(`ChronicleHandle`). The queue holds one request per game: the icon's and a closed game's
+make one, which writes if the chronicle has begun and copies the saves otherwise. One update at a time: these wait for the chronicle's
 own update and for imports, and the chronicle on screen waits for them (its buttons are
 unavailable, an automatic update runs once they end); they lock navigation like it and show
 in `BackgroundBar`; a party being written this way opens once it is done. The icon's tooltip

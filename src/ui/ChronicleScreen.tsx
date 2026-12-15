@@ -40,11 +40,12 @@ import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
 
 /**
- * What an update does: "write" writes every text missing; "wait" only copies the saves,
- * a model on this PC leaving its power to the running game until it closes; "copy" only
- * copies them, in silence, for a game whose chronicles are written on demand.
+ * What an update does: "write", asked by the player, writes every text missing; "auto" does
+ * the same on its own, but only copies the saves while the game runs with a model on this
+ * PC, which leaves its power to the game until it closes (checked as it starts, also when it
+ * waited its turn); "copy" only copies them, in silence, for a game written on demand.
  */
-type UpdateMode = "write" | "wait" | "copy";
+type UpdateMode = "write" | "auto" | "copy";
 
 /** An update asked while another runs: it runs next. */
 interface Pending {
@@ -52,7 +53,7 @@ interface Pending {
   mode: UpdateMode;
 }
 
-const MODE_RANK: Record<UpdateMode, number> = { copy: 0, wait: 1, write: 2 };
+const MODE_RANK: Record<UpdateMode, number> = { copy: 0, auto: 1, write: 2 };
 
 /** Updates asked while one runs make one, which does all that any of them asked. */
 function mergePending(current: Pending | null, full: boolean, mode: UpdateMode): Pending {
@@ -196,6 +197,16 @@ export function ChronicleScreen({
     }
   }, [isRunning]);
 
+  /** A model on this PC would slow down the running game: an automatic update waits for it to close. */
+  const mustWaitForGame = useCallback(async () => {
+    if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return false;
+    try {
+      return await io.isProcessRunning(game.processNames);
+    } catch {
+      return false; // not known: as with every other service
+    }
+  }, [io, game, writer]);
+
   const runUpdate = useCallback(
     async (full: boolean, mode: UpdateMode = "write") => {
       // One update at a time. A copy asked meanwhile, texts asked during a copy, and anything
@@ -218,9 +229,10 @@ export function ChronicleScreen({
         ? null
         : startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
       try {
+        const isWaiting = mode === "auto" && (await mustWaitForGame());
         const next = await updateChronicle(io, game, characterId, {
           full,
-          isBackupOnly: mode !== "write",
+          isBackupOnly: isCopy || isWaiting,
           writer,
           language: writingLanguage,
           signal: abort.signal,
@@ -255,7 +267,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame],
   );
 
   // The game closing while the chronicle is open: write its last session right away, or
@@ -263,7 +275,7 @@ export function ChronicleScreen({
   const isGameRunning = useGameExit(
     io,
     game.processNames,
-    () => void runUpdate(false, isAutoUpdate ? "write" : "copy"),
+    () => void runUpdate(false, isAutoUpdate ? "auto" : "copy"),
   );
 
   const stop = useCallback(() => {
@@ -278,19 +290,6 @@ export function ChronicleScreen({
     onHandle({ gameId: game.id, characterId, update: () => void runUpdate(false), stop });
     return () => onHandle(null);
   }, [game.id, characterId, runUpdate, stop, onHandle]);
-
-  /**
-   * An automatic update with a model on this PC would slow down the running game: its texts
-   * wait for the game to close. An update the player asks for writes.
-   */
-  const writeMode = useCallback(async (): Promise<UpdateMode> => {
-    if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return "write";
-    try {
-      return (await io.isProcessRunning(game.processNames)) ? "wait" : "write";
-    } catch {
-      return "write"; // not known: as with every other service
-    }
-  }, [io, game, writer]);
 
   // The app's own update, or the copy, is over: the one that waited runs now.
   useEffect(() => {
@@ -309,10 +308,10 @@ export function ChronicleScreen({
         setNotes(v.notes);
         loadTodos(v.todos);
         // Written on demand: the saves are copied all the same, so none is lost meanwhile.
-        await runUpdate(false, isAutoUpdate ? await writeMode() : "copy");
+        await runUpdate(false, isAutoUpdate ? "auto" : "copy");
       })
       .catch(showError);
-  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, writeMode, loadTodos, showError]);
+  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, showError]);
 
   const restoreVersion = async (episode: EpisodeView, index: number) => {
     try {
