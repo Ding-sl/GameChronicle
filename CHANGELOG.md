@@ -18,6 +18,8 @@ What changes for players, version by version. The numbers follow
   progress bar, then the new episodes or the reason it failed; clicking one opens the
   chronicle. Each kind can be turned off in the settings, which can also send a test
   notification and open Windows' notification settings.
+- A search field at the top of the settings shows only the settings whose title,
+  explanation or choices have words starting with those typed (Ctrl+F goes to it).
 
 ## 0.1.2 - 2026-12-11
 

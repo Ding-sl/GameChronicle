@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Io } from "../core/io";
 import { NOTICE_KINDS, type NoticeSettings } from "../core/notices";
 import { noticeState, windowsNotices } from "../io/notifications";
+import { Found } from "./Highlighted";
 import { useI18n } from "./i18n/context";
 
 interface Props {
@@ -11,10 +12,12 @@ interface Props {
   io: Io;
   value: NoticeSettings;
   onChange: (value: NoticeSettings) => void;
+  /** Left out by the settings' search. */
+  isHidden?: boolean;
 }
 
 /** "Notifications Windows", in the settings: which ones, a test, and Windows' own settings. */
-export function NotificationSettings({ id, io, value, onChange }: Props) {
+export function NotificationSettings({ id, io, value, onChange, isHidden }: Props) {
   const { t } = useI18n();
   const [result, setResult] = useState("");
   const [isTesting, setIsTesting] = useState(false);
@@ -51,9 +54,9 @@ export function NotificationSettings({ id, io, value, onChange }: Props) {
   };
 
   return (
-    <fieldset className="card" id={id} tabIndex={-1} aria-describedby="notifications-help">
-      <legend>{t.settings.notifications}</legend>
-      <p className="muted" id="notifications-help">{t.settings.notificationsHelp}</p>
+    <fieldset className="card" id={id} tabIndex={-1} aria-describedby="notifications-help" hidden={isHidden}>
+      <legend><Found text={t.settings.notifications} /></legend>
+      <p className="muted" id="notifications-help"><Found text={t.settings.notificationsHelp} /></p>
       {NOTICE_KINDS.map((kind) => (
         <label key={kind} className="choice">
           <input
@@ -61,15 +64,15 @@ export function NotificationSettings({ id, io, value, onChange }: Props) {
             checked={value[kind]}
             onChange={(e) => onChange({ ...value, [kind]: e.target.checked })}
           />
-          <span>{t.settings.noticeKinds[kind]}</span>
+          <span><Found text={t.settings.noticeKinds[kind]} /></span>
         </label>
       ))}
       <div className="actions">
         {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
-        <button className="ghost" onClick={test} aria-disabled={isTesting}>{t.settings.noticeTest}</button>
+        <button className="ghost" onClick={test} aria-disabled={isTesting}><Found text={t.settings.noticeTest} /></button>
         {io.openLink && (
           <button className="link" onClick={openWindowsSettings}>
-            {t.settings.windowsNotifications}
+            <Found text={t.settings.windowsNotifications} />
             <ExternalLink aria-hidden="true" focusable="false" size="1em" />
           </button>
         )}

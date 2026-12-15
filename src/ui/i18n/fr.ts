@@ -364,6 +364,9 @@ export const fr = {
       unavailable: "Windows n'affiche les notifications que pour l'application installée, lancée depuis son raccourci.",
     },
     windowsNotifications: "Paramètres de notification de Windows",
+    searchLabel: "Rechercher dans les paramètres",
+    searchHelp: "Les mots qui commencent par le texte tapé, dans les titres, explications et choix des réglages, sans tenir compte des majuscules ni des accents. Raccourci : Ctrl + F.",
+    searchNone: (query: string) => `Aucun réglage ne correspond à « ${query} ».`,
   },
   service: {
     title: "Service d'écriture",

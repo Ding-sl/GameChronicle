@@ -67,6 +67,8 @@ export function GameView({ io, tabLabel, entries, selected, isLocked, hasChronic
     if (hasChronicle) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      // Under another screen (settings, diagnostics), the hub is hidden: that screen answers.
+      if (!root.current || root.current.closest("[hidden]")) return;
       e.preventDefault();
       setIsListOpen(true);
       // Unfolded first in a narrow window: the field exists on the next frame.

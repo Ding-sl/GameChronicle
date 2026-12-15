@@ -5,6 +5,11 @@ import { useI18n } from "./i18n/context";
 const ANNOUNCE_DELAY_MS = 700;
 
 interface Props {
+  /** Id of the input; the label and help text derive theirs from it. */
+  id: string;
+  label: string;
+  /** What is searched, and the shortcut. */
+  help: string;
   query: string;
   onChange: (query: string) => void;
   /** "3 résultats", "Aucun résultat…"; empty outside a search. */
@@ -12,26 +17,42 @@ interface Props {
 }
 
 /**
- * Search in the chronicle; results show as you type. Escape or "Effacer" clears it. The
- * number of results is announced once typing pauses, not at every key.
+ * Search on the current screen; results show as you type. Escape or "Effacer" clears it,
+ * Ctrl+F goes to it rather than to the browser's search while it is on screen. The number
+ * of results is announced once typing pauses, not at every key.
  */
-export function SearchField({ query, onChange, resultText }: Props) {
+export function SearchField({ id, label, help, query, onChange, resultText }: Props) {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [announced, setAnnounced] = useState("");
+  const helpId = `${id}-help`;
 
   useEffect(() => {
     const timer = setTimeout(() => setAnnounced(resultText), ANNOUNCE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [resultText]);
 
+  // Screens kept mounted under another one are hidden: only the visible field answers.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      const field = input.current;
+      if (!field || field.closest("[hidden]")) return;
+      e.preventDefault();
+      field.focus();
+      field.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="card search" role="search">
-      <label htmlFor="chronicle-search">{t.search.label}</label>
+      <label htmlFor={id}>{label}</label>
       <div className="search-row">
         <input
           ref={input}
-          id="chronicle-search"
+          id={id}
           type="search"
           className="text-input"
           value={query}
@@ -42,7 +63,7 @@ export function SearchField({ query, onChange, resultText }: Props) {
               onChange("");
             }
           }}
-          aria-describedby="chronicle-search-help"
+          aria-describedby={helpId}
           aria-keyshortcuts="Control+F"
         />
         {query !== "" && (
@@ -57,7 +78,7 @@ export function SearchField({ query, onChange, resultText }: Props) {
           </button>
         )}
       </div>
-      <p className="muted" id="chronicle-search-help">{t.search.help}</p>
+      <p className="muted" id={helpId}>{help}</p>
       <p className="sr-only" role="status" aria-live="polite">{announced}</p>
     </div>
   );

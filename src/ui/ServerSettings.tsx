@@ -10,6 +10,7 @@ import {
   type ServerWriter,
 } from "../core/services";
 import { ConnectionTest } from "./ConnectionTest";
+import { Found } from "./Highlighted";
 import { errorText } from "./i18n";
 import { useI18n } from "./i18n/context";
 
@@ -24,6 +25,8 @@ interface Props {
   /** An update is running: the service is already at work. */
   isBusy: boolean;
   onChange: (change: Partial<Settings>) => void;
+  /** The models listed by the server, offered as choices; none until "Chercher les modèles". */
+  onModelsListed: (ids: string[]) => void;
 }
 
 /** The access key of a server: it goes to Windows' credential store and never comes back. */
@@ -65,7 +68,7 @@ function KeyField({ io, url }: { io: Io; url: string | null }) {
   const isEmpty = !url || key.trim() === "";
   return (
     <div className="field">
-      <label htmlFor="server-key">{t.service.key}</label>
+      <label htmlFor="server-key"><Found text={t.service.key} /></label>
       <input
         ref={field}
         id="server-key"
@@ -76,14 +79,14 @@ function KeyField({ io, url }: { io: Io; url: string | null }) {
         onChange={(e) => setKey(e.target.value)}
         aria-describedby="server-key-help server-key-state"
       />
-      <span className="muted" id="server-key-help">{t.service.keyHelp}</span>
+      <span className="muted" id="server-key-help"><Found text={t.service.keyHelp} /></span>
       <span className="muted" id="server-key-state" role="status">
         {isFailed ? t.service.keyFailed : hasKey ? t.service.keySaved : t.service.keyNone}
       </span>
       <div className="actions">
         {/* aria-disabled rather than disabled: the button keeps the focus once the key is saved. */}
         <button type="button" className="ghost" aria-disabled={isEmpty} onClick={() => !isEmpty && keep(key)}>
-          {t.service.saveKey}
+          <Found text={t.service.saveKey} />
         </button>
         {hasKey && (
           <button type="button" className="ghost" onClick={remove}>{t.service.removeKey}</button>
@@ -94,7 +97,7 @@ function KeyField({ io, url }: { io: Io; url: string | null }) {
 }
 
 /** Address, key, model and context of a writing server. Saved with the settings, the key apart. */
-export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
+export function ServerSettings({ io, id, settings, isBusy, onChange, onModelsListed }: Props) {
   const { t } = useI18n();
   const [models, setModels] = useState<ServerModel[]>([]);
   const [isTyped, setIsTyped] = useState(false);
@@ -116,8 +119,10 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
   // Another address offers other models.
   useEffect(() => {
     setModels([]);
+    onModelsListed([]);
     setFound("");
     setIsContextKnown(false);
+    // A new address empties the list; a new callback from the settings does not.
   }, [url]);
 
   const useContextOf = (list: ServerModel[], chosen: string) => {
@@ -142,6 +147,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
       const list = await listServerModels(io, writer);
       if (currentUrl.current !== url) return;
       setModels(list);
+      onModelsListed(list.map((m) => m.id));
       setIsTyped(model !== "" && !list.some((m) => m.id === model));
       setFound(t.service.modelsFound(list.length));
       useContextOf(list, model);
@@ -165,7 +171,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
   return (
     <>
       <div className="field">
-        <label htmlFor="server-url">{t.service.url}</label>
+        <label htmlFor="server-url"><Found text={t.service.url} /></label>
         <input
           id="server-url"
           className="text-input"
@@ -176,7 +182,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
           placeholder="http://localhost:1234/v1"
           aria-describedby="server-url-help"
         />
-        <span className="muted" id="server-url-help">{t.service.urlHelp}</span>
+        <span className="muted" id="server-url-help"><Found text={t.service.urlHelp} /></span>
         <span role="status">
           {isUnencrypted(settings.url) && url && <span className="error">{t.service.unencrypted}</span>}
         </span>
@@ -185,7 +191,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
       {io.setServerKey && <KeyField io={io} url={url} />}
 
       <div className="field">
-        <label htmlFor="server-model">{t.service.model}</label>
+        <label htmlFor="server-model"><Found text={t.service.model} /></label>
         {isListed && (
           <select
             id="server-model"
@@ -210,14 +216,14 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
         )}
         <div className="actions">
           <button type="button" className="ghost" aria-disabled={!url || isSearching} onClick={search}>
-            {t.service.findModels}
+            <Found text={t.service.findModels} />
           </button>
         </div>
         <span className="muted" role="status">{found}</span>
       </div>
 
       <div className="field">
-        <label htmlFor="server-context">{t.service.context}</label>
+        <label htmlFor="server-context"><Found text={t.service.context} /></label>
         <input
           id="server-context"
           type="number"
@@ -232,7 +238,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange }: Props) {
           }}
           aria-describedby="server-context-help server-context-source"
         />
-        <span className="muted" id="server-context-help">{t.service.contextHelp}</span>
+        <span className="muted" id="server-context-help"><Found text={t.service.contextHelp} /></span>
         <span className="muted" id="server-context-source" role="status">
           {isContextKnown && t.service.contextFromServer}
         </span>

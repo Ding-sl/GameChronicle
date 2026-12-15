@@ -361,6 +361,9 @@ export const ptBR: Messages = {
       unavailable: "O Windows só mostra notificações do app instalado, aberto pelo atalho dele.",
     },
     windowsNotifications: "Configurações de notificação do Windows",
+    searchLabel: "Pesquisar nas configurações",
+    searchHelp: "Palavras que começam com o que você digita, nos títulos, explicações e opções das configurações, sem diferenciar maiúsculas nem acentos. Atalho: Ctrl + F.",
+    searchNone: (query) => `Nenhuma configuração corresponde a “${query}”.`,
   },
   service: {
     title: "Serviço de escrita",

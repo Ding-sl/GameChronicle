@@ -3,6 +3,7 @@ import { testWriter, type Check } from "../core/diagnostics";
 import type { Io } from "../core/io";
 import { isServer, type Writer } from "../core/services";
 import { CheckLine } from "./CheckLine";
+import { Found } from "./Highlighted";
 import { useI18n } from "./i18n/context";
 
 interface Props {
@@ -53,7 +54,7 @@ export function ConnectionTest({ io, writer, isBusy, onAnswer }: Props) {
     <div className="connection-test">
       {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
       <button type="button" className="ghost" aria-disabled={isLocked} onClick={test}>
-        {t.diagnostics.testConnection}
+        <Found text={t.diagnostics.testConnection} />
       </button>
       <div role="status">
         {isTesting && <p className="muted">{t.diagnostics.testing}</p>}

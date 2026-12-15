@@ -22,6 +22,10 @@
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
+ *   settingssearch  open the app settings, Ctrl+F, search a choice's name, a section's
+ *             title and a word found nowhere: what stays, the marks, the quick access, the
+ *             announcement; audit and screenshot in the temp folder; Escape; leaves without
+ *             saving
  *   about     read the "À propos" card of the settings, audit, screenshot in the temp folder
  *             (its links are not followed: they would open the browser)
  *   diagnostics  open the diagnostics from the app settings, run them (one short real Claude
@@ -1041,6 +1045,60 @@ const scenarios = {
     console.log("narrow layout:", await app.evaluate(LAYOUT));
     await visit();
     await app.send("Emulation.clearDeviceMetricsOverride");
+    console.log("cancel:", await app.evaluate(`[...document.querySelectorAll('.settings-actions button')].at(-1).click()`));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+  },
+
+  async settingssearch(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    await app.evaluate(`${NAV_SETTINGS}.click()`);
+    await app.waitFor(`!!document.getElementById('settings-search')`);
+    console.log("ctrl+F:", await app.evaluate(`(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+      return document.activeElement?.id;
+    })()`));
+    const search = async (query) => {
+      await app.evaluate(`(() => {
+        const input = document.getElementById('settings-search');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      // Past the pause before the count is read out.
+      await wait(1_000);
+      return JSON.parse(await app.evaluate(`(() => {
+        const isVisible = (e) => !e.closest('[hidden]');
+        const main = document.querySelector('.settings-main');
+        return JSON.stringify({
+          query: ${JSON.stringify(query)},
+          sections: [...main.children].filter((e) => e.id && isVisible(e)).map((e) => e.id),
+          settings: [...main.querySelectorAll('.subgroup, .field')].filter(isVisible).length,
+          links: [...document.querySelectorAll('.settings-nav li')].filter(isVisible).map((l) => l.textContent),
+          isNavShown: isVisible(document.querySelector('.settings-nav')),
+          marks: [...document.querySelectorAll('.settings mark')].filter(isVisible).map((m) => m.textContent),
+          shownText: document.querySelector('.settings-results')?.textContent,
+          announced: document.querySelector('.settings .search [role=status]')?.textContent,
+          isActionsShown: isVisible(document.querySelector('.settings-actions')),
+        });
+      })()`));
+    };
+    console.log(await search("sombre"));
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    const file = join(tmpdir(), "gamechronicle-settings-search.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    console.log(await search("apparence"));
+    console.log(await search("clé"));
+    console.log(await search("zzzz"));
+    console.log("escape:", await app.evaluate(`(() => {
+      const input = document.getElementById('settings-search');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        value: input.value,
+        hidden: document.querySelectorAll('.settings [hidden]').length,
+        marks: document.querySelectorAll('.settings mark').length,
+      })), 200));
+    })()`));
     console.log("cancel:", await app.evaluate(`[...document.querySelectorAll('.settings-actions button')].at(-1).click()`));
     await app.waitFor(`!document.querySelector('.settings')`, 5_000);
   },

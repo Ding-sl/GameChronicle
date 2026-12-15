@@ -144,20 +144,6 @@ export function ChronicleScreen({
     if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
   }, [hasUnreadable, t]);
 
-  // Ctrl+F goes to the chronicle's own search rather than the browser's.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
-      const search = document.getElementById("chronicle-search");
-      if (!(search instanceof HTMLInputElement) || search.closest("[hidden]")) return;
-      e.preventDefault();
-      search.focus();
-      search.select();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
   // The buttons that had focus vanish while writing: give keyboard users a landmark back.
   useEffect(() => {
     if (!isRunning && (document.activeElement === document.body || document.activeElement === null)) {
@@ -510,7 +496,14 @@ export function ChronicleScreen({
           {/* Sidebar, then the story: the order keyboard and screen reader users meet them
               in, also when the sidebar goes above "Statut" on a narrow window. */}
           <div className="chronicle-sidebar">
-            <SearchField query={query} onChange={changeQuery} resultText={resultText} />
+            <SearchField
+              id="chronicle-search"
+              label={t.search.label}
+              help={t.search.help}
+              query={query}
+              onChange={changeQuery}
+              resultText={resultText}
+            />
             <TableOfContents
               chapters={chapters}
               chapterTexts={chronicle.chapters}
