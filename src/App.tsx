@@ -388,7 +388,7 @@ export default function App() {
           status={background.status}
           isQuitting={isQuitting}
           isImporting={isImporting}
-          isRunning={background.running !== null}
+          isRunning={background.running !== null && !background.running.isCopy}
           isStopping={background.isStopping}
           onStop={background.stop}
           onDismiss={background.dismiss}

@@ -51,19 +51,22 @@ The update runs on "Mettre à jour", and when a chronicle opens and when the gam
 the chronicle is open (`useGameExit` checks the module's `processNames` every 15 s). The
 last two only write for a game whose automatic update is on (`autoUpdateGames` in the
 config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
-they only copy the saves (`isBackupOnly`), without a notification, and the screen counts
-the episodes left to write (`countEpisodesToWrite`). With a model that runs on this PC,
-the automatic update stops after the backup while the game runs (`isBackupOnly`, step
-`postponed`): the writing waits until it closes.
+they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the
+screen counts the episodes left to write (`countEpisodesToWrite`). An update asked during
+such a copy runs once it ends. With a model that runs on this PC, the automatic update, and
+the icon's, stops after the backup while the game runs (`isBackupOnly`, step
+`postponed`): the writing waits until it closes, also for a game whose automatic update is
+off.
 
 The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
 screen: every enabled game is watched the same way, and when one closes, the party of its
-latest save is updated, if its chronicle has at least one episode (`backgroundParty` in
-`src/core/background.ts`) and is not the one on screen, which updates itself (only its saves
-are copied, in silence, when the game's automatic update is off); a first
-chronicle is only written from its screen. The notification area icon's "Mettre à jour" does
-the same for the game played last (`lastPlayedGame`), through the chronicle on screen when it
-shows that party (`ChronicleHandle`). One update at a time: these wait for the chronicle's
+latest save is updated (`latestParty` in `src/core/background.ts`), unless it is the one on
+screen, which updates itself. Its texts are written only when its chronicle has at least one
+episode and the game's automatic update is on; otherwise its saves are only copied, in
+silence: a first chronicle is only written from its screen. The notification area icon's
+"Mettre à jour" writes for the game played last (`lastPlayedGame`), if its chronicle has
+begun (`backgroundParty`), through the chronicle on screen when it shows that party
+(`ChronicleHandle`); a closed game's request waiting in the queue gives way to it. One update at a time: these wait for the chronicle's
 own update and for imports, and the chronicle on screen waits for them (its buttons are
 unavailable, an automatic update runs once they end); they lock navigation like it and show
 in `BackgroundBar`; a party being written this way opens once it is done. The icon's tooltip

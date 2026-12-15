@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { backgroundParty, closedGames, lastPlayedGame } from "../core/background";
+import { backgroundParty, closedGames, lastPlayedGame, latestParty } from "../core/background";
 import { UpdateCancelled, updateChronicle, type Progress } from "../core/chronicle";
 import type { Io } from "../core/io";
 import type { Language } from "../core/language";
@@ -41,6 +41,8 @@ interface Request {
 export interface BackgroundRun {
   game: GameModule;
   characterId: string | null;
+  /** Only copies the saves, in silence: nothing to stop. */
+  isCopy: boolean;
 }
 
 interface Options {
@@ -96,8 +98,16 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     latest.current = { io, games, autoUpdateGames, writer, writingLanguage, startNotice };
   });
 
+  /** Games whose texts, asked from the icon, wait for the game to close (a model on this PC). */
+  const postponed = useRef(new Set<string>());
+
+  /** One request per game; the icon's, which always writes, takes the place of a closed game's. */
   const enqueue = useCallback((request: Request) => {
-    setQueue((current) => (current.some((r) => r.gameId === request.gameId) ? current : [...current, request]));
+    setQueue((current) => {
+      const queued = current.find((r) => r.gameId === request.gameId);
+      if (!queued) return [...current, request];
+      return request.source === "tray" ? current.map((r) => (r === queued ? request : r)) : current;
+    });
   }, []);
 
   // A game that closes: asked even when its chronicle is on screen, which may be left during
@@ -144,25 +154,38 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     if (!io || !game || !writer || !writingLanguage) return;
     const abort = new AbortController();
     controller.current = abort;
-    setRunning({ game, characterId: null });
+    setRunning({ game, characterId: null, isCopy: false });
     let notice: UpdateNotice | null = null;
     try {
-      const party = await backgroundParty(io, game);
-      if (!party) {
+      const latestOne = await latestParty(io, game);
+      // The icon only continues a chronicle begun; a closed game's saves are copied all the same.
+      if (!latestOne || (source === "tray" && !latestOne.isBegun)) {
         if (source === "tray") setStatus({ kind: "nothing", game: game.name });
         return;
       }
-      // That party's chronicle is on screen: it updates itself, on opening or when its game closes.
+      const { party, isBegun } = latestOne;
+      const isPostponed = postponed.current.has(game.id);
+      // That party's chronicle is on screen: it updates itself, on opening or when its game
+      // closes; texts asked from the icon and postponed until then are asked of it.
       const screen = chronicle.current;
-      if (screen?.gameId === gameId && screen.characterId === party.id) return;
-      setRunning({ game, characterId: party.id });
-      // A game written on demand: its saves are copied in silence, so none is lost meanwhile.
-      const isCopy = source === "closed" && !autoUpdateGames.includes(game.id);
+      if (screen?.gameId === gameId && screen.characterId === party.id) {
+        if (source === "closed" && isPostponed) {
+          postponed.current.delete(game.id);
+          screen.update();
+        }
+        return;
+      }
+      // Written on demand, or not begun: the saves are copied in silence, so none is lost meanwhile.
+      const isCopy = source === "closed" && !isPostponed && (!isBegun || !autoUpdateGames.includes(game.id));
+      setRunning({ game, characterId: party.id, isCopy });
       if (!isCopy) {
         notice = startNotice({ gameId: game.id, gameName: game.name, characterId: party.id, partyName: party.name });
       }
       // A model on this PC would slow down the running game: its texts wait for the game to close.
-      const isBackupOnly = isCopy || (isLocalWriter(writer) && (await isGameRunning(io, game)));
+      const isWaiting = !isCopy && isLocalWriter(writer) && (await isGameRunning(io, game));
+      if (isWaiting) postponed.current.add(game.id);
+      else if (!isCopy) postponed.current.delete(game.id);
+      const isBackupOnly = isCopy || isWaiting;
       await updateChronicle(io, game, party.id, {
         full: false,
         isBackupOnly,

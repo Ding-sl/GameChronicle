@@ -57,7 +57,7 @@ when a chronicle opens and when you close the game, whichever screen is shown, e
 the window minimized or hidden: the app watches every enabled game while it runs. Without
 its chronicle on screen, the app continues the playthrough of the game's latest save, and
 only once that chronicle has its first episode: a whole new chronicle is only written from
-its own screen. A line above every screen says what is being written and has a Stop button.
+its own screen, but its saves are copied all the same. A line above every screen says what is being written and has a Stop button.
 
 | Control | Effect |
 | --- | --- |
