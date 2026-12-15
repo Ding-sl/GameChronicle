@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { chapterOf, groupChapters } from "../core/chapters";
 import {
+  countEpisodesToWrite,
   loadView,
   restoreEpisodeVersion,
   UpdateCancelled,
@@ -37,6 +38,13 @@ import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
 import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
 
+/**
+ * What an update does: "write" writes every text missing; "wait" only copies the saves,
+ * a model on this PC leaving its power to the running game until it closes; "copy" only
+ * copies them, in silence, for a game whose chronicles are written on demand.
+ */
+type UpdateMode = "write" | "wait" | "copy";
+
 interface Props {
   io: Io;
   game: GameModule;
@@ -45,6 +53,8 @@ interface Props {
   writer: Writer;
   /** Language new texts are written in. */
   writingLanguage: Language;
+  /** Texts are written on opening and when the game closes; otherwise only the saves are copied then. */
+  isAutoUpdate: boolean;
   /** Lets the app lock navigation while an update runs or waits. */
   onBusyChange: (isBusy: boolean) => void;
   /** The game an update of the app's own is writing, if any: this screen's updates wait for it. */
@@ -75,6 +85,7 @@ export function ChronicleScreen({
   characterId,
   writer,
   writingLanguage,
+  isAutoUpdate,
   onBusyChange,
   otherUpdate,
   onProgress,
@@ -95,7 +106,8 @@ export function ChronicleScreen({
   const [isWriting, setIsWriting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   /** An update asked while the app's own was running (opening, game closed, icon): it runs next. */
-  const [isPending, setIsPending] = useState(false);
+  const [pending, setPending] = useState<"write" | "copy" | null>(null);
+  const isPending = pending !== null;
   const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -152,27 +164,34 @@ export function ChronicleScreen({
   }, [isRunning]);
 
   const runUpdate = useCallback(
-    async (full: boolean, isBackupOnly = false) => {
+    async (full: boolean, mode: UpdateMode = "write") => {
       if (controller.current) return;
       // One update at a time: only "Mettre à jour" and "Tout régénérer" ask for a full one,
-      // and they are unavailable meanwhile.
-      if (isOtherRunning.current) return void setIsPending(true);
+      // and they are unavailable meanwhile. A copy waiting gives way to texts asked since.
+      if (isOtherRunning.current) {
+        return void setPending((current) => (mode === "copy" && current !== "write" ? "copy" : "write"));
+      }
       const abort = new AbortController();
       controller.current = abort;
       setIsRunning(true);
-      setIsPending(false);
+      setPending(null);
       setError(null);
-      const notice = startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
+      const isCopy = mode === "copy";
+      // A copy writes nothing: no notification, and the screen says nothing once it is done.
+      const notice = isCopy
+        ? null
+        : startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
       try {
         const next = await updateChronicle(io, game, characterId, {
           full,
-          isBackupOnly,
+          isBackupOnly: mode !== "write",
           writer,
           language: writingLanguage,
           signal: abort.signal,
           onProgress: (p) => {
+            if (isCopy) return void (p.step === "backup" && setStatus(progressLabel(p, t)));
             onProgress({ kind: "progress", game: game.name, progress: p });
-            notice.progress(p);
+            notice?.progress(p);
             setStatus(progressLabel(p, t));
             setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
           },
@@ -180,15 +199,17 @@ export function ChronicleScreen({
         setView(next);
       } catch (e) {
         if (e instanceof UpdateCancelled) {
-          notice.cancelled();
+          notice?.cancelled();
           setStatus(errorText(t, e));
           setView(await loadView(io, game, characterId, writingLanguage));
         } else {
-          notice.failed(e);
+          notice?.failed(e);
           setError(e);
           setStatus(null);
         }
       } finally {
+        // A copy has nothing to stop or restore: the screen says nothing once it is over.
+        if (isCopy) setStatus(null);
         controller.current = null;
         onProgress(null);
         setIsRunning(false);
@@ -199,11 +220,12 @@ export function ChronicleScreen({
     [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice],
   );
 
-  // The game closing while the chronicle is open: write its last session right away.
-  const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false));
+  // The game closing while the chronicle is open: write its last session right away, or
+  // only copy its saves when the chronicle is written on demand.
+  const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false, isAutoUpdate ? "write" : "copy"));
 
   const stop = useCallback(() => {
-    setIsPending(false);
+    setPending(null);
     if (!controller.current) return;
     setIsStopping(true);
     setStatus(t.chronicle.stopping);
@@ -216,20 +238,21 @@ export function ChronicleScreen({
   }, [game.id, characterId, runUpdate, stop, onHandle]);
 
   /** A model on this PC would slow down the running game: its texts wait for the game to close. */
-  const mustWaitForGame = useCallback(async () => {
-    if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return false;
+  const writeMode = useCallback(async (): Promise<UpdateMode> => {
+    if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return "write";
     try {
-      return await io.isProcessRunning(game.processNames);
+      return (await io.isProcessRunning(game.processNames)) ? "wait" : "write";
     } catch {
-      return false; // not known: as with every other service
+      return "write"; // not known: as with every other service
     }
   }, [io, game, writer]);
 
   // The app's own update is over: the one that waited runs now.
   useEffect(() => {
-    if (!isPending || otherUpdate !== null) return;
-    void mustWaitForGame().then((isBackupOnly) => runUpdate(false, isBackupOnly));
-  }, [isPending, otherUpdate, mustWaitForGame, runUpdate]);
+    if (pending === null || otherUpdate !== null) return;
+    if (pending === "copy") return void runUpdate(false, "copy");
+    void writeMode().then((mode) => runUpdate(false, mode));
+  }, [pending, otherUpdate, writeMode, runUpdate]);
 
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in development
@@ -241,10 +264,11 @@ export function ChronicleScreen({
         latestNotes.current = v.notes;
         setNotes(v.notes);
         loadTodos(v.todos);
-        await runUpdate(false, await mustWaitForGame());
+        // Written on demand: the saves are copied all the same, so none is lost meanwhile.
+        await runUpdate(false, isAutoUpdate ? await writeMode() : "copy");
       })
       .catch(showError);
-  }, [io, game, characterId, writingLanguage, runUpdate, mustWaitForGame, loadTodos, showError]);
+  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, writeMode, loadTodos, showError]);
 
   const restoreVersion = async (episode: EpisodeView, index: number) => {
     try {
@@ -391,6 +415,8 @@ export function ChronicleScreen({
   /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
   const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length + chapters.filter((c) => c.isComplete).length + 1;
   const layoutClass = isWriting ? undefined : "chronicle-layout";
+  /** Written on demand: what "Mettre à jour" would write. */
+  const toWrite = countEpisodesToWrite(view.episodes);
 
   return (
     <section className={layoutClass}>
@@ -477,7 +503,8 @@ export function ChronicleScreen({
             <button className="link" onClick={(e) => onOpenDiagnostics(e.currentTarget)}>{t.diagnostics.open}</button>
           </>
         )}
-        {isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+        {isAutoUpdate && isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+        {!isAutoUpdate && !isRunning && toWrite > 0 && <p className="status">{t.chronicle.toWrite(toWrite)}</p>}
         {isPending && otherUpdate !== null && <p className="status">{t.chronicle.waitingOther(otherUpdate)}</p>}
       </div>
 

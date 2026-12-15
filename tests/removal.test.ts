@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { newGameIds, withGameRemoved, withGameRestored, withInstalledGameHidden } from "../src/core/activation";
+import {
+  isAutoUpdated,
+  newGameIds,
+  withAutoUpdate,
+  withGameRemoved,
+  withGameRestored,
+  withInstalledGameHidden,
+} from "../src/core/activation";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { appDataPaths, deleteGameData, summarizeGameData } from "../src/core/removal";
 import type { AppConfig } from "../src/core/store";
@@ -91,6 +98,16 @@ describe("removed and hidden games in the config", () => {
     expect(removed.lastCharacter).toEqual({ other: "x" });
     expect(newGameIds(removed, [], [GAME])).toEqual([]);
     expect(withGameRestored(removed, GAME).removedGames).toEqual([]);
+  });
+
+  it("writes chronicles on demand until the game's automatic update is turned on, and forgets it with the game", () => {
+    expect(isAutoUpdated(config, GAME)).toBe(false);
+    const on = withAutoUpdate(config, GAME, true);
+    expect(isAutoUpdated(on, GAME)).toBe(true);
+    expect(isAutoUpdated(on, "other")).toBe(false);
+    expect(withAutoUpdate(on, GAME, true).autoUpdateGames).toEqual([GAME]);
+    expect(isAutoUpdated(withAutoUpdate(on, GAME, false), GAME)).toBe(false);
+    expect(isAutoUpdated(withGameRemoved(on, GAME), GAME)).toBe(false);
   });
 
   it("hides and shows unsupported games by name", () => {

@@ -47,6 +47,8 @@ interface Options {
   io: Io | null;
   /** The enabled games, watched while the app runs. */
   games: GameModule[];
+  /** Games whose chronicles write themselves when the game closes; the others only copy their saves then. */
+  autoUpdateGames: string[];
   writer: Writer | undefined;
   writingLanguage: Language | undefined;
   chronicle: RefObject<ChronicleHandle | null>;
@@ -83,15 +85,15 @@ export function backgroundStatusText(status: BackgroundStatus, t: Messages): str
  * when no chronicle is on screen; the notification area icon asks the same for the game
  * played last. One update at a time; the others wait their turn.
  */
-export function useBackgroundUpdates({ io, games, writer, writingLanguage, chronicle, isBlocked, startNotice }: Options) {
+export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writingLanguage, chronicle, isBlocked, startNotice }: Options) {
   const [queue, setQueue] = useState<Request[]>([]);
   const [running, setRunning] = useState<BackgroundRun | null>(null);
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [isStopping, setIsStopping] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  const latest = useRef({ io, games, writer, writingLanguage, startNotice });
+  const latest = useRef({ io, games, autoUpdateGames, writer, writingLanguage, startNotice });
   useEffect(() => {
-    latest.current = { io, games, writer, writingLanguage, startNotice };
+    latest.current = { io, games, autoUpdateGames, writer, writingLanguage, startNotice };
   });
 
   const enqueue = useCallback((request: Request) => {
@@ -137,7 +139,7 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
   }, [io, games, enqueue]);
 
   const run = useCallback(async ({ gameId, source }: Request) => {
-    const { io, games, writer, writingLanguage, startNotice } = latest.current;
+    const { io, games, autoUpdateGames, writer, writingLanguage, startNotice } = latest.current;
     const game = games.find((g) => g.id === gameId);
     if (!io || !game || !writer || !writingLanguage) return;
     const abort = new AbortController();
@@ -154,9 +156,13 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
       const screen = chronicle.current;
       if (screen?.gameId === gameId && screen.characterId === party.id) return;
       setRunning({ game, characterId: party.id });
-      notice = startNotice({ gameId: game.id, gameName: game.name, characterId: party.id, partyName: party.name });
+      // A game written on demand: its saves are copied in silence, so none is lost meanwhile.
+      const isCopy = source === "closed" && !autoUpdateGames.includes(game.id);
+      if (!isCopy) {
+        notice = startNotice({ gameId: game.id, gameName: game.name, characterId: party.id, partyName: party.name });
+      }
       // A model on this PC would slow down the running game: its texts wait for the game to close.
-      const isBackupOnly = isLocalWriter(writer) && (await isGameRunning(io, game));
+      const isBackupOnly = isCopy || (isLocalWriter(writer) && (await isGameRunning(io, game)));
       await updateChronicle(io, game, party.id, {
         full: false,
         isBackupOnly,
@@ -164,6 +170,7 @@ export function useBackgroundUpdates({ io, games, writer, writingLanguage, chron
         language: writingLanguage,
         signal: abort.signal,
         onProgress: (progress) => {
+          if (isCopy) return;
           setStatus({ kind: "progress", game: game.name, progress });
           notice?.progress(progress);
         },

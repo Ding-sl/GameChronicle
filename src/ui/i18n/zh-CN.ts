@@ -176,6 +176,7 @@ export const zhCN: Messages = {
     export: "导出",
     exportAria: "将编年史导出为 Markdown",
     exported: (path) => `编年史已导出：${path}`,
+    toWrite: (n) => `还有 ${n} 集待撰写：点击“更新”即可撰写。`,
     gameRunning: (game) => `${game} 正在运行：关闭游戏后编年史会自动更新。`,
     waitingOther: (game) => `此更新将在 ${game} 的更新完成后开始。`,
     unreadable:
@@ -328,7 +329,7 @@ export const zhCN: Messages = {
     window: "窗口",
     closeToTray: "关闭按钮将应用隐藏到通知区域",
     closeToTrayHelp:
-      "关闭按钮不再退出，而是把 Game Chronicle 收到时钟旁边；关闭游戏时，编年史会继续自动更新。单击它的图标可重新打开窗口，它的菜单可以更新或退出。在 Windows 11 中，图标可能位于“显示隐藏的图标”（时钟旁的箭头）里。",
+      "关闭按钮不再退出，而是把 Game Chronicle 收到时钟旁边；关闭游戏时，它会继续跟进。单击它的图标可重新打开窗口，它的菜单可以更新或退出。在 Windows 11 中，图标可能位于“显示隐藏的图标”（时钟旁的箭头）里。",
     notifications: "Windows 通知",
     notificationsHelp:
       "当 Game Chronicle 的窗口不在眼前（已隐藏、已最小化或位于其他窗口之后）时显示。单击通知即可打开相应的编年史。",
@@ -483,6 +484,9 @@ export const zhCN: Messages = {
     title: (game) => `${game} 设置`,
     intro: "应用读取的文件夹，以及复制此游戏存档的位置。仅当你的安装位置与常见位置不同时才需要修改。",
     leaveEmpty: (defaultValue) => `留空则使用默认值：${defaultValue}`,
+    updates: "更新",
+    autoUpdate: "自动更新编年史",
+    autoUpdateHelp: "打开编年史和关闭游戏时撰写故事。否则只有在你点击“更新”时才会撰写。两种情况下存档都会被复制。",
   },
   transfer: {
     title: "数据备份",

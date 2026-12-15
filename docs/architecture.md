@@ -47,15 +47,20 @@ interface (`src/core/io.ts`).
 6. **Stop**: if the `AbortSignal` fires, the running Claude process is killed
    (`cancel_claude`) or the request to the server dropped (`cancel_server_chat`), the snapshot is written back, and `UpdateCancelled` is thrown.
 
-The update runs when a chronicle opens, on "Mettre à jour", and when the game closes while
-the chronicle is open (`useGameExit` checks the module's `processNames` every 15 s). With
-a model that runs on this PC, the automatic update stops after the backup while the game
-runs (`isBackupOnly`, step `postponed`): the writing waits until it closes.
+The update runs on "Mettre à jour", and when a chronicle opens and when the game closes while
+the chronicle is open (`useGameExit` checks the module's `processNames` every 15 s). The
+last two only write for a game whose automatic update is on (`autoUpdateGames` in the
+config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
+they only copy the saves (`isBackupOnly`), without a notification, and the screen counts
+the episodes left to write (`countEpisodesToWrite`). With a model that runs on this PC,
+the automatic update stops after the backup while the game runs (`isBackupOnly`, step
+`postponed`): the writing waits until it closes.
 
 The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
 screen: every enabled game is watched the same way, and when one closes, the party of its
 latest save is updated, if its chronicle has at least one episode (`backgroundParty` in
-`src/core/background.ts`) and is not the one on screen, which updates itself; a first
+`src/core/background.ts`) and is not the one on screen, which updates itself (only its saves
+are copied, in silence, when the game's automatic update is off); a first
 chronicle is only written from its screen. The notification area icon's "Mettre à jour" does
 the same for the game played last (`lastPlayedGame`), through the chronicle on screen when it
 shows that party (`ChronicleHandle`). One update at a time: these wait for the chronicle's

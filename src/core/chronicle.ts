@@ -88,6 +88,11 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined): Promise
 /** An episode waiting for its material to be read is not part of the story yet. */
 const isWaiting = (ep: EpisodeView) => ep.isUnreadable === true && !ep.text;
 
+/** Episodes the next update writes: missing or outdated, with readable material. */
+export function countEpisodesToWrite(episodes: EpisodeView[]): number {
+  return episodes.filter((ep) => ep.isOutdated && !ep.isUnreadable).length;
+}
+
 async function statusHash(episodes: EpisodeView[]): Promise<string> {
   return sha256(
     JSON.stringify({

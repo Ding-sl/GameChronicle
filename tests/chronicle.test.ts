@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadView, restoreEpisodeVersion, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
+import { countEpisodesToWrite, loadView, restoreEpisodeVersion, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { CHAPTER_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
@@ -69,6 +69,16 @@ describe("updateChronicle", () => {
     const again: Progress[] = [];
     await updateChronicle(io, game, "C", { ...base, full: false, onProgress: (p) => again.push(p) });
     expect(again.at(-1)).toMatchObject({ step: "done", written: 0, wroteStatus: false });
+  });
+
+  it("counts the episodes left to write, which a copy of the saves leaves as they are", async () => {
+    const io = memoryIo(async () => answer("v1"));
+    const toWrite = async () => countEpisodesToWrite((await loadView(io, game, "C")).episodes);
+    expect(await toWrite()).toBe(2);
+    await updateChronicle(io, game, "C", { ...base, full: false, isBackupOnly: true });
+    expect(await toWrite()).toBe(2);
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    expect(await toWrite()).toBe(0);
   });
 
   it("keeps the previous text of a rewritten episode, with the model that wrote it", async () => {
@@ -324,6 +334,13 @@ describe("unreadable material", () => {
     const { io } = countingIo();
     const view = await loadView(io, progress, "C");
     expect(view.episodes.map((e) => [e.isUnreadable, e.progressNew])).toEqual([[true, undefined], [true, undefined]]);
+  });
+
+  it("does not count an episode that cannot be read among those left to write", async () => {
+    const { state, progress } = progressGame();
+    state.unreadable = new Set(["all"]);
+    const { io } = countingIo();
+    expect(countEpisodesToWrite((await loadView(io, progress, "C")).episodes)).toBe(0);
   });
 
   it("waits to write a new episode, and the status, until its facts can be read", async () => {

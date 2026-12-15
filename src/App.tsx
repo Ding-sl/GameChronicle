@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   enabledGameIds,
+  isAutoUpdated,
   newGameIds,
+  withAutoUpdate,
   withGameEnabled,
   withGameRemoved,
   withGameRestored,
@@ -210,6 +212,8 @@ export default function App() {
   const startNotice = useUpdateNotices(notices, t, openFromNotice);
 
   const enabledKey = (context?.config.enabledGames ?? []).join("\n");
+  const autoUpdateKey = (context?.config.autoUpdateGames ?? []).join("\n");
+  const autoUpdateGames = useMemo(() => autoUpdateKey.split("\n").filter(Boolean), [autoUpdateKey]);
   const allGames = context?.games;
   const enabledGames = useMemo(
     () => (allGames ?? []).filter((g) => enabledKey.split("\n").includes(g.id)),
@@ -218,6 +222,7 @@ export default function App() {
   const background = useBackgroundUpdates({
     io: context?.io ?? null,
     games: enabledGames,
+    autoUpdateGames,
     writer,
     writingLanguage,
     chronicle: chronicleHandle,
@@ -350,8 +355,8 @@ export default function App() {
     closeOverlay();
   };
 
-  const saveGameSettings = (game: GameModule, values: Record<string, string>) =>
-    saveSettings({ ...config, gameSettings: { ...config.gameSettings, [game.id]: values } });
+  const saveGameSettings = (game: GameModule, values: Record<string, string>, isAutoUpdate: boolean) =>
+    saveSettings(withAutoUpdate({ ...config, gameSettings: { ...config.gameSettings, [game.id]: values } }, game.id, isAutoUpdate));
 
   /** `from` is the button that opens the overlay; focus goes back to it on close. */
   const openOverlay = (next: Overlay, from: HTMLElement) => {
@@ -453,7 +458,8 @@ export default function App() {
             io={io}
             game={overlay.game}
             values={config.gameSettings[overlay.game.id] ?? {}}
-            onSave={(values) => saveGameSettings(overlay.game, values)}
+            isAutoUpdate={isAutoUpdated(config, overlay.game.id)}
+            onSave={(values, isAutoUpdate) => saveGameSettings(overlay.game, values, isAutoUpdate)}
             isBusy={isUpdating || isImporting}
             onImporting={(isRunning) => {
               setIsImporting(isRunning);
@@ -500,6 +506,7 @@ export default function App() {
                 characterId={characterId}
                 writer={writer}
                 writingLanguage={writingLanguage}
+                isAutoUpdate={isAutoUpdated(config, game.id)}
                 onBusyChange={setIsBusy}
                 otherUpdate={background.running?.game.name ?? null}
                 onProgress={setScreenProgress}

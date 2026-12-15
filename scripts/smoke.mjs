@@ -15,8 +15,8 @@
  *             (config.json is rewritten, the hub ends as it was)
  *   trash     create a throwaway folder in the app data, send it to the recycle bin, and
  *             check that deleting or writing outside the allowed places is refused
- *   control   open CONTROL Resonant's first save slot from the hub, let its
- *             update run (real Claude calls for the episodes to write), audit, print it
+ *   control   open CONTROL Resonant's first save slot from the hub, press "Mettre à jour"
+ *             and let it run (real Claude calls for the episodes to write), audit, print it
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
@@ -191,13 +191,26 @@ const HUB_READY = `!!document.querySelector('.hub') && !document.querySelector('
 /** A game's page with its parties loaded (or none found). */
 const PARTIES_OR_CHRONICLE = `!!document.querySelector('.character, .chronicle-header') || document.body.innerText.includes('Aucune sauvegarde')`;
 
+/** The chronicle on screen with nothing under way: its "Mettre à jour" button is back. */
+const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.disabled)`;
+
+/**
+ * Until the chronicle on screen is idle, its update on opening (or copy of the saves) done.
+ * Checked twice: that update may start just after the chronicle shows.
+ */
+async function waitChronicleIdle(app, timeoutMs = 120_000) {
+  if (!(await app.waitFor(CHRONICLE_IDLE, timeoutMs))) return false;
+  await wait(1_500);
+  return app.waitFor(CHRONICLE_IDLE, timeoutMs);
+}
+
 /** The app opens on the hub: Skyrim, then its default partie, until the update ends. */
 async function openDefaultChronicle(app) {
   await app.waitFor(`!!document.querySelector('.hub')`);
   await app.evaluate(`document.getElementById('game-skyrim-se')?.click()`);
   await app.waitFor(PARTIES_OR_CHRONICLE, 60_000);
   await app.evaluate(`(document.querySelector('.character.is-default') ?? document.querySelector('.character'))?.click()`);
-  return app.waitFor(`document.body.innerText.includes('Chronique à jour')`, 120_000);
+  return waitChronicleIdle(app);
 }
 
 /** From the chronicle: the game settings icon of its header. */
@@ -528,6 +541,9 @@ const scenarios = {
     console.log("characters:", await app.evaluate(`[...document.querySelectorAll('.character')].map((b) => b.innerText.replace(/\\s+/g, ' ')).join(' | ')`));
     console.log("audit characters:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
     await app.evaluate(`document.querySelector('.character')?.click()`);
+    // Opening may only copy the saves (automatic update off): "Mettre à jour" writes.
+    console.log("opened:", await waitChronicleIdle(app, 600_000));
+    console.log("update:", await app.click("Mettre à jour"));
     // Done when the status says the chronicle is up to date or how many texts were written.
     console.log("updated:", await app.waitFor(`/Chronique à jour|rédigés? en/.test(document.body.innerText) || !!document.querySelector('.error')`, 600_000));
     console.log("audit chronicle:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
@@ -691,8 +707,8 @@ const scenarios = {
     console.log(await app.evaluate(`document.querySelector('.settings')?.innerText`));
     console.log("save:", await app.click("Enregistrer"));
     console.log("back to chronicle:", await app.waitFor(`!!document.querySelector('.where-now')`));
-    // Saving rebuilds the game modules, which re-runs the auto update: let it finish.
-    await app.waitFor(`document.body.innerText.includes('Chronique à jour')`);
+    // Saving rebuilds the game modules, which may re-run the update on opening: let it finish.
+    await waitChronicleIdle(app);
     console.log("open game settings:", await openGameSettings(app));
     console.log(await app.evaluate(`document.querySelector('.settings')?.innerText`));
     console.log("save:", await app.click("Enregistrer"));
@@ -921,7 +937,7 @@ const scenarios = {
     await wait(300);
     await shoot("game-page-filter");
     await app.evaluate(`(document.querySelector('.character.is-default') ?? document.querySelector('.character'))?.click()`);
-    console.log("chronicle opened:", await app.waitFor(`document.body.innerText.includes('Chronique à jour')`, 120_000));
+    console.log("chronicle opened:", await waitChronicleIdle(app));
     await wait(500);
     await shoot("chronicle");
   },
