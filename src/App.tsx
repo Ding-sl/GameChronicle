@@ -513,7 +513,6 @@ export default function App() {
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}
                 onHandle={setChronicleHandle}
-                onPostpone={(isPostponed) => background.setPostponed(game.id, characterId, isPostponed)}
                 startNotice={startNotice}
               />
             )}

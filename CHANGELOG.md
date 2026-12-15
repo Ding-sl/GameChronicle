@@ -10,6 +10,8 @@ What changes for players, version by version. The numbers follow
   game, copies the new saves and says how many episodes are left to write. "Update the
   chronicle automatically", in each game's settings, brings back the automatic writing for
   that game.
+- With a model on your PC, "Update" from the notification area icon now writes at once, even
+  while the game runs, like the chronicle's own button.
 - A chronicle updates when you close its game even if it is not on screen, as long as it
   has begun and its game updates automatically: the app watches every enabled game while
   it runs.

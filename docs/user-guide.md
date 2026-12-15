@@ -133,7 +133,8 @@ model answers. "Context size" must match what the server is set to: a session th
 does not fit is summed up in several goes first. How good the recap is depends on the
 model.
 
-With a model on the PC, nothing leaves it, and the recap waits for the game to close.
+With a model on the PC, nothing leaves it, and an automatic update waits for the game to
+close before writing; "Update" writes at once.
 Any other server receives the dialogue, progress and notes of the playthroughs: the app asks
 before saving. Access keys are kept in Windows' credential store (Credential Manager),
 never in the files below.

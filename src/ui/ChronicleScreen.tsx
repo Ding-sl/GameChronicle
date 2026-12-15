@@ -46,6 +46,20 @@ import { useTodos, type EpisodeChoice } from "./useTodos";
  */
 type UpdateMode = "write" | "wait" | "copy";
 
+/** An update asked while another runs: it runs next. */
+interface Pending {
+  full: boolean;
+  mode: UpdateMode;
+}
+
+const MODE_RANK: Record<UpdateMode, number> = { copy: 0, wait: 1, write: 2 };
+
+/** Updates asked while one runs make one, which does all that any of them asked. */
+function mergePending(current: Pending | null, full: boolean, mode: UpdateMode): Pending {
+  if (!current) return { full, mode };
+  return { full: full || current.full, mode: MODE_RANK[mode] > MODE_RANK[current.mode] ? mode : current.mode };
+}
+
 interface Props {
   io: Io;
   game: GameModule;
@@ -68,11 +82,6 @@ interface Props {
   onOpenDiagnostics: (from: HTMLElement) => void;
   /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
   onHandle: (handle: ChronicleHandle | null) => void;
-  /**
-   * Texts asked and put off until the game closes (a model on this PC), or written since:
-   * the app keeps it, so they are written at the close even once this screen is left.
-   */
-  onPostpone: (isPostponed: boolean) => void;
   /** The Windows notification of an update. */
   startNotice: (target: NoticeTarget) => UpdateNotice;
 }
@@ -98,7 +107,6 @@ export function ChronicleScreen({
   onOpenGameSettings,
   onOpenDiagnostics,
   onHandle,
-  onPostpone,
   startNotice,
 }: Props) {
   const { language, t } = useI18n();
@@ -113,13 +121,11 @@ export function ChronicleScreen({
   /** A copy of the saves only: the screen stays as it is, and an update asked meanwhile runs next. */
   const [isCopying, setIsCopying] = useState(false);
   const runningMode = useRef<UpdateMode | null>(null);
-  /** Texts asked while a model on this PC waited for the game: they are written when it closes. */
-  const isWriteOnExit = useRef(false);
   /** True once the model is writing: the chronicle is then hidden behind the work screen. */
   const [isWriting, setIsWriting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   /** An update asked while the app's own, or a copy, was running (opening, game closed, icon): it runs next. */
-  const [pending, setPending] = useState<"full" | "write" | "copy" | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const isPending = pending !== null;
   const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
@@ -151,6 +157,12 @@ export function ChronicleScreen({
   const loadTodos = todos.load;
 
   const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
+  /**
+   * What "Mettre à jour" would write, whatever the setting (turning it on writes nothing by
+   * itself); left out while an update runs or waits.
+   */
+  const toWrite = view && !isRunning && !isPending ? countEpisodesToWrite(view.episodes) : 0;
+  const toWriteText = toWrite > 0 ? t.chronicle.toWrite(toWrite) : "";
 
   // Waiting counts as busy: the app's next update must not start before this one.
   useEffect(() => onBusyChange(isRunning || isCopying || isPending), [isRunning, isCopying, isPending, onBusyChange]);
@@ -160,12 +172,6 @@ export function ChronicleScreen({
   }, [otherUpdate]);
 
   useEffect(() => () => onProgress(null), [onProgress]);
-
-  /** Given anew at each render of the app: kept apart, so `runUpdate` stays the same. */
-  const latestOnPostpone = useRef(onPostpone);
-  useEffect(() => {
-    latestOnPostpone.current = onPostpone;
-  });
 
   /** The view of the latest render, for the note saves chained below. */
   const latestView = useRef<ChronicleView | null>(null);
@@ -178,6 +184,11 @@ export function ChronicleScreen({
     if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
   }, [hasUnreadable, t]);
 
+  // After opening, a copy or a note edited: the count is said, the visible line being hidden from screen readers.
+  useEffect(() => {
+    if (toWriteText) setAnnouncement(toWriteText);
+  }, [toWriteText]);
+
   // The buttons that had focus vanish while writing: give keyboard users a landmark back.
   useEffect(() => {
     if (!isRunning && (document.activeElement === document.body || document.activeElement === null)) {
@@ -188,23 +199,16 @@ export function ChronicleScreen({
   const runUpdate = useCallback(
     async (full: boolean, mode: UpdateMode = "write") => {
       // One update at a time. A copy asked meanwhile, texts asked during a copy, and anything
-      // asked while the app's own update runs come next; a copy waiting gives way to texts.
+      // asked while the app's own update runs come next, as asked.
       const isCopy = mode === "copy";
       const canWait = isCopy || runningMode.current === "copy";
       if (controller.current && !canWait) return;
       if (controller.current || isOtherRunning.current) {
-        return void setPending((current) => {
-          if (full || current === "full") return "full";
-          return isCopy && current !== "write" ? "copy" : "write";
-        });
+        return void setPending((current) => mergePending(current, full, mode));
       }
       const abort = new AbortController();
       controller.current = abort;
       runningMode.current = mode;
-      if (mode !== "copy") {
-        isWriteOnExit.current = mode === "wait";
-        latestOnPostpone.current(mode === "wait");
-      }
       setIsRunning(!isCopy);
       setIsCopying(isCopy);
       setPending(null);
@@ -259,7 +263,7 @@ export function ChronicleScreen({
   const isGameRunning = useGameExit(
     io,
     game.processNames,
-    () => void runUpdate(false, isAutoUpdate || isWriteOnExit.current ? "write" : "copy"),
+    () => void runUpdate(false, isAutoUpdate ? "write" : "copy"),
   );
 
   const stop = useCallback(() => {
@@ -275,7 +279,10 @@ export function ChronicleScreen({
     return () => onHandle(null);
   }, [game.id, characterId, runUpdate, stop, onHandle]);
 
-  /** A model on this PC would slow down the running game: its texts wait for the game to close. */
+  /**
+   * An automatic update with a model on this PC would slow down the running game: its texts
+   * wait for the game to close. An update the player asks for writes.
+   */
   const writeMode = useCallback(async (): Promise<UpdateMode> => {
     if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return "write";
     try {
@@ -288,10 +295,8 @@ export function ChronicleScreen({
   // The app's own update, or the copy, is over: the one that waited runs now.
   useEffect(() => {
     if (pending === null || otherUpdate !== null || isRunning || isCopying) return;
-    if (pending === "copy") return void runUpdate(false, "copy");
-    if (pending === "full") return void runUpdate(true);
-    void writeMode().then((mode) => runUpdate(false, mode));
-  }, [pending, otherUpdate, isRunning, isCopying, writeMode, runUpdate]);
+    void runUpdate(pending.full, pending.mode);
+  }, [pending, otherUpdate, isRunning, isCopying, runUpdate]);
 
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in development
@@ -466,8 +471,6 @@ export function ChronicleScreen({
   /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
   const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length + chapters.filter((c) => c.isComplete).length + 1;
   const layoutClass = isWriting ? undefined : "chronicle-layout";
-  /** What "Mettre à jour" would write, shown whatever the setting: turning it on writes nothing by itself. */
-  const toWrite = countEpisodesToWrite(view.episodes);
 
   return (
     <section className={layoutClass}>
@@ -555,7 +558,7 @@ export function ChronicleScreen({
           </>
         )}
         {isAutoUpdate && isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
-        {!isRunning && !isPending && toWrite > 0 && <p className="status">{t.chronicle.toWrite(toWrite)}</p>}
+        {toWriteText && <p className="status" aria-hidden="true">{toWriteText}</p>}
         {isPending && otherUpdate !== null && <p className="status">{t.chronicle.waitingOther(otherUpdate)}</p>}
       </div>
 

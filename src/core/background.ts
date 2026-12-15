@@ -14,18 +14,8 @@ export async function latestParty(io: Io, game: GameModule): Promise<{ party: Ch
   const characters = await game.listCharacters(io);
   if (characters.length === 0) return null;
   const party = characters.reduce((a, b) => (b.lastPlayedMs > a.lastPlayedMs ? b : a));
-  return { party, isBegun: await isBegun(io, game, party.id) };
-}
-
-async function isBegun(io: Io, game: GameModule, characterId: string): Promise<boolean> {
-  const chronicle = await loadChronicle(io, game.id, characterId);
-  return Object.keys(chronicle.episodes).length > 0;
-}
-
-/** A party of the game by its id, and whether its chronicle has begun; null when it has no save any more. */
-export async function partyById(io: Io, game: GameModule, id: string): Promise<{ party: CharacterSummary; isBegun: boolean } | null> {
-  const party = (await game.listCharacters(io)).find((c) => c.id === id);
-  return party ? { party, isBegun: await isBegun(io, game, party.id) } : null;
+  const chronicle = await loadChronicle(io, game.id, party.id);
+  return { party, isBegun: Object.keys(chronicle.episodes).length > 0 };
 }
 
 /**

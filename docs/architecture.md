@@ -53,12 +53,12 @@ last two only write for a game whose automatic update is on (`autoUpdateGames` i
 config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
 they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the
 screen counts the episodes left to write (`countEpisodesToWrite`; a note edited changes its
-episode's hash at once, `withEpisodeNote`). A copy, or texts, asked during a copy run once
-it ends. With a model that runs on this PC, the automatic update, and the icon's, stops
+episode's hash at once, `withEpisodeNote`; the count also goes to the live region). Updates
+asked while another runs (a copy, the app's own update) run once it ends, merged into one
+that does all they asked. With a model that runs on this PC, an automatic update stops
 after the backup while the game runs (`isBackupOnly`, step `postponed`): the writing waits
-until it closes, also for a game whose automatic update is off. The party it waits for is
-kept by `useBackgroundUpdates` (`setPostponed`), so its texts are written at the close even
-once its chronicle is left, or when another party of the game was played since.
+until it closes. An update the player asks for, from the chronicle or the icon, always
+writes.
 
 The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
 screen: every enabled game is watched the same way, and when one closes, the party of its
