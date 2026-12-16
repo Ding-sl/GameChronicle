@@ -6,6 +6,8 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-16
+
 - Chronicles are now written only when you press "Update": opening one, or closing its
   game, copies the new saves and says how many episodes are left to write. "Update the
   chronicle automatically", in each game's settings, brings back the automatic writing for
