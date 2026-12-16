@@ -190,6 +190,12 @@ export function ChronicleScreen({
     if (toWriteText) setAnnouncement(toWriteText);
   }, [toWriteText]);
 
+  /** An update asked while the app's own runs: it says why nothing happens yet. */
+  const waitingText = isPending && otherUpdate !== null ? t.chronicle.waitingOther(otherUpdate) : "";
+  useEffect(() => {
+    if (waitingText) setAnnouncement(waitingText);
+  }, [waitingText]);
+
   // The buttons that had focus vanish while writing: give keyboard users a landmark back.
   useEffect(() => {
     if (!isRunning && (document.activeElement === document.body || document.activeElement === null)) {
@@ -493,13 +499,10 @@ export function ChronicleScreen({
               <button className="danger" onClick={stop} disabled={isStopping}>{t.chronicle.stop}</button>
             ) : (
               <>
-                <button onClick={() => runUpdate(false)} disabled={otherUpdate !== null}>{t.chronicle.update}</button>
-                <button
-                  className="ghost"
-                  aria-haspopup="dialog"
-                  onClick={() => setConfirmFull(true)}
-                  disabled={otherUpdate !== null}
-                >
+                {/* Never disabled, which would drop the focus when an update of the app's own
+                    starts: asked meanwhile, the update waits for it (`pending`). */}
+                <button onClick={() => runUpdate(false)}>{t.chronicle.update}</button>
+                <button className="ghost" aria-haspopup="dialog" onClick={() => setConfirmFull(true)}>
                   {t.chronicle.regenerate}
                 </button>
                 {io.saveMarkdownAs && (
@@ -558,7 +561,7 @@ export function ChronicleScreen({
         )}
         {isAutoUpdate && isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
         {toWriteText && <p className="status" aria-hidden="true">{toWriteText}</p>}
-        {isPending && otherUpdate !== null && <p className="status">{t.chronicle.waitingOther(otherUpdate)}</p>}
+        {waitingText && <p className="status" aria-hidden="true">{waitingText}</p>}
       </div>
 
       {isWriting ? (

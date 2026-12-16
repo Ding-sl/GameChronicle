@@ -70,8 +70,9 @@ silence: a first chronicle is only written from its screen. The notification are
 begun (`backgroundParty`), through the chronicle on screen when it shows that party
 (`ChronicleHandle`). The queue holds one request per game: the icon's and a closed game's
 make one, which writes if the chronicle has begun and copies the saves otherwise. One update at a time: these wait for the chronicle's
-own update and for imports, and the chronicle on screen waits for them (its buttons are
-unavailable, an automatic update runs once they end); they lock navigation like it and show
+own update and for imports, and the chronicle on screen waits for them (an update asked
+or started there meanwhile runs once they end, and says so; its buttons stay enabled, so the
+focus stays on them); they lock navigation like it and show
 in `BackgroundBar`; a party being written this way opens once it is done. The icon's tooltip
 follows whichever update runs. "Quitter" during an import quits once the import has ended.
 
