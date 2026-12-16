@@ -377,6 +377,8 @@ export function SettingsScreen({
                   onChange={(e) => {
                     const chosen = SERVICE_IDS.find((id) => id === e.target.value);
                     if (chosen) setService(chosen);
+                    // The models of the previous server are no longer shown: no longer searched.
+                    setListedModels([]);
                     setError(null);
                   }}
                 >

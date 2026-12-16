@@ -219,10 +219,11 @@ export function ChronicleScreen({
 
   const runUpdate = useCallback(
     async (full: boolean, mode: UpdateMode = "write") => {
-      // One update at a time. A copy asked meanwhile, texts asked during a copy, and anything
-      // asked while the app's own update runs come next, as asked.
+      // One update at a time. The game closing meanwhile ("auto" or "copy": its last saves
+      // came after this update's backup), texts asked during a copy, and anything asked while
+      // the app's own update runs come next, as asked.
       const isCopy = mode === "copy";
-      const canWait = isCopy || runningMode.current === "copy";
+      const canWait = mode !== "write" || runningMode.current === "copy";
       if (controller.current && !canWait) return;
       if (controller.current || isOtherRunning.current) {
         return void setPending((current) => mergePending(current, full, mode));
