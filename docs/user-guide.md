@@ -97,7 +97,7 @@ under "Show hidden icons", the arrow next to the clock; it can be dragged out of
 | --- | --- |
 | Click | Shows the window again. |
 | Open (menu) | Same. |
-| Update (menu) | Updates the game played last, as closing it does. |
+| Update (menu) | Writes the chronicle of the game played last, as its own "Update" button does, once it has its first episode. |
 | Quit (menu) | Quits the app. During an update, the window comes back and asks first: quitting stops the update and restores the chronicle. During an import, the app quits once the import has ended. |
 | Tooltip | What the app is writing, or what it last wrote. |
 
