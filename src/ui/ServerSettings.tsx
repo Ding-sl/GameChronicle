@@ -113,6 +113,14 @@ export function ServerSettings({ io, id, settings, isBusy, onChange, onModelsLis
   useEffect(() => {
     currentUrl.current = url;
   }, [url]);
+  /** Gone when another service is chosen: its answers no longer reach the settings. */
+  const isActive = useRef(true);
+  useEffect(() => {
+    isActive.current = true;
+    return () => {
+      isActive.current = false;
+    };
+  }, []);
   const model = settings.model.trim();
   const writer: ServerWriter = { service: id, url: url ?? "", model, contextTokens: settings.contextTokens };
 
@@ -145,7 +153,7 @@ export function ServerSettings({ io, id, settings, isBusy, onChange, onModelsLis
     setFound(t.service.findingModels);
     try {
       const list = await listServerModels(io, writer);
-      if (currentUrl.current !== url) return;
+      if (!isActive.current || currentUrl.current !== url) return;
       setModels(list);
       onModelsListed(list.map((m) => m.id));
       setIsTyped(model !== "" && !list.some((m) => m.id === model));
