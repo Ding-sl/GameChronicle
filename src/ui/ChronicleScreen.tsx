@@ -193,7 +193,11 @@ export function ChronicleScreen({
   /** An update asked while the app's own runs: it says why nothing happens yet. */
   const waitingText = isPending && otherUpdate !== null ? t.chronicle.waitingOther(otherUpdate) : "";
   useEffect(() => {
-    if (waitingText) setAnnouncement(waitingText);
+    if (!waitingText) return;
+    setAnnouncement(waitingText);
+    return () => {
+      setAnnouncement((current) => current === waitingText ? "" : current);
+    };
   }, [waitingText]);
 
   // The buttons that had focus vanish while writing: give keyboard users a landmark back.
