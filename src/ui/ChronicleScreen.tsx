@@ -3,14 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { chapterOf, groupChapters } from "../core/chapters";
 import {
+  countEpisodesToWrite,
   loadView,
   restoreEpisodeVersion,
   UpdateCancelled,
   updateChronicle,
   withChronicle,
+  withEpisodeNote,
   type ChronicleView,
   type EpisodeView,
-  type Progress,
 } from "../core/chronicle";
 import { isServiceError } from "../core/errors";
 import type { Io } from "../core/io";
@@ -24,16 +25,41 @@ import { ChapterSection } from "./ChapterSection";
 import { EpisodeCard } from "./EpisodeCard";
 import { chronicleMarkdown, exportFileName } from "./exportMarkdown";
 import { GameArt } from "./GameArt";
-import { errorText, formatDateTime, formatElapsed, type Messages } from "./i18n";
+import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
 import { Modal } from "./Modal";
+import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
 import { SearchField } from "./SearchField";
 import { TableOfContents } from "./TableOfContents";
 import { TodoSection } from "./TodoSection";
+import type { NoticeTarget, UpdateNotice } from "./updateNotice";
+import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
 import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice } from "./useTodos";
+
+/**
+ * What an update does: "write", asked by the player, writes every text missing; "auto" does
+ * the same on its own, but only copies the saves while the game runs with a model on this
+ * PC, which leaves its power to the game until it closes (checked as it starts, also when it
+ * waited its turn); "copy" only copies them, in silence, for a game written on demand.
+ */
+type UpdateMode = "write" | "auto" | "copy";
+
+/** An update asked while another runs: it runs next. */
+interface Pending {
+  full: boolean;
+  mode: UpdateMode;
+}
+
+const MODE_RANK: Record<UpdateMode, number> = { copy: 0, auto: 1, write: 2 };
+
+/** Updates asked while one runs make one, which does all that any of them asked. */
+function mergePending(current: Pending | null, full: boolean, mode: UpdateMode): Pending {
+  if (!current) return { full, mode };
+  return { full: full || current.full, mode: MODE_RANK[mode] > MODE_RANK[current.mode] ? mode : current.mode };
+}
 
 interface Props {
   io: Io;
@@ -43,31 +69,22 @@ interface Props {
   writer: Writer;
   /** Language new texts are written in. */
   writingLanguage: Language;
-  /** Lets the app lock navigation while an update runs. */
+  /** Texts are written on opening and when the game closes; otherwise only the saves are copied then. */
+  isAutoUpdate: boolean;
+  /** Lets the app lock navigation while an update runs or waits. */
   onBusyChange: (isBusy: boolean) => void;
+  /** The game an update of the app's own is writing, if any: this screen's updates wait for it. */
+  otherUpdate: string | null;
+  /** Each step of this screen's update, then null at its end: the notification area icon says it. */
+  onProgress: (status: ProgressStatus | null) => void;
   /** Opens this game's own settings; `from` gets the focus back. */
   onOpenGameSettings: (from: HTMLElement) => void;
   /** Opens the diagnostics; `from` gets the focus back. */
   onOpenDiagnostics: (from: HTMLElement) => void;
-}
-
-function progressLabel(p: Progress, t: Messages): string {
-  switch (p.step) {
-    case "backup":
-      return t.chronicle.progressBackup;
-    case "episode":
-      return t.chronicle.progressEpisode(p.number, p.total);
-    case "chapter":
-      return t.chronicle.progressChapter(p.number);
-    case "status":
-      return t.chronicle.progressStatus;
-    case "postponed":
-      return t.chronicle.progressPostponed(p.backup.copied);
-    case "done":
-      if (p.written > 0) return t.chronicle.progressDone(p.written, p.backup.copied, formatElapsed(p.durationMs, t));
-      if (p.wroteStatus) return t.chronicle.progressStatusDone(p.backup.copied, formatElapsed(p.durationMs, t));
-      return t.chronicle.progressUpToDate(p.backup.copied);
-  }
+  /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
+  onHandle: (handle: ChronicleHandle | null) => void;
+  /** The Windows notification of an update. */
+  startNotice: (target: NoticeTarget) => UpdateNotice;
 }
 
 /** When anything was last written for this character (an episode or "Statut"). */
@@ -78,7 +95,21 @@ function lastWrittenMs(chronicle: Chronicle): number | null {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
-export function ChronicleScreen({ io, game, characterId, writer, writingLanguage, onBusyChange, onOpenGameSettings, onOpenDiagnostics }: Props) {
+export function ChronicleScreen({
+  io,
+  game,
+  characterId,
+  writer,
+  writingLanguage,
+  isAutoUpdate,
+  onBusyChange,
+  otherUpdate,
+  onProgress,
+  onOpenGameSettings,
+  onOpenDiagnostics,
+  onHandle,
+  startNotice,
+}: Props) {
   const { language, t } = useI18n();
   const [view, setView] = useState<ChronicleView | null>(null);
   const [notes, setNotes] = useState<Notes>({});
@@ -86,10 +117,18 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
   const latestNotes = useRef<Notes>({});
   const savingNotes = useRef<Promise<void>>(Promise.resolve());
   const [status, setStatus] = useState<string | null>(null);
+  /** An update that writes, or waits for the game to close: the screen shows it and offers Stop. */
   const [isRunning, setIsRunning] = useState(false);
+  /** A copy of the saves only: the screen stays as it is, and an update asked meanwhile runs next. */
+  const [isCopying, setIsCopying] = useState(false);
+  const runningMode = useRef<UpdateMode | null>(null);
   /** True once the model is writing: the chronicle is then hidden behind the work screen. */
   const [isWriting, setIsWriting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  /** An update asked while the app's own, or a copy, was running (opening, game closed, icon): it runs next. */
+  const [pending, setPending] = useState<Pending | null>(null);
+  const isPending = pending !== null;
+  const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
   const [confirmFull, setConfirmFull] = useState(false);
   /** Episodes the user opened or closed; the others follow the default (only the latest open). */
@@ -106,6 +145,8 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
     { episodes: {}, chapters: {} },
   );
   const started = useRef(false);
+  /** The party's name, for the notifications; known once its saves are read. */
+  const partyName = useRef("");
   const controller = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   /** Safe choice of the confirmation: it gets the focus when the dialog opens. */
@@ -117,26 +158,47 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
   const loadTodos = todos.load;
 
   const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
+  /**
+   * What "Mettre à jour" would write, whatever the setting (turning it on writes nothing by
+   * itself); left out while an update runs or waits.
+   */
+  const toWrite = view && !isRunning && !isPending ? countEpisodesToWrite(view.episodes) : 0;
+  const toWriteText = toWrite > 0 ? t.chronicle.toWrite(toWrite) : "";
 
-  useEffect(() => onBusyChange(isRunning), [isRunning, onBusyChange]);
+  // Waiting counts as busy: the app's next update must not start before this one.
+  useEffect(() => onBusyChange(isRunning || isCopying || isPending), [isRunning, isCopying, isPending, onBusyChange]);
+
+  useEffect(() => {
+    isOtherRunning.current = otherUpdate !== null;
+  }, [otherUpdate]);
+
+  useEffect(() => () => onProgress(null), [onProgress]);
+
+  /** The view of the latest render, for the note saves chained below. */
+  const latestView = useRef<ChronicleView | null>(null);
+  useEffect(() => {
+    latestView.current = view;
+    if (view) partyName.current = view.character.name;
+  }, [view]);
 
   useEffect(() => {
     if (hasUnreadable) setAnnouncement(t.chronicle.unreadable);
   }, [hasUnreadable, t]);
 
-  // Ctrl+F goes to the chronicle's own search rather than the browser's.
+  // After opening, a copy or a note edited: the count is said, the visible line being hidden from screen readers.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
-      const search = document.getElementById("chronicle-search");
-      if (!(search instanceof HTMLInputElement) || search.closest("[hidden]")) return;
-      e.preventDefault();
-      search.focus();
-      search.select();
+    if (toWriteText) setAnnouncement(toWriteText);
+  }, [toWriteText]);
+
+  /** An update asked while the app's own runs: it says why nothing happens yet. */
+  const waitingText = isPending && otherUpdate !== null ? t.chronicle.waitingOther(otherUpdate) : "";
+  useEffect(() => {
+    if (!waitingText) return;
+    setAnnouncement(waitingText);
+    return () => {
+      setAnnouncement((current) => current === waitingText ? "" : current);
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [waitingText]);
 
   // The buttons that had focus vanish while writing: give keyboard users a landmark back.
   useEffect(() => {
@@ -145,54 +207,7 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
     }
   }, [isRunning]);
 
-  const runUpdate = useCallback(
-    async (full: boolean, isBackupOnly = false) => {
-      if (controller.current) return;
-      const abort = new AbortController();
-      controller.current = abort;
-      setIsRunning(true);
-      setError(null);
-      try {
-        const next = await updateChronicle(io, game, characterId, {
-          full,
-          isBackupOnly,
-          writer,
-          language: writingLanguage,
-          signal: abort.signal,
-          onProgress: (p) => {
-            setStatus(progressLabel(p, t));
-            setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
-          },
-        });
-        setView(next);
-      } catch (e) {
-        if (e instanceof UpdateCancelled) {
-          setStatus(errorText(t, e));
-          setView(await loadView(io, game, characterId, writingLanguage));
-        } else {
-          setError(e);
-          setStatus(null);
-        }
-      } finally {
-        controller.current = null;
-        setIsRunning(false);
-        setIsWriting(false);
-        setIsStopping(false);
-      }
-    },
-    [io, game, characterId, writer, writingLanguage, t],
-  );
-
-  // The game closing while the chronicle is open: write its last session right away.
-  const isGameRunning = useGameExit(io, game.processNames, () => void runUpdate(false));
-
-  const stop = () => {
-    setIsStopping(true);
-    setStatus(t.chronicle.stopping);
-    controller.current?.abort();
-  };
-
-  /** A model on this PC would slow down the running game: its texts wait for the game to close. */
+  /** A model on this PC would slow down the running game: an automatic update waits for it to close. */
   const mustWaitForGame = useCallback(async () => {
     if (!isLocalWriter(writer) || !io.isProcessRunning || !game.processNames?.length) return false;
     try {
@@ -202,19 +217,112 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
     }
   }, [io, game, writer]);
 
+  const runUpdate = useCallback(
+    async (full: boolean, mode: UpdateMode = "write") => {
+      // One update at a time. The game closing meanwhile ("auto" or "copy": its last saves
+      // came after this update's backup), texts asked during a copy, and anything asked while
+      // the app's own update runs come next, as asked.
+      const isCopy = mode === "copy";
+      const canWait = mode !== "write" || runningMode.current === "copy";
+      if (controller.current && !canWait) return;
+      if (controller.current || isOtherRunning.current) {
+        return void setPending((current) => mergePending(current, full, mode));
+      }
+      const abort = new AbortController();
+      controller.current = abort;
+      runningMode.current = mode;
+      setIsRunning(!isCopy);
+      setIsCopying(isCopy);
+      setPending(null);
+      setError(null);
+      // A copy writes nothing: no notification, and the screen says nothing once it is done.
+      const notice = isCopy
+        ? null
+        : startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
+      try {
+        const isWaiting = mode === "auto" && (await mustWaitForGame());
+        const next = await updateChronicle(io, game, characterId, {
+          full,
+          isBackupOnly: isCopy || isWaiting,
+          writer,
+          language: writingLanguage,
+          signal: abort.signal,
+          onProgress: (p) => {
+            if (isCopy) return void (p.step === "backup" && setStatus(progressLabel(p, t)));
+            onProgress({ kind: "progress", game: game.name, progress: p });
+            notice?.progress(p);
+            setStatus(progressLabel(p, t));
+            setIsWriting(p.step === "episode" || p.step === "chapter" || p.step === "status");
+          },
+        });
+        setView(next);
+      } catch (e) {
+        if (e instanceof UpdateCancelled) {
+          notice?.cancelled();
+          setStatus(errorText(t, e));
+          setView(await loadView(io, game, characterId, writingLanguage));
+        } else {
+          notice?.failed(e);
+          setError(e);
+          setStatus(null);
+        }
+      } finally {
+        // A copy has nothing to stop or restore: the screen says nothing once it is over.
+        if (isCopy) setStatus(null);
+        controller.current = null;
+        runningMode.current = null;
+        onProgress(null);
+        setIsRunning(false);
+        setIsCopying(false);
+        setIsWriting(false);
+        setIsStopping(false);
+      }
+    },
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame],
+  );
+
+  // The game closing while the chronicle is open: write its last session right away, or
+  // only copy its saves when the chronicle is written on demand.
+  const isGameRunning = useGameExit(
+    io,
+    game.processNames,
+    () => void runUpdate(false, isAutoUpdate ? "auto" : "copy"),
+  );
+
+  const stop = useCallback(() => {
+    setPending(null);
+    if (!controller.current) return;
+    setIsStopping(true);
+    setStatus(t.chronicle.stopping);
+    controller.current.abort();
+  }, [t]);
+
+  useEffect(() => {
+    onHandle({ gameId: game.id, characterId, update: () => void runUpdate(false), stop });
+    return () => onHandle(null);
+  }, [game.id, characterId, runUpdate, stop, onHandle]);
+
+  // The app's own update, or the copy, is over: the one that waited runs now.
+  useEffect(() => {
+    if (pending === null || otherUpdate !== null || isRunning || isCopying) return;
+    void runUpdate(pending.full, pending.mode);
+  }, [pending, otherUpdate, isRunning, isCopying, runUpdate]);
+
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in development
     started.current = true;
     loadView(io, game, characterId, writingLanguage)
       .then(async (v) => {
+        partyName.current = v.character.name;
         setView(v);
         latestNotes.current = v.notes;
         setNotes(v.notes);
         loadTodos(v.todos);
-        await runUpdate(false, await mustWaitForGame());
+        // Written on demand: the saves are copied all the same, so none is lost meanwhile.
+        await runUpdate(false, isAutoUpdate ? "auto" : "copy");
       })
       .catch(showError);
-  }, [io, game, characterId, writingLanguage, runUpdate, mustWaitForGame, loadTodos, showError]);
+  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, showError]);
 
   const restoreVersion = async (episode: EpisodeView, index: number) => {
     try {
@@ -243,6 +351,18 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
     setNotes(next);
     savingNotes.current = savingNotes.current
       .then(() => saveNotes(io, game.id, characterId, next))
+      // The note is part of the episode's material: it may now need writing again.
+      .then(async () => {
+        const ep = latestView.current?.episodes.find((e) => e.id === episodeId);
+        if (!ep) return;
+        const { sourceHash } = await withEpisodeNote(ep, text);
+        setView((current) => current && {
+          ...current,
+          episodes: current.episodes.map((e) =>
+            e.id === episodeId && !(e.isUnreadable && e.text) ? { ...e, sourceHash, isOutdated: e.text?.sourceHash !== sourceHash } : e,
+          ),
+        });
+      })
       .catch(showError);
     return savingNotes.current;
   };
@@ -384,6 +504,8 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
               <button className="danger" onClick={stop} disabled={isStopping}>{t.chronicle.stop}</button>
             ) : (
               <>
+                {/* Never disabled, which would drop the focus when an update of the app's own
+                    starts: asked meanwhile, the update waits for it (`pending`). */}
                 <button onClick={() => runUpdate(false)}>{t.chronicle.update}</button>
                 <button className="ghost" aria-haspopup="dialog" onClick={() => setConfirmFull(true)}>
                   {t.chronicle.regenerate}
@@ -442,7 +564,9 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
             <button className="link" onClick={(e) => onOpenDiagnostics(e.currentTarget)}>{t.diagnostics.open}</button>
           </>
         )}
-        {isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+        {isAutoUpdate && isGameRunning && !isRunning && <p className="status">{t.chronicle.gameRunning(game.name)}</p>}
+        {toWriteText && <p className="status" aria-hidden="true">{toWriteText}</p>}
+        {waitingText && <p className="status" aria-hidden="true">{waitingText}</p>}
       </div>
 
       {isWriting ? (
@@ -460,7 +584,14 @@ export function ChronicleScreen({ io, game, characterId, writer, writingLanguage
           {/* Sidebar, then the story: the order keyboard and screen reader users meet them
               in, also when the sidebar goes above "Statut" on a narrow window. */}
           <div className="chronicle-sidebar">
-            <SearchField query={query} onChange={changeQuery} resultText={resultText} />
+            <SearchField
+              id="chronicle-search"
+              label={t.search.label}
+              help={t.search.help}
+              query={query}
+              onChange={changeQuery}
+              resultText={resultText}
+            />
             <TableOfContents
               chapters={chapters}
               chapterTexts={chronicle.chapters}

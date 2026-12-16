@@ -42,18 +42,26 @@ being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
 "Games" (the hub) and "Settings". Secondary actions are icons: their label shows on
-hover and on keyboard focus. Opening a chronicle:
+hover and on keyboard focus. An update of a chronicle:
 
 1. copies the playthrough's new saves and dialogue histories to the backup folder;
 2. splits the saves into sessions and episodes;
 3. asks Claude (or the service chosen) to write the missing or outdated episodes, the
    summary of each complete chapter (ten episodes), then "Status".
 
-The same update runs when the game closes while the chronicle is open.
+By default, a chronicle is only written when you press "Update": opening it, or closing its
+game, only copies the new saves (step 1), so none is lost meanwhile, and a line above the
+chronicle says how many episodes are left to write. "Update the chronicle automatically",
+in a game's settings, makes its chronicles write themselves: the whole update then runs
+when a chronicle opens and when you close the game, whichever screen is shown, even with
+the window minimized or hidden: the app watches every enabled game while it runs. Without
+its chronicle on screen, the app continues the playthrough of the game's latest save, and
+only once that chronicle has its first episode: a whole new chronicle is only written from
+its own screen, but its saves are copied all the same. A line above every screen says what is being written and has a Stop button.
 
 | Control | Effect |
 | --- | --- |
-| Update | Same as opening: backup, then only what changed is rewritten. |
+| Update | Backup, then only what changed is rewritten. |
 | Regenerate all | Rewrites every episode and chapter summary (asks for confirmation, with the number of texts to write). |
 | Export (icon) | Saves the chronicle as a Markdown file, where you choose. |
 | Stop | Shown while writing: stops the call under way and restores the chronicle as it was. |
@@ -62,10 +70,10 @@ The same update runs when the game closes while the chronicle is open.
 | To do | The player's own to-do list for this playthrough ("sell the golden claw"). A task can be linked to an episode (the latest one by default) and is then also listed on that episode's card. Never sent to the writing service, never changed by an update. |
 | Add a task (icon) | On an episode card: new task linked to that episode. |
 | Add to tasks | Next to each open thread of "Status": copies it into the to-do list. |
-| Ctrl+F | In a chronicle: goes to its search. |
-| Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. |
+| Ctrl+F | In a chronicle or the settings: goes to its search. |
+| Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), what the window's close button does (see below), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. "Quick access", beside the settings (above them in a narrow window), leads to each section; Save and Cancel stay at the bottom of the window. "Search the settings", at the top, keeps only the settings whose title, explanation or choices have a word starting with each word typed, case and accents aside ("notif" finds "notification"); a section whose title matches stays whole, and the notifications, the writing service, the diagnostics and "About" count as one block each. A change made to a setting the search hides is kept and saved; when a field must be corrected before saving, the search is cleared so that it shows. |
 | About | At the bottom of the settings: the app's version, its licence, and links to the project's pages (new versions, reporting a problem, contributing). |
-| Game settings (icon) | On a game's hub tile, its page or its chronicle: that game's folders (saves, backups), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). |
+| Game settings (icon) | On a game's hub tile, its page or its chronicle: whether that game's chronicles update automatically (off by default, see above), its folders (saves, backups), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). |
 | Open in File Explorer (icon) | On the hub: opens the game's install folder, when it exists on the PC. |
 | Enable / Disable (icons) | On the hub: move a game between Enabled and Available. A disabled game keeps all its data. |
 | Delete (icon) | On the hub: sends a game's chronicles, notes, tasks and caches (and, if ticked, its save copies) to the recycle bin after a confirmation that offers an export first. The game then waits in the "Removed" tab, where "Put back" makes it available again. |
@@ -76,6 +84,39 @@ While episodes are being written, the chronicle is hidden behind a work screen a
 other control is locked.
 
 The app only reads the game folders, so it can run while the game is open.
+
+### Keeping the app next to the clock
+
+The minimize button sends the app to the taskbar, as usual. To keep it out of the way while
+you play, tick "The close button hides the app in the notification area" in the settings:
+the close button then hides the window, out of the taskbar too, and the app keeps running
+with an icon in the notification area, next to the clock. On Windows 11 the icon may be
+under "Show hidden icons", the arrow next to the clock; it can be dragged out of it.
+
+| On the icon | Effect |
+| --- | --- |
+| Click | Shows the window again. |
+| Open (menu) | Same. |
+| Update (menu) | Writes the chronicle of the game played last, as its own "Update" button does, once it has its first episode. |
+| Quit (menu) | Quits the app. During an update, the window comes back and asks first: quitting stops the update and restores the chronicle. During an import, the app quits once the import has ended. |
+| Tooltip | What the app is writing, or what it last wrote. |
+
+Launching the app again while it runs only brings its window back.
+
+### Windows notifications
+
+When the app's window is out of sight (hidden next to the clock, minimized, or behind
+another window), Windows notifications tell how an update goes: one appears when it starts,
+with a progress bar, and is replaced at the end by what was written ("Skyrim — Brynja:
+2 episodes written") or by the reason it failed. Nothing of the story itself is in them.
+Clicking one brings the window back on that chronicle. While the window is in view, the
+screen says it all and no notification appears.
+
+The "Windows notifications" settings turn each of the three on or off (start, chronicle
+updated, failure), send a test notification, and open Windows' own notification settings.
+Windows only shows the notifications of the installed app, started from its shortcut; if
+the test shows nothing, the message under the button says why, and Windows' settings may
+have Game Chronicle's notifications turned off, or "Do not disturb" on.
 
 ## Writing service
 
@@ -92,7 +133,8 @@ model answers. "Context size" must match what the server is set to: a session th
 does not fit is summed up in several goes first. How good the recap is depends on the
 model.
 
-With a model on the PC, nothing leaves it, and the recap waits for the game to close.
+With a model on the PC, nothing leaves it, and an automatic update waits for the game to
+close before writing; "Update" writes at once.
 Any other server receives the dialogue, progress and notes of the playthroughs: the app asks
 before saving. Access keys are kept in Windows' credential store (Credential Manager),
 never in the files below.

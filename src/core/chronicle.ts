@@ -88,6 +88,11 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined): Promise
 /** An episode waiting for its material to be read is not part of the story yet. */
 const isWaiting = (ep: EpisodeView) => ep.isUnreadable === true && !ep.text;
 
+/** Episodes the next update writes: missing or outdated, with readable material. */
+export function countEpisodesToWrite(episodes: EpisodeView[]): number {
+  return episodes.filter((ep) => ep.isOutdated && !ep.isUnreadable).length;
+}
+
 async function statusHash(episodes: EpisodeView[]): Promise<string> {
   return sha256(
     JSON.stringify({
@@ -207,6 +212,13 @@ export async function loadView(
     orphanNotes: Object.entries(notes).filter(([id, note]) => !ids.has(id) && note.trim() !== ""),
     isStatusOutdated: chronicle.status?.sourceHash !== (await statusHash(episodes)),
   };
+}
+
+/** The episode once its note changed: the note is part of its material, as in `loadView`. */
+export async function withEpisodeNote(ep: EpisodeView, note: string): Promise<EpisodeView> {
+  if (ep.isUnreadable && ep.text) return ep;
+  const sourceHash = await episodeHash(ep, note);
+  return { ...ep, sourceHash, isOutdated: ep.text?.sourceHash !== sourceHash };
 }
 
 /** The view with another version of the stored texts (after a restore). */

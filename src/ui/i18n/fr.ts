@@ -13,6 +13,34 @@ export const fr = {
     games: "Jeux",
     settings: "Paramètres",
   },
+  tray: {
+    open: "Ouvrir",
+    quit: "Quitter",
+  },
+  quit: {
+    title: "Quitter Game Chronicle ?",
+    text: "Une chronique est en cours de mise à jour. Quitter l'arrête et remet la chronique comme elle était.",
+    keep: "Continuer la mise à jour",
+    confirm: "Arrêter et quitter",
+    stopping: "Arrêt de la mise à jour avant de quitter…",
+    afterImport: "Fin de l'import avant de quitter…",
+  },
+  background: {
+    about: (game: string, text: string) => `${game} : ${text}`,
+    nothing: (game: string | null) =>
+      game ? `${game} : aucune chronique commencée à mettre à jour.` : "Aucun jeu activé n'a encore de sauvegarde.",
+    wait: (game: string) => `La chronique de ${game} est en cours de mise à jour ; elle s'affichera à la fin.`,
+  },
+  notices: {
+    title: (game: string, party: string) => `${game} — ${party}`,
+    started: "Mise à jour de la chronique…",
+    done: (written: number) => count(written, "1 épisode rédigé", `${written} épisodes rédigés`),
+    statusDone: "« Statut » réécrit",
+    upToDate: "Chronique déjà à jour",
+    postponed: "Le récit s'écrira à la fermeture du jeu",
+    failed: (reason: string) => `La mise à jour a échoué : ${reason}`,
+    testBody: "Les notifications de Game Chronicle s'affichent bien.",
+  },
   common: {
     save: "Enregistrer",
     cancel: "Annuler",
@@ -163,7 +191,10 @@ export const fr = {
     export: "Exporter",
     exportAria: "Exporter la chronique en Markdown",
     exported: (path: string) => `Chronique exportée : ${path}`,
+    toWrite: (n: number) =>
+      count(n, "1 épisode reste à écrire : « Mettre à jour » le rédige.", `${n} épisodes restent à écrire : « Mettre à jour » les rédige.`),
     gameRunning: (game: string) => `${game} est lancé : la chronique se mettra à jour quand tu le fermeras.`,
+    waitingOther: (game: string) => `Cette mise à jour attend la fin de celle de ${game}.`,
     unreadable:
       "Une partie de ce que racontent tes sauvegardes n'a pas pu être lue. Les épisodes concernés restent tels quels jusqu'à ce que la lecture réussisse.",
     regenerateWarning: "Tous les épisodes seront réécrits. Tes notes ne sont jamais modifiées.",
@@ -312,6 +343,32 @@ export const fr = {
     modelOtherHelp: "Alias ou identifiant complet, par ex. claude-opus-5-5.",
     modelId: "Identifiant du modèle",
     modelRequired: "Indique un modèle.",
+    quickAccess: "Accès rapide",
+    window: "Fenêtre",
+    closeToTray: "La croix cache l'application dans la zone de notification",
+    closeToTrayHelp:
+      "Au lieu de quitter, la croix range Game Chronicle près de l'horloge ; elle continue de suivre tes jeux quand tu les fermes. Un clic sur son icône rouvre la fenêtre, et son menu permet de mettre à jour ou de quitter. Sous Windows 11, l'icône peut se trouver dans « Afficher les icônes cachées », la flèche à côté de l'horloge.",
+    notifications: "Notifications Windows",
+    notificationsHelp:
+      "Elles s'affichent quand la fenêtre de Game Chronicle n'est pas sous tes yeux : cachée, réduite ou derrière une autre fenêtre. Un clic sur l'une d'elles ouvre la chronique concernée.",
+    noticeKinds: {
+      started: "Début d'une mise à jour, avec sa progression",
+      done: "Chronique mise à jour",
+      failed: "Échec d'une mise à jour",
+    },
+    noticeTest: "Envoyer une notification d'essai",
+    noticeNotSent: "Windows n'a pas accepté la notification d'essai.",
+    noticeSent: "Notification envoyée. Si elle n'apparaît pas, vérifie les paramètres de notification de Windows.",
+    noticeStates: {
+      disabledForApp: "Windows bloque les notifications de Game Chronicle : active-les dans ses paramètres de notification.",
+      disabledForUser: "Les notifications sont désactivées dans Windows pour toutes les applications.",
+      disabledByPolicy: "Un administrateur a désactivé les notifications sur ce PC.",
+      unavailable: "Windows n'affiche les notifications que pour l'application installée, lancée depuis son raccourci.",
+    },
+    windowsNotifications: "Paramètres de notification de Windows",
+    searchLabel: "Rechercher dans les paramètres",
+    searchHelp: "Les mots qui commencent par le texte tapé, dans les titres, explications et choix des réglages, sans tenir compte des majuscules ni des accents. Raccourci : Ctrl + F.",
+    searchNone: (query: string) => `Aucun réglage ne correspond à « ${query} ».`,
   },
   service: {
     title: "Service d'écriture",
@@ -461,6 +518,10 @@ export const fr = {
     intro:
       "Les dossiers que l'application lit et où elle copie les sauvegardes de ce jeu. Ne les change que si ton installation diffère de l'emplacement habituel.",
     leaveEmpty: (defaultValue: string) => `Laisse vide pour garder la valeur par défaut : ${defaultValue}`,
+    updates: "Mise à jour",
+    autoUpdate: "Mettre à jour la chronique automatiquement",
+    autoUpdateHelp:
+      "Le récit s'écrit à l'ouverture d'une chronique et à la fermeture du jeu. Sinon, il ne s'écrit que lorsque tu appuies sur « Mettre à jour ». Les sauvegardes sont copiées dans les deux cas.",
   },
   transfer: {
     title: "Sauvegarde des données",

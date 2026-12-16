@@ -15,10 +15,17 @@
  *             (config.json is rewritten, the hub ends as it was)
  *   trash     create a throwaway folder in the app data, send it to the recycle bin, and
  *             check that deleting or writing outside the allowed places is refused
- *   control   open CONTROL Resonant's first save slot from the hub, let its
- *             update run (real Claude calls for the episodes to write), audit, print it
+ *   control   open CONTROL Resonant's first save slot from the hub, press "Mettre à jour"
+ *             and let it run (real Claude calls for the episodes to write), audit, print it
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
+ *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
+ *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
+ *             narrow window, where it goes above the sections; leaves without saving
+ *   settingssearch  open the app settings, Ctrl+F, search a choice's name, a section's
+ *             title and a word found nowhere: what stays, the marks, the quick access, the
+ *             announcement; audit and screenshot in the temp folder; Escape; leaves without
+ *             saving
  *   about     read the "À propos" card of the settings, audit, screenshot in the temp folder
  *             (its links are not followed: they would open the browser)
  *   diagnostics  open the diagnostics from the app settings, run them (one short real Claude
@@ -32,6 +39,16 @@
  *             as it was; todos.json is rewritten)
  *   language  switch the interface to English, audit, switch back (config.json is
  *             rewritten with both languages set explicitly)
+ *   tray      tick "La croix cache l'application…" in the settings, close the window (a
+ *             WM_CLOSE message, as Windows sends for the close button: no input simulated),
+ *             check the app runs on hidden, launch it again and check the window comes
+ *             back and the second launch ends, untick and save, then "Quitter" as the
+ *             icon's menu asks it (config.json is rewritten with the option unset)
+ *   notifications  read the "Notifications Windows" settings, audit, send a test notification
+ *             (it shows on the desktop) and print what the settings say of it, check that a
+ *             malformed tag is refused, then minimize and restore the window (window
+ *             messages, no input simulated) and print whether the page knows it is out of
+ *             view; leaves the settings without saving
  *   appearance  light theme, frost palette and the largest text size, then dark theme,
  *             blood palette and the smallest text size: audit, layout and a screenshot in
  *             the temp folder for each, then the previous choices back (config.json is
@@ -39,7 +56,7 @@
  *
  * Needs a release build (npx tauri build --no-bundle). Uses the real app data.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -115,6 +132,35 @@ function connect(page) {
   return { ws, logs, send, evaluate, waitFor, click, opened };
 }
 
+/**
+ * Asks Windows about the app's main window, or sends it WM_CLOSE (what the close button
+ * does); no keyboard or mouse input. Returns "visible", "hidden", "closed" or "none".
+ */
+function appWindow(pid, action) {
+  const script = `
+    Add-Type -Namespace Smoke -Name W -MemberDefinition '
+      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+      public delegate bool EnumProc(IntPtr h, IntPtr p);
+      [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr p);
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+    '
+    $found = [IntPtr]::Zero
+    [Smoke.W]::EnumWindows({ param($h, $p)
+      $owner = 0; [void][Smoke.W]::GetWindowThreadProcessId($h, [ref]$owner)
+      $title = New-Object System.Text.StringBuilder 256; [void][Smoke.W]::GetWindowText($h, $title, 256)
+      if ($owner -eq ${pid} -and $title.ToString() -eq 'Game Chronicle') { $script:found = $h; return $false }
+      return $true }, [IntPtr]::Zero) | Out-Null
+    if ($found -eq [IntPtr]::Zero) { 'none' }
+    elseif ('${action}' -eq 'close') { [void][Smoke.W]::PostMessage($found, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); 'closed' }
+    elseif ('${action}' -eq 'minimize') { [void][Smoke.W]::PostMessage($found, 0x112, [IntPtr]0xF020, [IntPtr]::Zero); 'minimized' }
+    elseif ('${action}' -eq 'restore') { [void][Smoke.W]::PostMessage($found, 0x112, [IntPtr]0xF120, [IntPtr]::Zero); 'restored' }
+    elseif ([Smoke.W]::IsWindowVisible($found)) { 'visible' } else { 'hidden' }`;
+  const out = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
+  return (out.stdout || out.stderr).trim();
+}
+
 const BUTTON_STATE = `JSON.stringify([...document.querySelectorAll('button')]
   .map((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) + (b.disabled ? ' [disabled]' : '')))`;
 
@@ -145,13 +191,26 @@ const HUB_READY = `!!document.querySelector('.hub') && !document.querySelector('
 /** A game's page with its parties loaded (or none found). */
 const PARTIES_OR_CHRONICLE = `!!document.querySelector('.character, .chronicle-header') || document.body.innerText.includes('Aucune sauvegarde')`;
 
+/** The chronicle on screen with nothing under way: its "Mettre à jour" button is back and the menu unlocked. */
+const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.disabled) && !document.getElementById('nav-settings')?.disabled`;
+
+/**
+ * Until the chronicle on screen is idle, its update on opening (or copy of the saves) done.
+ * Checked twice: that update may start just after the chronicle shows.
+ */
+async function waitChronicleIdle(app, timeoutMs = 120_000) {
+  if (!(await app.waitFor(CHRONICLE_IDLE, timeoutMs))) return false;
+  await wait(1_500);
+  return app.waitFor(CHRONICLE_IDLE, timeoutMs);
+}
+
 /** The app opens on the hub: Skyrim, then its default partie, until the update ends. */
 async function openDefaultChronicle(app) {
   await app.waitFor(`!!document.querySelector('.hub')`);
   await app.evaluate(`document.getElementById('game-skyrim-se')?.click()`);
   await app.waitFor(PARTIES_OR_CHRONICLE, 60_000);
   await app.evaluate(`(document.querySelector('.character.is-default') ?? document.querySelector('.character'))?.click()`);
-  return app.waitFor(`document.body.innerText.includes('Chronique à jour')`, 120_000);
+  return waitChronicleIdle(app);
 }
 
 /** From the chronicle: the game settings icon of its header. */
@@ -482,6 +541,9 @@ const scenarios = {
     console.log("characters:", await app.evaluate(`[...document.querySelectorAll('.character')].map((b) => b.innerText.replace(/\\s+/g, ' ')).join(' | ')`));
     console.log("audit characters:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
     await app.evaluate(`document.querySelector('.character')?.click()`);
+    // Opening may only copy the saves (automatic update off): "Mettre à jour" writes.
+    console.log("opened:", await waitChronicleIdle(app, 600_000));
+    console.log("update:", await app.click("Mettre à jour"));
     // Done when the status says the chronicle is up to date or how many texts were written.
     console.log("updated:", await app.waitFor(`/Chronique à jour|rédigés? en/.test(document.body.innerText) || !!document.querySelector('.error')`, 600_000));
     console.log("audit chronicle:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
@@ -645,8 +707,8 @@ const scenarios = {
     console.log(await app.evaluate(`document.querySelector('.settings')?.innerText`));
     console.log("save:", await app.click("Enregistrer"));
     console.log("back to chronicle:", await app.waitFor(`!!document.querySelector('.where-now')`));
-    // Saving rebuilds the game modules, which re-runs the auto update: let it finish.
-    await app.waitFor(`document.body.innerText.includes('Chronique à jour')`);
+    // Saving rebuilds the game modules, which may re-run the update on opening: let it finish.
+    await waitChronicleIdle(app);
     console.log("open game settings:", await openGameSettings(app));
     console.log(await app.evaluate(`document.querySelector('.settings')?.innerText`));
     console.log("save:", await app.click("Enregistrer"));
@@ -875,7 +937,7 @@ const scenarios = {
     await wait(300);
     await shoot("game-page-filter");
     await app.evaluate(`(document.querySelector('.character.is-default') ?? document.querySelector('.character'))?.click()`);
-    console.log("chronicle opened:", await app.waitFor(`document.body.innerText.includes('Chronique à jour')`, 120_000));
+    console.log("chronicle opened:", await waitChronicleIdle(app));
     await wait(500);
     await shoot("chronicle");
   },
@@ -938,6 +1000,184 @@ const scenarios = {
     console.log("screenshot:", file);
   },
 
+  async quickaccess(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    await app.evaluate(`${NAV_SETTINGS}.click()`);
+    await app.waitFor(`!!document.querySelector('.settings-nav')`);
+    const LAYOUT = `(() => {
+      const nav = document.querySelector('.settings-nav').getBoundingClientRect();
+      const main = document.querySelector('.settings-main').getBoundingClientRect();
+      const bar = document.querySelector('.settings-actions').getBoundingClientRect();
+      const menu = document.querySelector('.bottom-nav').getBoundingClientRect();
+      return JSON.stringify({
+        width: innerWidth,
+        isBeside: nav.right <= main.left,
+        isAbove: nav.bottom <= main.top,
+        barAboveMenu: Math.round(menu.top - bar.bottom),
+        // What Tab scrolling keeps clear at the bottom, against the bar and the menu.
+        scrollPadding: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        barAndMenu: Math.round(bar.height + menu.height) + 'px',
+        smallestLink: Math.min(...[...document.querySelectorAll('.settings-nav button')].map((b) => Math.round(b.getBoundingClientRect().height))),
+      });
+    })()`;
+    // Each link: the section at the top of the window, holding the focus, the actions in view.
+    const visit = async () => {
+      const links = JSON.parse(await app.evaluate(`JSON.stringify([...document.querySelectorAll('.settings-nav button')].map((b) => b.textContent))`));
+      for (const [i, link] of links.entries()) {
+        await app.evaluate(`document.querySelectorAll('.settings-nav button')[${i}].click()`);
+        await wait(200);
+        console.log(link, await app.evaluate(`JSON.stringify({
+          focus: document.activeElement?.id,
+          top: Math.round(document.activeElement?.getBoundingClientRect().top),
+          nav: Math.round(document.querySelector('.settings-nav').getBoundingClientRect().top),
+          bar: Math.round(innerHeight - document.querySelector('.settings-actions').getBoundingClientRect().bottom),
+        })`));
+      }
+    };
+    console.log("layout:", await app.evaluate(LAYOUT));
+    await visit();
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    // A long error message makes the bar taller: the scroll padding must follow it. The
+    // message is a stand-in added to the page and removed right after.
+    await app.evaluate(`(() => {
+      const p = document.createElement('p');
+      p.id = 'smoke-error';
+      p.textContent = 'Lorem ipsum dolor sit amet. '.repeat(12);
+      document.querySelector('.settings-actions').prepend(p);
+    })()`);
+    await wait(300);
+    console.log("with an error:", await app.evaluate(LAYOUT));
+    await app.evaluate(`document.getElementById('smoke-error').remove()`);
+    await wait(300);
+    await app.evaluate(`document.querySelectorAll('.settings-nav button')[1].click()`);
+    await wait(300);
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    const file = join(tmpdir(), "gamechronicle-quick-access.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    // A narrow window: the quick access goes above the sections.
+    await app.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 800, deviceScaleFactor: 1, mobile: false });
+    await wait(300);
+    console.log("narrow layout:", await app.evaluate(LAYOUT));
+    await visit();
+    await app.send("Emulation.clearDeviceMetricsOverride");
+    console.log("cancel:", await app.evaluate(`[...document.querySelectorAll('.settings-actions button')].at(-1).click()`));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+  },
+
+  async settingssearch(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    await app.evaluate(`${NAV_SETTINGS}.click()`);
+    await app.waitFor(`!!document.getElementById('settings-search')`);
+    console.log("ctrl+F:", await app.evaluate(`(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+      return document.activeElement?.id;
+    })()`));
+    const search = async (query) => {
+      await app.evaluate(`(() => {
+        const input = document.getElementById('settings-search');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      // Past the pause before the count is read out.
+      await wait(1_000);
+      return JSON.parse(await app.evaluate(`(() => {
+        const isVisible = (e) => !e.closest('[hidden]');
+        const main = document.querySelector('.settings-main');
+        return JSON.stringify({
+          query: ${JSON.stringify(query)},
+          sections: [...main.children].filter((e) => e.id && isVisible(e)).map((e) => e.id),
+          settings: [...main.querySelectorAll('.subgroup, .field')].filter(isVisible).length,
+          links: [...document.querySelectorAll('.settings-nav li')].filter(isVisible).map((l) => l.textContent),
+          isNavShown: isVisible(document.querySelector('.settings-nav')),
+          marks: [...document.querySelectorAll('.settings mark')].filter(isVisible).map((m) => m.textContent),
+          shownText: document.querySelector('.settings-results')?.textContent,
+          announced: document.querySelector('.settings .search [role=status]')?.textContent,
+          isActionsShown: isVisible(document.querySelector('.settings-actions')),
+        });
+      })()`));
+    };
+    console.log(await search("sombre"));
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    const file = join(tmpdir(), "gamechronicle-settings-search.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    console.log(await search("apparence"));
+    console.log(await search("clé"));
+    console.log(await search("zzzz"));
+    console.log("escape:", await app.evaluate(`(() => {
+      const input = document.getElementById('settings-search');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        value: input.value,
+        hidden: document.querySelectorAll('.settings [hidden]').length,
+        marks: document.querySelectorAll('.settings mark').length,
+      })), 200));
+    })()`));
+    console.log("cancel:", await app.evaluate(`[...document.querySelectorAll('.settings-actions button')].at(-1).click()`));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+  },
+
+  async tray(app) {
+    await app.waitFor(`!!document.querySelector('.hub')`);
+    const pid = app.child.pid;
+    const option = `[...document.querySelectorAll('.settings label')].find((l) => l.textContent.includes('zone de notification'))?.querySelector('input')`;
+    const setOption = async (isOn) => {
+      console.log("open settings:", await app.click("Paramètres"));
+      await app.waitFor(`!!(${option})`, 5_000);
+      await app.evaluate(`(() => { const box = ${option}; if (box.checked !== ${isOn}) box.click(); return box.checked; })()`);
+      console.log("option:", await app.evaluate(`${option}.checked`), "described:", await app.evaluate(`!!document.getElementById(${option}.getAttribute('aria-describedby'))`));
+      if (isOn) console.log("audit:", await app.evaluate(A11Y_AUDIT));
+      console.log("save:", await app.click("Enregistrer"));
+      await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+    };
+    await setOption(true);
+    await wait(1_000);
+    console.log("window before:", appWindow(pid, "state"));
+    console.log("close button:", appWindow(pid, "close"));
+    await wait(1_500);
+    console.log("after close:", appWindow(pid, "state"), "app running:", app.child.exitCode === null, "page answers:", await app.evaluate("1 + 1"));
+    const second = spawn(EXE, [], { stdio: "ignore" });
+    const secondExit = new Promise((resolve) => second.on("exit", resolve));
+    console.log("second launch ended:", await Promise.race([secondExit.then(() => true), wait(10_000).then(() => false)]));
+    await wait(1_000);
+    console.log("after second launch:", appWindow(pid, "state"));
+    await setOption(false);
+    await wait(500);
+    const exit = new Promise((resolve) => app.child.on("exit", resolve));
+    // What the icon's "Quitter" sends; nothing is updating, so the app quits at once.
+    await app.evaluate(`window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tray', payload: 'quit' }).then(() => 'sent', (e) => String(e))`);
+    console.log("quit:", await Promise.race([exit.then(() => true), wait(10_000).then(() => false)]));
+  },
+
+  async notifications(app) {
+    await app.waitFor(`!!document.querySelector('.hub')`);
+    const pid = app.child.pid;
+    const section = `[...document.querySelectorAll('.settings fieldset')].find((f) => f.querySelector('legend')?.textContent === 'Notifications Windows')`;
+    const invoke = (command, args) =>
+      app.evaluate(`window.__TAURI_INTERNALS__.invoke('${command}', ${JSON.stringify(args)}).then((r) => JSON.stringify(r ?? 'ok'), (e) => 'refused: ' + String(e))`);
+    console.log("open settings:", await app.click("Paramètres"));
+    await app.waitFor(`!!(${section})`, 5_000);
+    console.log("switches:", await app.evaluate(`JSON.stringify([...(${section}).querySelectorAll('input[type=checkbox]')].map((b) => b.parentElement.textContent + ': ' + b.checked))`));
+    console.log("audit:", await app.evaluate(A11Y_AUDIT));
+    console.log("state:", await invoke("notification_state", {}));
+    console.log("test:", await app.click("Envoyer une notification d'essai"));
+    await app.waitFor(`!!(${section}).querySelector('p.status')`, 10_000);
+    console.log("result:", await app.evaluate(`(${section}).querySelector('[role=status]').textContent`));
+    console.log("malformed tag:", await invoke("show_notification", { notice: { tag: "a b", title: "x", body: "y" } }));
+    console.log("test taken away:", await invoke("hide_notification", { tag: "test" }));
+    console.log("cancel:", await app.click("Annuler"));
+    const inView = `JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus() })`;
+    console.log("shown:", await app.evaluate(inView));
+    console.log(appWindow(pid, "minimize"));
+    await wait(1_500);
+    console.log("minimized:", await app.evaluate(inView));
+    console.log(appWindow(pid, "restore"));
+    await wait(1_500);
+    console.log("restored:", await app.evaluate(inView));
+  },
+
   async stop(app) {
     console.log("ready:", await openDefaultChronicle(app));
     console.log("regenerate:", await app.click("Tout régénérer"), await app.click("Confirmer"));
@@ -958,6 +1198,7 @@ if (!scenarios[scenario]) {
 
 const { child, page } = await launch();
 const app = connect(page);
+app.child = child;
 try {
   await app.opened;
   await app.send("Runtime.enable");

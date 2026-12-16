@@ -3,7 +3,9 @@
 mod calls;
 mod claude;
 mod links;
+mod notifications;
 mod server;
+mod tray;
 mod vault;
 
 use serde::Serialize;
@@ -974,7 +976,20 @@ pub fn run() {
         .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
         .build();
     tauri::Builder::default()
+        // First: a second launch only brings this window back (its arguments are ignored).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(window_state)
+        .manage(tray::Tray::default())
+        // With the notification area icon, the close button hides the window: the app
+        // keeps watching the games, and the icon brings it back or quits.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if tray::hides_on_close(tauri::Manager::app_handle(window)) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             list_dir,
             read_bytes,
@@ -1000,7 +1015,15 @@ pub fn run() {
             server::server_chat,
             server::cancel_server_chat,
             server::set_server_key,
-            server::has_server_key
+            server::has_server_key,
+            tray::set_tray,
+            tray::set_tray_tooltip,
+            tray::show_window,
+            tray::quit_app,
+            notifications::show_notification,
+            notifications::update_notification,
+            notifications::hide_notification,
+            notifications::notification_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

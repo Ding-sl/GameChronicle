@@ -6,6 +6,33 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-16
+
+- Chronicles are now written only when you press "Update": opening one, or closing its
+  game, copies the new saves and says how many episodes are left to write. "Update the
+  chronicle automatically", in each game's settings, brings back the automatic writing for
+  that game.
+- A chronicle updates when you close its game even if it is not on screen, as long as it
+  has begun and its game updates automatically: the app watches every enabled game while
+  it runs.
+- New setting: the window's close button can hide the app next to the clock, in the
+  notification area, where its icon brings it back or quits. Its "Update" continues the
+  chronicle of the game played last at once, like the chronicle's own button, even while
+  the game runs with a model on your PC.
+- Launching the app again while it runs brings its window back instead of opening a second
+  one.
+- The settings have a quick access to each of their sections, and Save and Cancel stay in
+  view at the bottom of the window.
+- Windows notifications follow an update while the window is out of sight: its start with a
+  progress bar, then the new episodes or the reason it failed; clicking one opens the
+  chronicle. Each kind can be turned off in the settings, which can also send a test
+  notification and open Windows' notification settings.
+- A search field at the top of the settings shows only the settings whose title,
+  explanation or choices have words starting with those typed (Ctrl+F goes to it).
+- Closing a game while its chronicle is being updated no longer leaves its last saves
+  aside: they are copied, and written if the game updates automatically, once that update
+  ends.
+
 ## 0.1.2 - 2026-12-11
 
 - Ticking "Delete the application data" when uninstalling sends the app's data

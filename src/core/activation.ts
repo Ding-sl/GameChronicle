@@ -43,7 +43,16 @@ export function withGameRemoved(config: AppConfig, id: string): AppConfig {
     lastCharacter,
     enabledGames: without(config.enabledGames, id),
     removedGames: [...without(config.removedGames, id), id],
+    autoUpdateGames: without(config.autoUpdateGames, id),
   };
+}
+
+/** Whether the game's chronicles write themselves; by default they are written on demand. */
+export const isAutoUpdated = (config: AppConfig, id: string): boolean => config.autoUpdateGames?.includes(id) ?? false;
+
+export function withAutoUpdate(config: AppConfig, id: string, isOn: boolean): AppConfig {
+  const others = without(config.autoUpdateGames, id);
+  return { ...config, autoUpdateGames: isOn ? [...others, id] : others };
 }
 
 /** A removed game put back: available again, not enabled. */

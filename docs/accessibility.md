@@ -177,6 +177,19 @@ Done:
   pauses. Escape or "Effacer" clears it and keeps the focus in the field.
 - "Sommaire" and quest links clear the search, open their chapter or episode and move the
   focus to its heading. Search and contents are checked by `npm run smoke -- a11y`.
+- App settings: a `nav` "Accès rapide" lists the sections as buttons; each one scrolls its
+  section to the top of the window and moves the focus to it (the fieldset or region, so
+  its name is read). Beside the sections from 50 rem of page width and kept in view, above
+  them otherwise. Save and Cancel stay in view above the bottom menu, and the page's scroll
+  padding keeps a field reached with Tab clear of both bars (WCAG 2.4.11). Checked by
+  `npm run smoke -- quickaccess` (wide and narrow window).
+- Search in the app settings: the same field as the chronicle's (label, scope as
+  description, Ctrl+F, Escape, count announced once typing pauses). Settings and
+  sections left out are `hidden`, never unmounted, so their values stay; the quick
+  access lists only the sections shown, and goes away when nothing matches. The
+  count is also shown, `aria-hidden`, above the sections. A save refused for a field to
+  correct clears the search, so that the field the error names can be reached. Checked by
+  `npm run smoke -- settingssearch`.
 - Character list: each button is named by the character alone (`aria-labelledby`), the
   level, place and last session are its description.
 

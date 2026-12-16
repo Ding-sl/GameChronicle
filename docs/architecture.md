@@ -47,10 +47,47 @@ interface (`src/core/io.ts`).
 6. **Stop**: if the `AbortSignal` fires, the running Claude process is killed
    (`cancel_claude`) or the request to the server dropped (`cancel_server_chat`), the snapshot is written back, and `UpdateCancelled` is thrown.
 
-The update runs when a chronicle opens, on "Mettre à jour", and when the game closes while
-the chronicle is open (`useGameExit` checks the module's `processNames` every 15 s). With
-a model that runs on this PC, the automatic update stops after the backup while the game
-runs (`isBackupOnly`, step `postponed`): the writing waits until it closes.
+The update runs on "Mettre à jour", and when a chronicle opens and when the game closes while
+the chronicle is open (`useGameExit` checks the module's `processNames` every 15 s). The
+last two only write for a game whose automatic update is on (`autoUpdateGames` in the
+config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
+they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the
+screen counts the episodes left to write (`countEpisodesToWrite`; a note edited changes its
+episode's hash at once, `withEpisodeNote`; the count also goes to the live region). Updates
+asked while another runs (a copy, the app's own update, or the game closing during any
+update) run once it ends, merged into one
+that does all they asked. With a model that runs on this PC, an automatic update stops
+after the backup while the game runs (`isBackupOnly`, step `postponed`), checked as it
+starts, also after waiting its turn: the writing waits until it closes. An update the player
+asks for, from the chronicle or the icon, always writes.
+
+The app also runs updates of its own (`src/ui/useBackgroundUpdates.ts`), whatever the
+screen: every enabled game is watched the same way, and when one closes, the party of its
+latest save is updated (`latestParty` in `src/core/background.ts`), unless it is the one on
+screen, which updates itself. Its texts are written only when its chronicle has at least one
+episode and the game's automatic update is on; otherwise its saves are only copied, in
+silence: a first chronicle is only written from its screen. The notification area icon's
+"Mettre à jour" writes for the game played last (`lastPlayedGame`), if its chronicle has
+begun (`backgroundParty`), through the chronicle on screen when it shows that party
+(`ChronicleHandle`). The queue holds one request per game: the icon's and a closed game's
+make one, which writes if the chronicle has begun and copies the saves otherwise. One update at a time: these wait for the chronicle's
+own update and for imports, and the chronicle on screen waits for them (an update asked
+or started there meanwhile runs once they end, and says so; its buttons stay enabled, so the
+focus stays on them); they lock navigation like it and show
+in `BackgroundBar`; a party being written this way opens once it is done. The icon's tooltip
+follows whichever update runs. "Quitter" during an import quits once the import has ended.
+
+Every update, the chronicle's own or the app's, also has a Windows notification
+(`src/ui/updateNotice.ts`, started by `useUpdateNotices`), fed by the same `Progress`
+events, while the window is out of view (`document.visibilityState` and
+`document.hasFocus()`): the start with a progress bar, then the end or the failure under
+the same tag, which replaces it; a stopped update's notification is taken away. The start
+also shows when the window loses focus or is hidden between two steps (`blur`,
+`visibilitychange`), since a step may last minutes. The end says how many episodes were
+written, rewritten ones included. Which of
+the three kinds show is set in `config.json` (`notifications`, `src/core/notices.ts`, all on
+by default). A click brings the window back and opens the party's chronicle, unless an
+update or an import holds the navigation.
 
 `Progress` events (`backup`, `episode`, `chapter`, `status`, `postponed`, `done`) drive the UI; the work screen
 appears only from `episode` on, so updates with nothing to write stay discreet. `done`
@@ -268,12 +305,26 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `pick_folder` | Windows folder picker (`rfd`), returns the chosen path or nothing; reads nothing |
 | `exe_icon` | main icon of an existing `.exe` on a local drive (never started), as width, height and RGBA pixels in a binary IPC response; refuses any other path; unit-tested with `cargo test` |
 | `open_folder` | shows an existing folder on a local drive in the Windows explorer (`ShellExecuteW`, `explore` verb); refuses files and network paths, so nothing can be started; unit-tested with `cargo test` |
-| `open_link` | opens in the browser one of the pages of the project's GitHub repository, named and never given as an address, or the component licences file next to the executable (`links.rs`); unit-tested with `cargo test` |
+| `open_link` | opens in the browser one of the pages of the project's GitHub repository, named and never given as an address, the component licences file next to the executable, or Windows' notification settings (`ms-settings:notifications`) (`links.rs`); unit-tested with `cargo test` |
 | `has_component_licenses` | whether that file is there: only the installer brings it |
+| `show_notification` | shows a Windows notification built in Rust from the page's texts: a title, a line, an optional progress bar, under a tag of letters, digits and dashes; text only, no image, address or button (`notifications.rs`). A click shows the window and sends the tag to the page (`notification` event); unit-tested with `cargo test` |
+| `update_notification`, `hide_notification` | moves the progress bar of a notification, or takes one away, by its tag |
+| `notification_state` | whether Windows shows the app's notifications (turned off for the app, for every app, by policy, or unavailable when the app was not started from its installed shortcut) |
+| `set_tray` | shows the notification area icon with the page's texts (tooltip, Ouvrir, Mettre à jour, Quitter), or removes it; while it is there, the window's close button hides the window (`tray.rs`). Texts are cut to what Windows keeps; unit-tested with `cargo test` |
+| `set_tray_tooltip` | the icon's tooltip: the app's name, then what the update under way is doing |
+| `show_window`, `quit_app` | bring the window back; quit the app (the page asks first during an update) |
 | `oodle_decompress` | raw bytes in (block count, each block's compressed and decompressed sizes, the blocks), the blocks decompressed out, in memory with the `oozextract` crate; no path, no file, sizes capped (Galactic Racer's texts, Mass Effect's packages); unit-tested with `cargo test` |
 
 The window's size, position and maximized state are restored at launch by
-`tauri-plugin-window-state`, registered on the Rust side only.
+`tauri-plugin-window-state`, registered on the Rust side only. `tauri-plugin-single-instance`,
+registered first, makes a second launch bring the running app's window back (its arguments
+are ignored), so two copies never write the same files. The icon's menu shows the window
+itself; "Mettre à jour" and "Quitter" reach the page as a `tray` event.
+
+Windows shows an app's notifications only through a Start menu shortcut that carries its
+AppUserModelID; the installer's shortcut has the app's identifier, which `notifications.rs`
+uses. A notification is built with the `windows` crate's WinRT API (the version Tauri
+already depends on); its texts go into the XML as element text.
 
 The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; …`.
 

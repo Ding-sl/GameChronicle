@@ -37,7 +37,7 @@ npm run typecheck
 npm run tauri dev              # app with hot reload
 npx tauri build --no-bundle    # release exe
 npx tauri build                # release exe and the NSIS installer (downloads NSIS once)
-npm run smoke -- a11y          # drive the release exe: inspect | a11y | hub | trash | screens | control | settings | about | services | diagnostics | stop | todos | language | appearance
+npm run smoke -- a11y          # drive the release exe: inspect | a11y | hub | trash | screens | control | settings | about | quickaccess | settingssearch | notifications | services | diagnostics | stop | todos | language | appearance
 npm run contrast               # WCAG contrast of the palette
 npm run privacy                # no personal or machine data in files git would commit
 

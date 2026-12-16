@@ -12,6 +12,34 @@ export const ptBR: Messages = {
     games: "Jogos",
     settings: "Configurações",
   },
+  tray: {
+    open: "Abrir",
+    quit: "Sair",
+  },
+  quit: {
+    title: "Sair do Game Chronicle?",
+    text: "Uma crônica está sendo atualizada. Sair interrompe a atualização e deixa a crônica como estava.",
+    keep: "Continuar atualizando",
+    confirm: "Interromper e sair",
+    stopping: "Interrompendo a atualização antes de sair…",
+    afterImport: "Concluindo a importação antes de sair…",
+  },
+  background: {
+    about: (game, text) => `${game}: ${text}`,
+    nothing: (game) =>
+      game ? `${game}: nenhuma crônica iniciada para atualizar.` : "Nenhum jogo ativado tem jogos salvos ainda.",
+    wait: (game) => `A crônica de ${game} está sendo atualizada; ela aparecerá ao terminar.`,
+  },
+  notices: {
+    title: (game, party) => `${game} — ${party}`,
+    started: "Atualizando a crônica…",
+    done: (written) => count(written, "1 episódio escrito", `${written} episódios escritos`),
+    statusDone: "“Status” reescrito",
+    upToDate: "A crônica já está em dia",
+    postponed: "O relato será escrito quando você fechar o jogo",
+    failed: (reason) => `A atualização falhou: ${reason}`,
+    testBody: "As notificações do Game Chronicle aparecem normalmente.",
+  },
   common: {
     save: "Salvar",
     cancel: "Cancelar",
@@ -160,7 +188,10 @@ export const ptBR: Messages = {
     export: "Exportar",
     exportAria: "Exportar a crônica em Markdown",
     exported: (path) => `Crônica exportada: ${path}`,
+    toWrite: (n) =>
+      count(n, "Falta 1 episódio a escrever: “Atualizar” o redige.", `Faltam ${n} episódios a escrever: “Atualizar” os redige.`),
     gameRunning: (game) => `${game} está aberto: a crônica será atualizada quando você fechá-lo.`,
+    waitingOther: (game) => `Esta atualização aguarda o fim da de ${game}.`,
     unreadable:
       "Não foi possível ler uma parte do que seus jogos salvos contam. Os episódios afetados ficam como estão até que a leitura funcione.",
     regenerateWarning: "Todos os episódios serão reescritos. Suas notas nunca são alteradas.",
@@ -309,6 +340,32 @@ export const ptBR: Messages = {
     modelOtherHelp: "Alias ou identificador completo, por ex. claude-opus-5-5.",
     modelId: "Identificador do modelo",
     modelRequired: "Informe um modelo.",
+    quickAccess: "Acesso rápido",
+    window: "Janela",
+    closeToTray: "O X esconde o app na área de notificação",
+    closeToTrayHelp:
+      "Em vez de sair, o X guarda o Game Chronicle ao lado do relógio; ele continua acompanhando seus jogos quando você os fecha. Um clique no ícone reabre a janela, e o menu dele permite atualizar ou sair. No Windows 11, o ícone pode ficar em “Mostrar ícones ocultos”, a seta ao lado do relógio.",
+    notifications: "Notificações do Windows",
+    notificationsHelp:
+      "Elas aparecem quando a janela do Game Chronicle não está à vista: oculta, minimizada ou atrás de outra janela. Um clique em uma delas abre a crônica correspondente.",
+    noticeKinds: {
+      started: "Início de uma atualização, com o progresso",
+      done: "Crônica atualizada",
+      failed: "Falha de uma atualização",
+    },
+    noticeTest: "Enviar uma notificação de teste",
+    noticeNotSent: "O Windows não aceitou a notificação de teste.",
+    noticeSent: "Notificação enviada. Se ela não aparecer, confira as configurações de notificação do Windows.",
+    noticeStates: {
+      disabledForApp: "O Windows bloqueia as notificações do Game Chronicle: ative-as nas configurações de notificação dele.",
+      disabledForUser: "As notificações estão desativadas no Windows para todos os apps.",
+      disabledByPolicy: "Um administrador desativou as notificações neste PC.",
+      unavailable: "O Windows só mostra notificações do app instalado, aberto pelo atalho dele.",
+    },
+    windowsNotifications: "Configurações de notificação do Windows",
+    searchLabel: "Pesquisar nas configurações",
+    searchHelp: "Palavras que começam com o que você digita, nos títulos, explicações e opções das configurações, sem diferenciar maiúsculas nem acentos. Atalho: Ctrl + F.",
+    searchNone: (query) => `Nenhuma configuração corresponde a “${query}”.`,
   },
   service: {
     title: "Serviço de escrita",
@@ -457,6 +514,10 @@ export const ptBR: Messages = {
     intro:
       "As pastas que o aplicativo lê e onde copia os jogos salvos deste jogo. Só as altere se a sua instalação não estiver no local habitual.",
     leaveEmpty: (defaultValue) => `Deixe vazio para usar o valor padrão: ${defaultValue}`,
+    updates: "Atualização",
+    autoUpdate: "Atualizar a crônica automaticamente",
+    autoUpdateHelp:
+      "O relato é escrito ao abrir uma crônica e ao fechar o jogo. Caso contrário, só é escrito quando você clica em “Atualizar”. Os jogos salvos são copiados nos dois casos.",
   },
   transfer: {
     title: "Backup dos dados",
