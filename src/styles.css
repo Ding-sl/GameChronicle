@@ -460,7 +460,8 @@ html {
   scroll-padding-bottom: var(--bottom-nav-height, 4.5rem);
 }
 
-html:has(.settings-actions) {
+/* Not while the settings are kept, hidden, under the diagnostics. */
+html:has(.settings-actions):not(:has([hidden] .settings-actions)) {
   scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + var(--settings-actions-height, 5rem));
 }
 

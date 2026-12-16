@@ -54,7 +54,8 @@ config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the ot
 they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the
 screen counts the episodes left to write (`countEpisodesToWrite`; a note edited changes its
 episode's hash at once, `withEpisodeNote`; the count also goes to the live region). Updates
-asked while another runs (a copy, the app's own update) run once it ends, merged into one
+asked while another runs (a copy, the app's own update, or the game closing during any
+update) run once it ends, merged into one
 that does all they asked. With a model that runs on this PC, an automatic update stops
 after the backup while the game runs (`isBackupOnly`, step `postponed`), checked as it
 starts, also after waiting its turn: the writing waits until it closes. An update the player

@@ -29,6 +29,9 @@ What changes for players, version by version. The numbers follow
   notification and open Windows' notification settings.
 - A search field at the top of the settings shows only the settings whose title,
   explanation or choices have words starting with those typed (Ctrl+F goes to it).
+- Closing a game while its chronicle is being updated no longer leaves its last saves
+  aside: they are copied, and written if the game updates automatically, once that update
+  ends.
 
 ## 0.1.2 - 2026-12-11
 
