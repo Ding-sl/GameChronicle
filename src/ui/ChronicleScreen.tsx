@@ -389,7 +389,8 @@ export function ChronicleScreen({
     setIsSavingCorrection(true);
     try {
       const next = await changeTexts(() => correctEpisode(io, game.id, characterId, episode.id, draft));
-      setCorrectionDraft(episode.id, undefined);
+      // Typed on while it was being saved: the form stays, with what is not saved yet.
+      setCorrectionDrafts((prev) => (prev[episode.id] === draft ? { ...prev, [episode.id]: undefined } : prev));
       if (!next) return;
       setView((current) => current && withChronicle(current, next));
       setAnnouncement(t.episode.corrected(episode.number));
