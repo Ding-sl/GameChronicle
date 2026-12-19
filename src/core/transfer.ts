@@ -112,11 +112,16 @@ function checkText(v: unknown, where: string): void {
   }
 }
 
+function checkDeaths({ deaths }: Json, where: string): void {
+  if (deaths !== undefined && (!Array.isArray(deaths) || !deaths.every(isString))) fail(`${where}: malformed deaths`);
+}
+
 function checkStored(v: unknown, where: string): void {
   checkText(v, where);
   if (!isString((v as Json).sourceHash)) fail(`${where}: source hash missing`);
   const { promptVersion } = v as Json;
   if (promptVersion !== undefined && typeof promptVersion !== "number") fail(`${where}: malformed prompt version`);
+  checkDeaths(v as Json, where);
 }
 
 function checkStatus(v: unknown, where: string): void {
@@ -124,6 +129,7 @@ function checkStatus(v: unknown, where: string): void {
     fail(`${where}: malformed status`);
   }
   if (!Array.isArray(v.openThreads) || !v.openThreads.every(isString)) fail(`${where}: malformed open threads`);
+  checkDeaths(v, where);
 }
 
 function checkRecord(v: unknown, where: string, checkValue: (value: unknown, where: string) => void): void {

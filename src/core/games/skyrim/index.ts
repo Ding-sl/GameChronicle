@@ -4,12 +4,14 @@ import type {
   BackupReport,
   CharacterData,
   CharacterSummary,
+  Death,
   DialogueEntry,
   GameModule,
   Quest,
   SaveInfo,
   SettingField,
 } from "../../types";
+import { nameDeaths, readDeadActors, withoutKinds } from "./deaths";
 import { parseDialogueHistory } from "./dialogueHistory";
 import {
   findDataDir,
@@ -20,6 +22,7 @@ import {
   type NameSources,
 } from "./names";
 import { nameQuests, readRawJournals } from "./quests";
+import { readCachedSaves } from "./saveCache";
 import { HEADER_READ_BYTES, parseSaveHeader, parseSaveName, type SaveName } from "./saveFile";
 import { warn } from "../../warnings";
 
@@ -133,6 +136,16 @@ function stripExt(file: string): string {
   return file.replace(/\.[^.]+$/, "");
 }
 
+/** Path of the .ess of each wanted save; none for those the game rotated out before any copy. */
+function essPathsOf(saves: Map<string, FoundSave>, files: string[]): Map<string, string> {
+  const paths = new Map<string, string>();
+  for (const file of files) {
+    const path = saves.get(file)?.essPath;
+    if (path) paths.set(file, path);
+  }
+  return paths;
+}
+
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
@@ -163,6 +176,11 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
     );
     const folder = existing?.name ?? `${name.replace(/[<>:"/\\|?*]/g, "")}_${characterId}`;
     return joinPath(settings.backupRoot, folder);
+  }
+
+  async function historyDirsFor(io: Io, characterId: string, name: string): Promise<string[]> {
+    const backupDir = await backupDirFor(io, characterId, name);
+    return [joinPath(backupDir, "DialogueHistory"), joinPath(savesRoot, "DialogueHistory")];
   }
 
   /**
@@ -368,8 +386,7 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
         (a, b) => a.name.realTimeMs - b.name.realTimeMs,
       );
       if (found.length === 0) throw new AppError({ code: "noSaves", characterId });
-      const backupDir = await backupDirFor(io, characterId, found[0].name.characterName);
-      const historyDirs = [joinPath(backupDir, "DialogueHistory"), joinPath(savesRoot, "DialogueHistory")];
+      const historyDirs = await historyDirsFor(io, characterId, found[0].name.characterName);
 
       const headers = await Promise.all(found.map((save) => readHeader(io, save)));
       // A file name only gives the cell's EditorID. Its display name comes from the header
@@ -425,15 +442,35 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
       const sources = await nameSources(io);
       const names = sources && (await GameNames.open(io, sources));
       if (!names) return journals;
-      const wanted = new Set(saveFiles);
-      const essPaths = new Map<string, string>();
-      for (const save of (await collectSaves(io, characterId)).values()) {
-        if (save.essPath && wanted.has(save.name.base)) essPaths.set(save.name.base, save.essPath);
-      }
+      const essPaths = essPathsOf(await collectSaves(io, characterId), saveFiles);
       const raw = await readRawJournals(io, `skyrim-se-journals-${characterId}.json`, essPaths);
       for (const [file, quests] of raw) journals.set(file, await nameQuests(quests, names));
       await names.save();
       return journals;
+    },
+
+    async readDeaths(io, characterId, saveFiles) {
+      const deaths = new Map<string, Death[]>();
+      const sources = await nameSources(io);
+      const names = sources && (await GameNames.open(io, sources));
+      if (!names) return deaths;
+      const saves = await collectSaves(io, characterId);
+      const cacheName = `skyrim-se-deaths-${characterId}.json`;
+      const failure = { area: "progress", message: "Deaths not read" } as const;
+      const raw = await readCachedSaves(io, cacheName, essPathsOf(saves, saveFiles), readDeadActors, failure);
+      for (const [file, dead] of raw) {
+        const historyDirs = await historyDirsFor(io, characterId, saves.get(file)!.name.characterName);
+        const history = await readHistory(io, historyDirs, file);
+        // Without knowing who has spoken, a character would pass for one never met.
+        if (history === "unreadable") continue;
+        const speakers = new Map<string, string | undefined>();
+        for (const { speakerId, speaker } of history ?? []) {
+          if (speakerId) speakers.set(speakerId, speaker ?? speakers.get(speakerId));
+        }
+        deaths.set(file, await nameDeaths(dead, names, speakers));
+      }
+      await names.save();
+      return withoutKinds(deaths);
     },
   };
 }

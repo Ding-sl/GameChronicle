@@ -50,12 +50,16 @@ export interface StoredEpisode extends EpisodeText {
    * completes the episode afterwards: its facts hold for every later text.
    */
   correction?: EpisodeText;
+  /** Ids of the deaths it was written with; absent when none. */
+  deaths?: string[];
 }
 
 export interface StoredStatus extends StatusText {
   sourceHash: string;
   generatedAt: string;
   language?: Language;
+  /** Ids of the dead characters it was written with; absent when none. */
+  deaths?: string[];
 }
 
 /** Summary of a complete chapter (see chapters.ts), keyed by chapter number. */

@@ -4,7 +4,7 @@ import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { CHAPTER_SCHEMA, EPISODE_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
 import { loadChronicle, saveChronicle, saveNotes, saveTodos, sha256 } from "../src/core/store";
-import type { CharacterData, GameModule } from "../src/core/types";
+import type { CharacterData, Death, GameModule } from "../src/core/types";
 
 const MIN = 60_000;
 
@@ -633,5 +633,119 @@ describe("corrections", () => {
     expect(restored.text?.correction).toBeUndefined();
     await restoreEpisodeVersion(io, "test", "C", restored, 0);
     expect(isKeptCorrection((await loadView(io, played, "C", "en")).episodes[0])).toBe(true);
+  });
+});
+
+describe("deaths", () => {
+  const sigurd: Death = { id: "sigurd", name: "Sigurd", isByPlayer: true, hasSpoken: true };
+  const hrefna: Death = { id: "hrefna", name: "Hrefna", isByPlayer: false, hasSpoken: true };
+  const boss: Death = { id: "boss", name: "Ulfgrim", isByPlayer: true, hasSpoken: false };
+
+  /** A chronicle written before deaths were read; `dead` is then what each save records. */
+  async function begun(dead: Record<string, Death[]>) {
+    const calls: { prompt: string; jsonSchema: object }[] = [];
+    const io = memoryIo(async (request) => {
+      calls.push(request);
+      return answer(`v${calls.length}`);
+    });
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    calls.length = 0;
+    const records = new Map(Object.entries(dead));
+    const played: GameModule = {
+      ...game,
+      readDeaths: async (_io, _id, files) =>
+        new Map(files.flatMap((f): [string, Death[]][] => (records.has(f) ? [[f, records.get(f)!]] : []))),
+    };
+    const view = () => loadView(io, played, "C");
+    const update = (options = {}) => updateChronicle(io, played, "C", { ...base, full: false, ...options });
+    const kinds = () => calls.map((c) => (c.jsonSchema === STATUS_SCHEMA ? "status" : "episode"));
+    return { io, records, calls, kinds, view, update };
+  }
+
+  it("rewrites the episode of a death it did not know, then the status, once", async () => {
+    const { calls, kinds, view, update } = await begun({ A: [], B: [sigurd, boss] });
+    expect((await view()).episodes.map((e) => e.isOutdated)).toEqual([false, true]);
+    const after = await update();
+    expect(kinds()).toEqual(["episode", "status"]);
+    expect(calls[0].prompt).toContain("- Killed by the player: Sigurd, Ulfgrim.");
+    // Only those who have spoken could be taken for someone waiting.
+    expect(calls[1].prompt).toContain("- Killed by the player: Sigurd.");
+    expect(after.episodes[1].text?.deaths).toEqual(["sigurd", "boss"]);
+    await update();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("changes no prompt and no text when nobody died", async () => {
+    const { calls, update } = await begun({ A: [], B: [] });
+    expect((await update()).episodes.map((e) => e.text?.title)).toEqual(["v1", "v2"]);
+    expect(calls).toHaveLength(0);
+    await update({ full: true });
+    for (const { prompt } of calls) expect(prompt).not.toMatch(/DEATHS|DEAD/);
+  });
+
+  it("gives a death to its episode alone, and the status every one", async () => {
+    const { calls, kinds, update } = await begun({ A: [sigurd], B: [sigurd, boss] });
+    await update();
+    expect(kinds()).toEqual(["episode", "episode", "status"]);
+    expect(calls[0].prompt).toContain("Killed by the player: Sigurd.");
+    expect(calls[1].prompt).toContain("Killed by the player: Ulfgrim.");
+    expect(calls[2].prompt).toContain("Killed by the player: Sigurd.");
+  });
+
+  it("asks not to reveal a death that is not the player's doing", async () => {
+    const { calls, update } = await begun({ A: [], B: [hrefna] });
+    await update();
+    for (const { prompt } of calls) {
+      expect(prompt).not.toContain("Killed by the player");
+      expect(prompt).toMatch(/not known to be by the player's hand: Hrefna\. The player may not know it/);
+    }
+  });
+
+  it("rewrites nothing once deaths can no longer be read or named", async () => {
+    const { calls, records, update, view } = await begun({ A: [], B: [sigurd, boss] });
+    await update();
+    calls.length = 0;
+    for (const left of [[sigurd], [], undefined]) {
+      if (left) records.set("B", left);
+      else records.clear();
+      expect((await view()).isStatusOutdated).toBe(false);
+      await update();
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not date a death when the save before the episode cannot be read", async () => {
+    const { kinds, view, update } = await begun({ B: [sigurd] });
+    expect((await view()).episodes.map((e) => e.deathsNew)).toEqual([undefined, undefined]);
+    await update();
+    expect(kinds()).toEqual(["status"]);
+  });
+
+  it("keeps the player's own text, and tells the status of the death", async () => {
+    const { io, calls, kinds, view, update } = await begun({ A: [], B: [sigurd] });
+    const { id, text } = (await view()).episodes[1];
+    const mine = { title: "Mine", summary: "You left him there." };
+    await correctEpisode(io, "test", "C", id, { ...mine, source: text! });
+    const after = await update();
+    expect(kinds()).toEqual(["status"]);
+    expect(after.episodes[1].text).toMatchObject(mine);
+    calls.length = 0;
+    await update();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps an earlier version put back, though written without the death", async () => {
+    const { io, view, update } = await begun({ A: [], B: [sigurd] });
+    await update();
+    await restoreEpisodeVersion(io, "test", "C", (await view()).episodes[1], 0);
+    const after = await update();
+    expect(after.episodes[1]).toMatchObject({ isOutdated: false, text: { title: "v2" } });
+  });
+
+  it("does without them when the reading fails", async () => {
+    const io = memoryIo(async () => answer("v1"));
+    const failing: GameModule = { ...game, readDeaths: async () => Promise.reject(new Error("unreadable")) };
+    const view = await updateChronicle(io, failing, "C", { ...base, full: false });
+    expect(view.episodes.map((e) => e.text?.title)).toEqual(["v1", "v1"]);
   });
 });

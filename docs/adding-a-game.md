@@ -75,6 +75,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | `loadCharacter` | One playthrough's saves, in the order they were made, with their dialogue if there is any. |
 | `readProgress` (optional) | What each save says the player has done. |
 | `readJournals` (optional) | The quest journal in each save, for the quest panel. |
+| `readDeaths` (optional) | The characters dead in each save, so that the story does not present them as alive. |
 | `processNames` (optional) | The game's executables, to update the story when it closes. |
 | `steamAppIds`, `installDir` (optional) | To recognize the game and find its image. |
 

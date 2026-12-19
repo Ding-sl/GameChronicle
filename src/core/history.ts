@@ -41,10 +41,16 @@ export function withPreviousVersion(
 /**
  * Puts back the version at `index` of an episode's history. The current text joins the
  * history in its place, so restoring can be undone. The restored text gets the episode's
- * current `sourceHash`: it stays until the episode's material changes. A version from before
- * the player's correction drops it.
+ * current `sourceHash` and `deaths`: it stays until the episode's material changes. A version
+ * from before the player's correction drops it.
  */
-export function restoreVersion(chronicle: Chronicle, episodeId: string, index: number, sourceHash: string): Chronicle {
+export function restoreVersion(
+  chronicle: Chronicle,
+  episodeId: string,
+  index: number,
+  sourceHash: string,
+  deaths?: string[],
+): Chronicle {
   const history = chronicle.history?.[episodeId] ?? [];
   const version = history[index];
   const current = chronicle.episodes[episodeId];
@@ -52,9 +58,10 @@ export function restoreVersion(chronicle: Chronicle, episodeId: string, index: n
   const rest = history.filter((_, i) => i !== index);
   // An episode that cannot be read gives the hash of its text, whatever version made it.
   const promptVersion = sourceHash === current.sourceHash ? current.promptVersion : PROMPT_VERSION;
+  const restored: StoredEpisode = { ...version, sourceHash, promptVersion, ...(deaths?.length ? { deaths } : {}) };
   return {
     ...chronicle,
-    episodes: { ...chronicle.episodes, [episodeId]: { ...version, sourceHash, promptVersion } },
+    episodes: { ...chronicle.episodes, [episodeId]: restored },
     history: { ...chronicle.history, [episodeId]: [versionOf(current), ...rest].slice(0, MAX_PREVIOUS_VERSIONS) },
   };
 }
