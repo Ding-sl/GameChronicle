@@ -59,24 +59,33 @@ export function restoreVersion(chronicle: Chronicle, episodeId: string, index: n
   };
 }
 
+/** The material a text was written from: its hash, with the prompt version that made it. */
+export type TextSource = Pick<StoredEpisode, "sourceHash" | "promptVersion">;
+
+/** A text the player is correcting, with the source of the one they started from. */
+export interface CorrectionDraft extends EpisodeText {
+  source: TextSource;
+}
+
 /**
  * The chronicle with an episode's text corrected by the player; the same chronicle when the
  * text says what it already did. The replaced text joins the history. The hash stays that of
- * what the text was written from: sessions played since are still to be told.
+ * the text the player started from, even when an update has rewritten the episode meanwhile:
+ * what was played since is missing from theirs, and still to be told.
  */
-export function withCorrection(chronicle: Chronicle, episodeId: string, text: EpisodeText, now = new Date()): Chronicle {
+export function withCorrection(chronicle: Chronicle, episodeId: string, draft: CorrectionDraft, now = new Date()): Chronicle {
   const current = chronicle.episodes[episodeId];
   if (!current) throw new Error(`No text to correct for episode ${episodeId}`);
-  const correction: EpisodeText = { title: text.title.trim(), summary: text.summary.trim() };
+  const correction: EpisodeText = { title: draft.title.trim(), summary: draft.summary.trim() };
   if (!correction.title || !correction.summary) throw new Error("A corrected episode needs a title and a story");
   if (isSameText(current, correction)) return chronicle;
-  const { sourceHash, language, promptVersion } = current;
+  const { sourceHash, promptVersion } = draft.source;
   const history = withPreviousVersion(chronicle.history?.[episodeId], current, correction);
   return {
     ...chronicle,
     episodes: {
       ...chronicle.episodes,
-      [episodeId]: { ...correction, sourceHash, generatedAt: now.toISOString(), language, promptVersion, correction },
+      [episodeId]: { ...correction, sourceHash, generatedAt: now.toISOString(), language: current.language, promptVersion, correction },
     },
     history: { ...chronicle.history, ...(history ? { [episodeId]: history } : {}) },
   };

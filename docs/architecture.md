@@ -129,7 +129,8 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   dialogue or note changed (`isMaterialNew`), no update rewrites it, not even "Tout
   régénérer" (`isKeptCorrection`) nor a new `PROMPT_VERSION`: each text records the
   `promptVersion` of its hash, so the two kinds of change can be told apart. A correction
-  leaves `sourceHash` as it was: a session played before it and not told yet still counts.
+  keeps the hash of the text the player started from: a session played before it and not told
+  yet, or told by an update while they were typing, still counts as new.
 - Once there is new material, the episode is written again from `correction`, given as
   authoritative, and keeps it for the next rewrites. Restoring a version from before the
   correction drops it.

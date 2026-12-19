@@ -475,8 +475,11 @@ describe("corrections", () => {
     const played: GameModule = { ...game, loadCharacter: async () => ({ ...data, saves: [...saves] }) };
     const view = await updateChronicle(io, played, "C", { ...base, full: false });
     calls.length = 0;
-    const correct = async (index: number, text = mine) =>
-      correctEpisode(io, "test", "C", view.episodes[index].id, text);
+    /** Corrects an episode, from the text it had at first. */
+    const correct = async (index: number, text = mine) => {
+      const { id, text: first } = view.episodes[index];
+      return correctEpisode(io, "test", "C", id, { ...text, source: first! });
+    };
     const update = (options: { full?: boolean; isCorrectionOnly?: boolean; signal?: AbortSignal; onProgress?: (p: Progress) => void } = {}) =>
       updateChronicle(io, played, "C", { ...base, full: false, ...options });
     return { io, played, saves, view, calls, correct, update };
@@ -553,7 +556,7 @@ describe("corrections", () => {
   });
 
   it("keeps it too when only the prompt version has changed", async () => {
-    const { io, played, view, calls, correct, update } = await begun();
+    const { io, played, view, calls, update } = await begun();
     const chronicle = await loadChronicle(io, "test", "C");
     // Both texts as an older version of the app would have left them.
     for (const ep of view.episodes) {
@@ -561,7 +564,8 @@ describe("corrections", () => {
       chronicle.episodes[ep.id] = { ...chronicle.episodes[ep.id], sourceHash, promptVersion: 5 };
     }
     await saveChronicle(io, "test", "C", chronicle);
-    await correct(0);
+    const { id } = view.episodes[0];
+    await correctEpisode(io, "test", "C", id, { ...mine, source: chronicle.episodes[id] });
     expect((await loadView(io, played, "C", "en")).episodes.map((e) => e.isOutdated)).toEqual([false, true]);
     expect((await update()).episodes[0].text).toMatchObject(mine);
     expect(calls.filter((c) => c.schema === EPISODE_SCHEMA)).toHaveLength(1);
@@ -590,6 +594,20 @@ describe("corrections", () => {
     expect(before.episodes[1].isOutdated).toBe(true);
     const next = withChronicle(before, (await correct(1))!);
     expect(next.episodes[1].isOutdated).toBe(true);
+  });
+
+  it("tells again a session that an update told while the player was typing", async () => {
+    const { calls, saves, correct, update } = await begun();
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const updated = await update();
+    expect(updated.episodes[1].isOutdated).toBe(false);
+    // Typed from the text of before that update.
+    expect(withChronicle(updated, (await correct(1))!).episodes[1].isOutdated).toBe(true);
+    const corrected = await update({ isCorrectionOnly: true });
+    expect(countEpisodesToWrite(corrected.episodes)).toBe(1);
+    calls.length = 0;
+    expect((await update()).episodes[1].isOutdated).toBe(false);
+    expect(calls[0].prompt).toContain("Player's version: Mine");
   });
 
   it("rewrites it from the player's text when its note changes", async () => {

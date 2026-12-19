@@ -3,8 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EpisodeView } from "../core/chronicle";
 import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import type { Todo } from "../core/todos";
-import { isPlayerText, type EpisodeVersion } from "../core/history";
-import type { EpisodeText } from "../core/prompts";
+import { isPlayerText, type CorrectionDraft, type EpisodeVersion } from "../core/history";
 import type { StoredEpisode } from "../core/store";
 import { CollapsibleHeading } from "./CollapsibleHeading";
 import { EpisodeEditor } from "./EpisodeEditor";
@@ -42,10 +41,10 @@ interface Props {
   versions: EpisodeVersion[];
   onRestoreVersion: (index: number) => void;
   /** The player's text being typed; kept by the screen, since an update takes the card away. */
-  correctionDraft?: EpisodeText;
+  correctionDraft?: CorrectionDraft;
   /** Undefined closes the form. */
-  onCorrectionDraftChange: (draft: EpisodeText | undefined) => void;
-  onCorrect: (text: EpisodeText) => void;
+  onCorrectionDraftChange: (draft: CorrectionDraft | undefined) => void;
+  onCorrect: (draft: CorrectionDraft) => void;
   /** 4 inside a chapter, whose heading is an h3. */
   headingLevel?: 3 | 4;
   /** Left out of the current search (hidden, not unmounted: a note being typed is kept). */
@@ -236,7 +235,8 @@ export function EpisodeCard({
                 onClick={() => {
                   if (!ep.text) return;
                   setIsEditorOpenedByUser(true);
-                  onCorrectionDraftChange({ title: ep.text.title, summary: ep.text.summary });
+                  const { title, summary, sourceHash, promptVersion } = ep.text;
+                  onCorrectionDraftChange({ title, summary, source: { sourceHash, promptVersion } });
                 }}
                 disabled={isLocked}
               />

@@ -17,11 +17,11 @@ import {
   type EpisodeView,
 } from "../core/chronicle";
 import { isServiceError } from "../core/errors";
+import type { CorrectionDraft } from "../core/history";
 import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
 import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
-import type { EpisodeText } from "../core/prompts";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
 import { saveNotes, type Chronicle, type Notes } from "../core/store";
 import type { GameModule } from "../core/types";
@@ -140,7 +140,7 @@ export function ChronicleScreen({
   /** What runs follows a correction, which Stop keeps. */
   const [isCorrecting, setIsCorrecting] = useState(false);
   /** Corrections being typed, by episode: the work screen of an update takes the cards away. */
-  const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, EpisodeText | undefined>>({});
+  const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, CorrectionDraft | undefined>>({});
   const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -234,10 +234,11 @@ export function ChronicleScreen({
     async (full: boolean, mode: RunMode = "write") => {
       const isCorrection = mode === "correction";
       // One update at a time. The game closing meanwhile ("auto" or "copy": its last saves
-      // came after this update's backup), texts asked during a copy, and anything asked while
-      // the app's own update runs come next, as asked.
+      // came after this update's backup), texts asked during a copy or after a correction,
+      // which write no episode, and anything asked while the app's own update runs come next,
+      // as asked.
       const isCopy = mode === "copy";
-      const canWait = mode !== "write" || runningMode.current === "copy";
+      const canWait = mode !== "write" || runningMode.current === "copy" || runningMode.current === "correction";
       if (controller.current && !canWait) return;
       if (controller.current || isOtherRunning.current) {
         if (isCorrection) return setIsCorrectionPending(true);
@@ -355,13 +356,13 @@ export function ChronicleScreen({
     }
   };
 
-  const setCorrectionDraft = (episodeId: string, draft: EpisodeText | undefined) =>
+  const setCorrectionDraft = (episodeId: string, draft: CorrectionDraft | undefined) =>
     setCorrectionDrafts((prev) => ({ ...prev, [episodeId]: draft }));
 
   /** Saved first, so nothing the writing service does can lose it; then the texts told from it. */
-  const saveCorrection = async (episode: EpisodeView, text: EpisodeText) => {
+  const saveCorrection = async (episode: EpisodeView, draft: CorrectionDraft) => {
     try {
-      const next = await correctEpisode(io, game.id, characterId, episode.id, text);
+      const next = await correctEpisode(io, game.id, characterId, episode.id, draft);
       setCorrectionDraft(episode.id, undefined);
       if (!next) return;
       setView((current) => current && withChronicle(current, next));
@@ -509,7 +510,7 @@ export function ChronicleScreen({
       onRestoreVersion={(index) => restoreVersion(ep, index)}
       correctionDraft={correctionDrafts[ep.id]}
       onCorrectionDraftChange={(draft) => setCorrectionDraft(ep.id, draft)}
-      onCorrect={(text) => void saveCorrection(ep, text)}
+      onCorrect={(draft) => void saveCorrection(ep, draft)}
       headingLevel={headingLevel}
       isHidden={isSearching && !matchingEpisodes.has(ep.id)}
       searchWords={words}

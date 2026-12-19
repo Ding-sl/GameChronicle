@@ -1,18 +1,18 @@
 import { useId, useRef, type FormEvent } from "react";
 import type { Language } from "../core/language";
-import type { EpisodeText } from "../core/prompts";
+import type { CorrectionDraft } from "../core/history";
 import { useI18n } from "./i18n/context";
 
 interface Props {
   episodeNumber: number;
-  draft: EpisodeText;
+  draft: CorrectionDraft;
   /** Language the episode is written in, which may not be the interface's. */
   textLanguage: Language;
   /** While an update runs, nothing can be saved; the fields stay usable. */
   isLocked: boolean;
   /** Only when the user just opened the form, not when the page comes back with it. */
   autoFocus: boolean;
-  onChange: (draft: EpisodeText) => void;
+  onChange: (draft: CorrectionDraft) => void;
   onSave: () => void;
   onCancel: () => void;
 }

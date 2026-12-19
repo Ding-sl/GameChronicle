@@ -1,6 +1,6 @@
 import { chapterOf, groupChapters } from "./chapters";
 import { AppError } from "./errors";
-import { isPlayerText, restoreVersion, withCorrection, withPreviousVersion } from "./history";
+import { isPlayerText, restoreVersion, withCorrection, withPreviousVersion, type CorrectionDraft } from "./history";
 import type { Io } from "./io";
 import { FALLBACK_LANGUAGE, type Language } from "./language";
 import {
@@ -91,9 +91,14 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined, promptVe
   );
 }
 
-/** The episode with its stored text: whether it is outdated follows from its hashes. */
+/**
+ * The episode with another stored text: whether it is outdated follows from its hashes. A
+ * text with a hash of its own, neither the current one nor the former text's, is taken as
+ * written from older material until the view is loaded again.
+ */
 export function withText(ep: Omit<EpisodeView, "isOutdated">, text: StoredEpisode | undefined): EpisodeView {
-  const isMaterialNew = ep.isMaterialNew && text?.sourceHash !== ep.sourceHash;
+  const isMaterialNew =
+    text?.sourceHash !== ep.sourceHash && (ep.isMaterialNew || text?.sourceHash !== ep.text?.sourceHash);
   const isOutdated = text && isPlayerText(text) ? isMaterialNew : text?.sourceHash !== ep.sourceHash;
   return { ...ep, text, isMaterialNew, isOutdated };
 }
@@ -103,7 +108,7 @@ async function withHashes(ep: EpisodeSource, text: StoredEpisode | undefined, no
   const sourceHash = await episodeHash(ep, note);
   const textVersion = text?.promptVersion ?? UNRECORDED_PROMPT_VERSION;
   const hashAtTextVersion = textVersion === PROMPT_VERSION ? sourceHash : await episodeHash(ep, note, textVersion);
-  return withText({ ...ep, sourceHash, isMaterialNew: text?.sourceHash !== hashAtTextVersion }, text);
+  return withText({ ...ep, text, sourceHash, isMaterialNew: text?.sourceHash !== hashAtTextVersion }, text);
 }
 
 /** The player's own text, with nothing new to tell: no update rewrites it, not even a full one. */
@@ -282,10 +287,10 @@ export async function correctEpisode(
   gameId: string,
   characterId: string,
   episodeId: string,
-  text: EpisodeText,
+  draft: CorrectionDraft,
 ): Promise<Chronicle | null> {
   const chronicle = await loadChronicle(io, gameId, characterId);
-  const corrected = withCorrection(chronicle, episodeId, text);
+  const corrected = withCorrection(chronicle, episodeId, draft);
   if (corrected === chronicle) return null;
   await saveChronicle(io, gameId, characterId, corrected);
   return corrected;
