@@ -137,6 +137,9 @@ export function ChronicleScreen({
   /** Same for what a correction has rewritten. It runs first: an update then finds it done. */
   const [isCorrectionPending, setIsCorrectionPending] = useState(false);
   const isPending = pending !== null || isCorrectionPending;
+  const [isSavingCorrection, setIsSavingCorrection] = useState(false);
+  /** Times Stop was pressed: a correction being saved meanwhile has nothing rewritten after it. */
+  const stopCount = useRef(0);
   /** What runs follows a correction, which Stop keeps. */
   const [isCorrecting, setIsCorrecting] = useState(false);
   /** Corrections being typed, by episode: the work screen of an update takes the cards away. */
@@ -181,7 +184,10 @@ export function ChronicleScreen({
   const toWriteText = toWrite > 0 ? t.chronicle.toWrite(toWrite) : "";
 
   // Waiting counts as busy: the app's next update must not start before this one.
-  useEffect(() => onBusyChange(isRunning || isCopying || isPending), [isRunning, isCopying, isPending, onBusyChange]);
+  useEffect(
+    () => onBusyChange(isRunning || isCopying || isPending || isSavingCorrection),
+    [isRunning, isCopying, isPending, isSavingCorrection, onBusyChange],
+  );
 
   useEffect(() => {
     isOtherRunning.current = otherUpdate !== null;
@@ -314,6 +320,7 @@ export function ChronicleScreen({
   );
 
   const stop = useCallback(() => {
+    stopCount.current++;
     setPending(null);
     setIsCorrectionPending(false);
     if (!controller.current) return;
@@ -378,15 +385,20 @@ export function ChronicleScreen({
   const saveCorrection = async (episode: EpisodeView, draft: CorrectionDraft) => {
     // An update took the texts since the form was last shown: what is typed stays there.
     if (areTextsHeld()) return;
+    const stopsBefore = stopCount.current;
+    setIsSavingCorrection(true);
     try {
       const next = await changeTexts(() => correctEpisode(io, game.id, characterId, episode.id, draft));
       setCorrectionDraft(episode.id, undefined);
       if (!next) return;
       setView((current) => current && withChronicle(current, next));
       setAnnouncement(t.episode.corrected(episode.number));
-      await runUpdate(false, "correction");
+      // Queued rather than run from here: nothing starts once the screen is left.
+      if (stopCount.current === stopsBefore) setIsCorrectionPending(true);
     } catch (e) {
       showError(e);
+    } finally {
+      setIsSavingCorrection(false);
     }
   };
 
