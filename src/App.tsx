@@ -32,6 +32,7 @@ import { GameHub, type HubScan, type HubView } from "./ui/GameHub";
 import { GameSettingsScreen } from "./ui/GameSettingsScreen";
 import { I18nProvider } from "./ui/i18n/context";
 import { errorText, MESSAGES, systemLanguages } from "./ui/i18n";
+import { Loading } from "./ui/Loading";
 import { OPEN_DIAGNOSTICS_ID, SettingsScreen } from "./ui/SettingsScreen";
 import { Modal } from "./ui/Modal";
 import { SetupScreen } from "./ui/SetupScreen";
@@ -295,7 +296,7 @@ export default function App() {
 
   if (error) return <main className="page"><p className="error" role="alert">{errorText(t, error)}</p></main>;
   if (!context || !writer || !writingLanguage) {
-    return <main className="page"><p className="muted" role="status">{t.app.loading}</p></main>;
+    return <main className="page"><Loading text={t.app.loading} /></main>;
   }
   const { io, config, games } = context;
   const enabled = (config.enabledGames ?? []).filter((id) => games.some((g) => g.id === id));
@@ -494,10 +495,10 @@ export default function App() {
             onForgetGame={forgetManualGame}
             onOpenChronicle={chooseCharacter}
             renderChronicle={(game, characterId) => isChronicleClosed ? (
-              <p className="muted" role="status">{t.common.readingSaves}</p>
+              <Loading text={t.common.readingSaves} />
             ) : background.running?.game.id === game.id && background.running.characterId === characterId ? (
               // Its chronicle is being written by the app: it shows once that is done.
-              <p className="muted" role="status">{t.background.wait(game.name)}</p>
+              <Loading text={t.background.wait(game.name)} />
             ) : (
               <ChronicleScreen
                 key={`${characterId}/${pathsKey(game)}`}
