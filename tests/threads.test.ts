@@ -71,7 +71,7 @@ describe("threads removed from the status", () => {
     // "See Gerdur" was removed during the session, before its first save.
     const openThreads = keepThreads(["Sell the claw", "See Gerdur", "Find Lydia"], list, last, 6);
     expect(openThreads).toEqual(["Sell the claw", "Find Lydia"]);
-    const dismissed = restoreThreads(list, openThreads, at(12));
+    const dismissed = restoreThreads(list, openThreads, last, at(12));
     expect(dismissedThreads(dismissed).map((d) => d.text)).toEqual(["See Gerdur"]);
     expect(shown(status(openThreads, 12), dismissed)).toEqual(openThreads);
   });
@@ -80,7 +80,15 @@ describe("threads removed from the status", () => {
     const list = remove([], "Sell the claw", at(9));
     const openThreads = keepThreads(["A", "B", "C", "Sell the claw"], list, last, 3);
     expect(openThreads).toEqual(["A", "B", "C"]);
-    expect(restoreThreads(list, openThreads, at(12))).toBe(list);
+    expect(restoreThreads(list, openThreads, last, at(12))).toBe(list);
+  });
+
+  it("keeps a thread removed while the status was being written", () => {
+    const openThreads = keepThreads(["Sell the claw"], [], last, 3);
+    const list = remove([], "Sell the claw", at(13));
+    const dismissed = restoreThreads(list, openThreads, last, at(14));
+    expect(dismissed).toBe(list);
+    expect(shown(status(openThreads, 14), dismissed)).toEqual([]);
   });
 
   it("recognizes a thread the model wrote with spaces around it", () => {

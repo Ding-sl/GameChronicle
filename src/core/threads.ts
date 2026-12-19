@@ -91,16 +91,27 @@ export function keepThreads(
     .slice(0, max);
 }
 
-/** The list once these threads are back in "Statut"; the same one when none was removed. */
-export const restoreThreads = (list: DismissedThread[], texts: string[], now: Date): DismissedThread[] =>
-  texts.reduce((current, text) => (findDismissed(current, text) ? restoreThread(current, text, now) : current), list);
+/**
+ * The list once these threads are back in "Statut"; the same one when none was removed. One
+ * removed while "Statut" was being written stays removed.
+ */
+export const restoreThreads = (
+  list: DismissedThread[],
+  texts: string[],
+  last: EpisodeSource | undefined,
+  now: Date,
+): DismissedThread[] =>
+  texts.reduce((current, text) => {
+    const removed = findDismissed(current, text);
+    return removed && mayComeBack(removed, last) ? restoreThread(current, text, now) : current;
+  }, list);
 
 /** Both lists, by text; for one thread in two states, the latest change wins. */
 export function mergeDismissed(current: DismissedThread[], imported: DismissedThread[]): DismissedThread[] {
   const changedAt = (d: DismissedThread) => d.restoredAt ?? d.dismissedAt;
   const merged = [...current];
   for (const thread of imported) {
-    const i = merged.findIndex((d) => d.text === thread.text);
+    const i = merged.findIndex((d) => isThread(d, thread.text));
     if (i < 0) merged.push(thread);
     else if (changedAt(thread) > changedAt(merged[i])) merged[i] = thread;
   }

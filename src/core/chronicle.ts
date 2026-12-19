@@ -528,7 +528,7 @@ async function writeChronicle(
     signal?.throwIfAborted();
     // The very last write: Stop puts the chronicle back, not this list. A full update empties it.
     await changeDismissed(io, game.id, characterId, (list) =>
-      options.full ? [] : restoreThreads(list, openThreads, writtenAt),
+      options.full ? [] : restoreThreads(list, openThreads, last, writtenAt),
     );
   }
   return { written, wroteStatus };

@@ -418,7 +418,7 @@ function dismissedSection(
   const lines = kept.map((d) => `- ${d.text.replace(/\s+/g, " ")}${isEarlier(d) ? " (removed before the last session)" : ""}`);
   return {
     list: `\nLEADS THE PLAYER REMOVED (done, not worth picking up, or wrong)\n${lines.join("\n")}\n`,
-    instruction: ` Never give a lead the player removed again, even in other words, nor say that it is pending.${kept.some(isEarlier) ? " Only one marked as removed before the last session may come back, if that session clearly brings it up again." : ""}`,
+    instruction: ` Never give a lead the player removed again, even in other words, nor say that it is pending.${kept.some(isEarlier) ? " Those marked as removed before the last session may come back, but only if that session clearly brings them up again." : ""}`,
   };
 }
 
