@@ -1,13 +1,11 @@
 import { useId, useRef, type FormEvent } from "react";
-import type { Language } from "../core/language";
 import type { CorrectionDraft } from "../core/history";
+import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import { useI18n } from "./i18n/context";
 
 interface Props {
   episodeNumber: number;
   draft: CorrectionDraft;
-  /** Language the episode is written in, which may not be the interface's. */
-  textLanguage: Language;
   /** While an update runs, nothing can be saved; the fields stay usable. */
   isLocked: boolean;
   /** Only when the user just opened the form, not when the page comes back with it. */
@@ -18,8 +16,10 @@ interface Props {
 }
 
 /** The title and the story of an episode, for the player to correct. */
-export function EpisodeEditor({ episodeNumber, draft, textLanguage, isLocked, autoFocus, onChange, onSave, onCancel }: Props) {
+export function EpisodeEditor({ episodeNumber, draft, isLocked, autoFocus, onChange, onSave, onCancel }: Props) {
   const { t } = useI18n();
+  /** That of the text being corrected, which an update may have rewritten in another since. */
+  const textLanguage = draft.source.language ?? LEGACY_WRITING_LANGUAGE;
   const id = useId();
   const title = useRef<HTMLInputElement>(null);
   const summary = useRef<HTMLTextAreaElement>(null);

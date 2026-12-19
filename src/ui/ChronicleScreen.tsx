@@ -161,6 +161,8 @@ export function ChronicleScreen({
   /** The party's name, for the notifications; known once its saves are read. */
   const partyName = useRef("");
   const controller = useRef<AbortController | null>(null);
+  /** The player's own changes to the stored texts, one after the other; an update waits for them. */
+  const changingTexts = useRef<Promise<unknown>>(Promise.resolve());
   const heading = useRef<HTMLHeadingElement>(null);
   /** Safe choice of the confirmation: it gets the focus when the dialog opens. */
   const cancelFull = useRef<HTMLButtonElement>(null);
@@ -258,6 +260,8 @@ export function ChronicleScreen({
         ? null
         : startNotice({ gameId: game.id, gameName: game.name, characterId, partyName: partyName.current });
       try {
+        // What it writes starts from the stored chronicle: a change being saved must be in it.
+        await changingTexts.current;
         const isWaiting = mode === "auto" && (await mustWaitForGame());
         const next = await updateChronicle(io, game, characterId, {
           full,
@@ -346,9 +350,20 @@ export function ChronicleScreen({
       .catch(showError);
   }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, showError]);
 
+  /** An update is writing the texts, which a copy of the saves does not. */
+  const areTextsHeld = () => controller.current !== null && runningMode.current !== "copy";
+
+  /** Runs a change of the stored texts after those before it. */
+  const changeTexts = <T,>(change: () => Promise<T>): Promise<T> => {
+    const changed = changingTexts.current.then(change);
+    changingTexts.current = changed.catch(() => {}); // told by the caller
+    return changed;
+  };
+
   const restoreVersion = async (episode: EpisodeView, index: number) => {
+    if (areTextsHeld()) return;
     try {
-      const next = await restoreEpisodeVersion(io, game.id, characterId, episode, index);
+      const next = await changeTexts(() => restoreEpisodeVersion(io, game.id, characterId, episode, index));
       setView((current) => current && withChronicle(current, next));
       setAnnouncement(t.versions.restored(episode.number));
     } catch (e) {
@@ -361,8 +376,10 @@ export function ChronicleScreen({
 
   /** Saved first, so nothing the writing service does can lose it; then the texts told from it. */
   const saveCorrection = async (episode: EpisodeView, draft: CorrectionDraft) => {
+    // An update took the texts since the form was last shown: what is typed stays there.
+    if (areTextsHeld()) return;
     try {
-      const next = await correctEpisode(io, game.id, characterId, episode.id, draft);
+      const next = await changeTexts(() => correctEpisode(io, game.id, characterId, episode.id, draft));
       setCorrectionDraft(episode.id, undefined);
       if (!next) return;
       setView((current) => current && withChronicle(current, next));

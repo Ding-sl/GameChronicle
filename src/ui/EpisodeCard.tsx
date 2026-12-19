@@ -164,7 +164,6 @@ export function EpisodeCard({
           <EpisodeEditor
             episodeNumber={ep.number}
             draft={correctionDraft}
-            textLanguage={textLanguage}
             isLocked={isLocked}
             autoFocus={isEditorOpenedByUser}
             onChange={onCorrectionDraftChange}
@@ -235,8 +234,8 @@ export function EpisodeCard({
                 onClick={() => {
                   if (!ep.text) return;
                   setIsEditorOpenedByUser(true);
-                  const { title, summary, sourceHash, promptVersion } = ep.text;
-                  onCorrectionDraftChange({ title, summary, source: { sourceHash, promptVersion } });
+                  const { title, summary, sourceHash, promptVersion, language } = ep.text;
+                  onCorrectionDraftChange({ title, summary, source: { sourceHash, promptVersion, language } });
                 }}
                 disabled={isLocked}
               />

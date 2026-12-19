@@ -5,7 +5,7 @@ import type { CharacterSummary, DialogueEntry, ProgressItem, Quest } from "./typ
 
 /** Bump when prompts change so existing texts count as outdated. */
 export const PROMPT_VERSION = 6;
-/** Version of the texts stored without one, from before it was recorded with them. */
+/** Version of the texts stored without one: that of every release from before it was recorded. */
 export const UNRECORDED_PROMPT_VERSION = 6;
 /** Bump when only the status prompt changes: rewrites "Statut" alone. */
 export const STATUS_PROMPT_VERSION = 3;

@@ -91,6 +91,9 @@ describe("mergeCharacter", () => {
     const imported = records({ chronicle: { episodes: { e1: corrected } } });
     expect(parseGameExport(exportOf({ [ID]: imported }), GAME).characters[ID]).toEqual(imported);
     expect(mergeCharacter(records(), imported, MARKER).chronicle.episodes.e1).toEqual(corrected);
+    // The same words written later without it do not take its place.
+    const alike = records({ chronicle: { episodes: { e1: { ...episode("", "2026-12-04T10:00:00Z"), ...correction } } } });
+    expect(mergeCharacter(imported, alike, MARKER).chronicle.history?.e1[0]).toMatchObject({ correction });
     const later = records({ chronicle: { episodes: { e1: episode("Helgen burns", "2026-12-05T10:00:00Z") } } });
     expect(mergeCharacter(imported, later, MARKER).chronicle.history?.e1[0]).toMatchObject({ ...correction, correction });
   });

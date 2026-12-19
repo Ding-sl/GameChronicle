@@ -178,11 +178,16 @@ export function parseGameExport(text: string, gameId: string): GameExport {
 const later = <T extends { generatedAt: string }>(current: T, imported: T) =>
   imported.generatedAt > current.generatedAt ? imported : current;
 
+/** Same words, and the same correction or none: otherwise one of them would lose the player's. */
+const isSameVersion = (a: EpisodeVersion, b: EpisodeVersion) =>
+  isSameText(a, b) &&
+  (a.correction && b.correction ? isSameText(a.correction, b.correction) : a.correction === b.correction);
+
 /** Both histories plus the text that lost, newest first, each text once, the current one left out. */
 function mergeHistory(kept: StoredEpisode, versions: EpisodeVersion[]): EpisodeVersion[] {
   const merged: EpisodeVersion[] = [];
   for (const version of [...versions].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))) {
-    if (isSameText(version, kept) || merged.some((m) => isSameText(m, version))) continue;
+    if (isSameVersion(version, kept) || merged.some((m) => isSameVersion(m, version))) continue;
     merged.push(version);
   }
   return merged.slice(0, MAX_PREVIOUS_VERSIONS);

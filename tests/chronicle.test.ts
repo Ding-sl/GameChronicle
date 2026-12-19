@@ -610,6 +610,12 @@ describe("corrections", () => {
     expect(calls[0].prompt).toContain("Player's version: Mine");
   });
 
+  it("stays in the language of the text corrected, whatever an update wrote since", async () => {
+    const { correct, io, played } = await begun();
+    await updateChronicle(io, played, "C", { ...base, full: true, language: "fr" });
+    expect((await correct(0))!.episodes).toMatchObject({ S0: { ...mine, language: "en" } });
+  });
+
   it("rewrites it from the player's text when its note changes", async () => {
     const { view, correct } = await begun();
     const corrected = withChronicle(view, (await correct(0))!).episodes[0];

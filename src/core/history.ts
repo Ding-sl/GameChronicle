@@ -59,8 +59,8 @@ export function restoreVersion(chronicle: Chronicle, episodeId: string, index: n
   };
 }
 
-/** The material a text was written from: its hash, with the prompt version that made it. */
-export type TextSource = Pick<StoredEpisode, "sourceHash" | "promptVersion">;
+/** What a text was written from, its hash with the prompt version that made it, and its language. */
+export type TextSource = Pick<StoredEpisode, "sourceHash" | "promptVersion" | "language">;
 
 /** A text the player is correcting, with the source of the one they started from. */
 export interface CorrectionDraft extends EpisodeText {
@@ -79,13 +79,13 @@ export function withCorrection(chronicle: Chronicle, episodeId: string, draft: C
   const correction: EpisodeText = { title: draft.title.trim(), summary: draft.summary.trim() };
   if (!correction.title || !correction.summary) throw new Error("A corrected episode needs a title and a story");
   if (isSameText(current, correction)) return chronicle;
-  const { sourceHash, promptVersion } = draft.source;
+  const { sourceHash, promptVersion, language } = draft.source;
   const history = withPreviousVersion(chronicle.history?.[episodeId], current, correction);
   return {
     ...chronicle,
     episodes: {
       ...chronicle.episodes,
-      [episodeId]: { ...correction, sourceHash, generatedAt: now.toISOString(), language: current.language, promptVersion, correction },
+      [episodeId]: { ...correction, sourceHash, generatedAt: now.toISOString(), language, promptVersion, correction },
     },
     history: { ...chronicle.history, ...(history ? { [episodeId]: history } : {}) },
   };
