@@ -7,6 +7,7 @@ import { GameArt } from "./GameArt";
 import type { Entry } from "./hubEntries";
 import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
+import { Loading } from "./Loading";
 import { PartiesList } from "./PartiesList";
 
 interface Props {
@@ -109,7 +110,7 @@ export function GameDetail({ io, entry, defaultId, shouldFocusHeading, onHeading
       {game && (
         <>
           {error !== null && <p className="error" role="alert">{errorText(t, error)}</p>}
-          {error === null && !parties && <p className="muted" role="status">{t.common.readingSaves}</p>}
+          {error === null && !parties && <Loading text={t.common.readingSaves} />}
           {parties && (
             <section aria-labelledby="game-detail-parties">
               <h2 id="game-detail-parties">{g.parties}</h2>

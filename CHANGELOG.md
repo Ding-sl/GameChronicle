@@ -6,6 +6,10 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- While the app loads, reads the saves, looks for the installed games or writes a chronicle,
+  a small book turns its pages above the message, in the colours of the palette. It stays
+  still when Windows' animations are turned off.
+
 ## 0.2.0 - 2026-12-16
 
 - Chronicles are now written only when you press "Update": opening one, or closing its

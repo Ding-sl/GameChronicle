@@ -63,6 +63,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
 - **Targets** 44 × 44 px for icon buttons at the normal text size (`2.75rem`), never
   under 24 × 24 px at the reduced sizes (`max(24px, 2.75rem)`).
 - **Motion** only decorative, and removed under `prefers-reduced-motion`.
+- **A wait that takes the place of a screen's content** uses `Loading` (`Loading.tsx`): the
+  animated book is `aria-hidden`, its text stays visible and is the `role="status"`.
 - **High contrast** (`forced-colors`): borders that carry meaning switch to system colours.
 - **Zoom and text size**: font sizes, widths, margins, paddings and gaps in `rem` (only
   borders, outlines and the visually-hidden box stay in `px`), layout wraps, breakpoints are

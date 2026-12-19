@@ -28,6 +28,7 @@ import { GameArt } from "./GameArt";
 import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
+import { BookLoader, Loading } from "./Loading";
 import { Modal } from "./Modal";
 import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
@@ -377,7 +378,7 @@ export function ChronicleScreen({
   );
 
   if (!view) {
-    return errorMessage || <p className="muted" role="status">{t.common.readingSaves}</p>;
+    return errorMessage || <Loading text={t.common.readingSaves} />;
   }
   const { character, chronicle } = view;
   const latestFirst = [...view.episodes].reverse();
@@ -571,6 +572,7 @@ export function ChronicleScreen({
 
       {isWriting ? (
         <article className="card wip" aria-busy="true">
+          <BookLoader isLarge />
           <h2 className="wip-title">{t.chronicle.writingTitle}</h2>
           <p aria-hidden="true">{status}</p>
           <p className="muted">{t.chronicle.writingHelp}</p>

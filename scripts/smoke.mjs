@@ -33,7 +33,8 @@
  *   services  choose another writing service in the settings, against a fake server on this
  *             PC: key, models, connection test, confirmation for an outside address, audit;
  *             leaves without saving (the test key goes in and out of Windows' credentials)
- *   stop      start "Tout régénérer", press Stop, check the chronicle comes back
+ *   stop      start "Tout régénérer", audit the work screen, screenshot in the temp folder,
+ *             press Stop, check the chronicle comes back
  *             (writes nothing in the end, but launches one Claude call)
  *   todos     add a test task, audit it, edit, tick off and delete it (the list ends
  *             as it was; todos.json is rewritten)
@@ -175,7 +176,7 @@ const A11Y_AUDIT = `JSON.stringify((() => {
     if (!labelled) problems.push('field without label: ' + i.outerHTML.slice(0, 80));
   }
   for (const img of all('img')) if (!img.hasAttribute('alt')) problems.push('img without alt');
-  for (const svg of all('svg')) if (svg.getAttribute('aria-hidden') !== 'true' && !svg.getAttribute('role')) problems.push('svg exposed without role/name');
+  for (const svg of all('svg')) if (!svg.closest('[aria-hidden="true"]') && !svg.getAttribute('role')) problems.push('svg exposed without role/name');
   const levels = all('h1,h2,h3,h4').map((h) => Number(h.tagName[1]));
   if (levels.filter((l) => l === 1).length !== 1) problems.push('expected exactly one h1, got ' + levels.filter((l) => l === 1).length);
   levels.forEach((l, i) => { if (i > 0 && l > levels[i - 1] + 1) problems.push('heading level jumps from h' + levels[i - 1] + ' to h' + l); });
@@ -1185,6 +1186,11 @@ const scenarios = {
     await wait(2_000);
     console.log("during:", await app.evaluate(BUTTON_STATE));
     console.log("focus during:", await app.evaluate("document.activeElement?.textContent"));
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    const file = join(tmpdir(), "gamechronicle-work-screen.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
     console.log("stop:", await app.click("Stop"));
     console.log("restored:", await app.waitFor(`!document.querySelector('.wip') && document.body.innerText.includes('restaurée')`, 20_000));
     console.log("after:", await app.evaluate(BUTTON_STATE));
