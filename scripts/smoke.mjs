@@ -21,7 +21,7 @@
  *             the same with the game settings from the chronicle
  *   gamesettings  open Skyrim's settings from its hub tile: actions bar in view at the top and
  *             the end of the page, scroll padding alone and with another bar kept hidden, audit,
- *             the same in a narrow window, screenshot in the temp folder; a change left with
+ *             the same in a narrow window, screenshot without the folders in the temp folder; a change left with
  *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved)
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
@@ -795,7 +795,12 @@ const scenarios = {
     await wait(300);
     await checkLayout("narrow");
     await layout("top");
+    // The folders and their help name the Windows user: left out of the picture, not of the layout.
+    await app.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="smoke-redact">.settings .text-input, .settings .text-input ~ .muted { visibility: hidden }</style>')`);
+    const exposed = await app.evaluate(`[...document.querySelectorAll('.settings .text-input, .settings .text-input ~ .muted')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length`);
+    if (exposed !== 0) throw new Error("The folders are still shown: no screenshot taken.");
     const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    await app.evaluate(`document.getElementById('smoke-redact').remove()`);
     const file = join(tmpdir(), "gamechronicle-game-settings.png");
     writeFileSync(file, Buffer.from(shot.data, "base64"));
     console.log("screenshot:", file);
