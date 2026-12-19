@@ -35,7 +35,7 @@ export function useDismissedThreads(
     const before = current.current;
     try {
       const stored = await settledDismissed(io, gameId, characterId);
-      // Changed while it was being read: what was read is already old.
+      // Changed while it was being read: what was read is already old, and that change reloads too.
       if (current.current === before) load(stored);
     } catch (error) {
       onError(error);
@@ -45,9 +45,10 @@ export function useDismissedThreads(
   const commit = useCallback(
     (change: (list: DismissedThread[]) => DismissedThread[]) => {
       load(change(current.current));
-      changeDismissed(io, gameId, characterId, change).catch(onError);
+      // Then what is really stored: a change that could not be saved must not look made.
+      void changeDismissed(io, gameId, characterId, change).catch(onError).then(reload);
     },
-    [io, gameId, characterId, load, onError],
+    [io, gameId, characterId, load, reload, onError],
   );
 
   const restore = useCallback(
