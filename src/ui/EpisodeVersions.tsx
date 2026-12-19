@@ -1,6 +1,6 @@
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
-import type { EpisodeVersion } from "../core/history";
+import { isPlayerText, type EpisodeVersion } from "../core/history";
 import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import { formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
@@ -51,7 +51,7 @@ export function EpisodeVersions({ episodeNumber, versions, isLocked, onRestore }
             return (
               <li key={version.generatedAt}>
                 <h3 lang={lang}>{version.title}</h3>
-                <p className="muted">{t.versions.writtenAt(date, version.model)}</p>
+                <p className="muted">{isPlayerText(version) ? t.versions.correctedAt(date) : t.versions.writtenAt(date, version.model)}</p>
                 <p lang={lang}>{version.summary}</p>
                 <button
                   className="ghost"

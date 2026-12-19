@@ -6,6 +6,11 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- An episode can be corrected: "Edit", on its card, opens its title and story. Your text
+  replaces it at once, the former one joins the earlier versions, and "Status" and the
+  chapter's summary are rewritten to match. "Regenerate everything" keeps your text word for
+  word; if you play the same session further, the episode is completed from it.
+
 ## 0.2.0 - 2026-12-16
 
 - Chronicles are now written only when you press "Update": opening one, or closing its

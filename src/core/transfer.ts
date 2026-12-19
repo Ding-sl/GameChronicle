@@ -5,7 +5,7 @@
  * the app.
  */
 import { AppError, errorDetail } from "./errors";
-import { MAX_PREVIOUS_VERSIONS, type EpisodeVersion } from "./history";
+import { isSameText, MAX_PREVIOUS_VERSIONS, versionOf, type EpisodeVersion } from "./history";
 import { joinPath, type Io } from "./io";
 import {
   loadChronicle,
@@ -106,11 +106,17 @@ function checkText(v: unknown, where: string): void {
     fail(`${where}: title, summary or date missing`);
   }
   if (!isOptionalString(v.language) || !isOptionalString(v.model)) fail(`${where}: malformed language or model`);
+  const { correction } = v;
+  if (correction !== undefined && (!isObject(correction) || !isString(correction.title) || !isString(correction.summary))) {
+    fail(`${where}: malformed correction`);
+  }
 }
 
 function checkStored(v: unknown, where: string): void {
   checkText(v, where);
   if (!isString((v as Json).sourceHash)) fail(`${where}: source hash missing`);
+  const { promptVersion } = v as Json;
+  if (promptVersion !== undefined && typeof promptVersion !== "number") fail(`${where}: malformed prompt version`);
 }
 
 function checkStatus(v: unknown, where: string): void {
@@ -172,23 +178,16 @@ export function parseGameExport(text: string, gameId: string): GameExport {
 const later = <T extends { generatedAt: string }>(current: T, imported: T) =>
   imported.generatedAt > current.generatedAt ? imported : current;
 
-const sameText = (a: EpisodeVersion, b: EpisodeVersion) => a.title === b.title && a.summary === b.summary;
-
-function versionOf({ title, summary, generatedAt, language, model }: StoredEpisode): EpisodeVersion {
-  return {
-    title,
-    summary,
-    generatedAt,
-    ...(language ? { language } : {}),
-    ...(model ? { model } : {}),
-  };
-}
+/** Same words, and the same correction or none: otherwise one of them would lose the player's. */
+const isSameVersion = (a: EpisodeVersion, b: EpisodeVersion) =>
+  isSameText(a, b) &&
+  (a.correction && b.correction ? isSameText(a.correction, b.correction) : a.correction === b.correction);
 
 /** Both histories plus the text that lost, newest first, each text once, the current one left out. */
 function mergeHistory(kept: StoredEpisode, versions: EpisodeVersion[]): EpisodeVersion[] {
   const merged: EpisodeVersion[] = [];
   for (const version of [...versions].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))) {
-    if (sameText(version, kept) || merged.some((m) => sameText(m, version))) continue;
+    if (isSameVersion(version, kept) || merged.some((m) => isSameVersion(m, version))) continue;
     merged.push(version);
   }
   return merged.slice(0, MAX_PREVIOUS_VERSIONS);

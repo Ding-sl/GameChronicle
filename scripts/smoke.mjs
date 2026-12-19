@@ -454,6 +454,28 @@ const scenarios = {
       report.regenerateDialog.closed = await app.evaluate(`!document.querySelector('dialog[open]')`);
       report.regenerateDialog.focusBack = await app.evaluate(`document.activeElement?.textContent`);
     }
+    // The form that corrects an episode: opened, audited and cancelled, nothing is saved.
+    const editorOpened = await app.evaluate(`(() => {
+      const b = [...document.querySelectorAll('.episode button[aria-label^="Modifier l\\'épisode"]')].find((b) => !b.closest('[hidden]'));
+      if (!b || b.disabled) return false;
+      b.focus();
+      b.click();
+      return true;
+    })()`);
+    if (editorOpened) {
+      await wait(200);
+      report.episodeEditor = {
+        focus: await app.evaluate(`document.activeElement?.labels?.[0]?.textContent`),
+        filled: await app.evaluate(`[...document.querySelectorAll('.episode-editor input, .episode-editor textarea')].every((f) => f.value.trim() !== '')`),
+        audit: JSON.parse(await app.evaluate(A11Y_AUDIT)),
+      };
+      await app.evaluate(`document.querySelector('.episode-editor button.ghost').click()`);
+      await wait(200);
+      report.episodeEditor.closed = await app.evaluate(`!document.querySelector('.episode-editor')`);
+      report.episodeEditor.focusBack = await app.evaluate(`document.activeElement?.getAttribute('aria-label')`);
+    } else {
+      report.episodeEditor = "no written episode open";
+    }
     // Earlier versions of an episode, when one has been rewritten: open, audit, close.
     const versionsOpened = await app.evaluate(`(() => {
       const b = [...document.querySelectorAll('.episode button[aria-haspopup=dialog]')].find((b) => !b.closest('[hidden]'));
