@@ -16,6 +16,7 @@ import { resolveLanguages } from "../src/core/language";
 import { episodePrompt } from "../src/core/prompts";
 import { resolveWriter } from "../src/core/services";
 import { loadConfig } from "../src/core/store";
+import { visibleThreads } from "../src/core/threads";
 import { createNodeIo } from "./nodeIo";
 
 const APP_IDENTIFIER = "dev.local.gamechronicle";
@@ -62,8 +63,9 @@ async function main() {
     for (const ep of view.episodes) {
       console.log(`\n## Épisode ${ep.number} — ${ep.text?.title}\n${ep.text?.summary}`);
     }
-    console.log(`\n## Statut\n${view.chronicle.status?.whereNow}`);
-    for (const t of view.chronicle.status?.openThreads ?? []) console.log(`- ${t}`);
+    const { status } = view.chronicle;
+    console.log(`\n## Statut\n${status?.whereNow}`);
+    for (const { text } of status ? visibleThreads(status, view.dismissed) : []) console.log(`- ${text}`);
   } else {
     console.error("Commandes : characters | episodes <id> | transcript <id> <n> | update <id> [--full]");
     process.exitCode = 1;

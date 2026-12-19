@@ -7,7 +7,7 @@ import { AppError, errorDetail, type ClaudeFailure } from "./errors";
 import { joinPath, type Io } from "./io";
 import type { Language, Localized } from "./language";
 import { isServer, writerName, type Writer } from "./services";
-import { loadChronicle, loadConfig, loadNotes, loadTodos } from "./store";
+import { loadChronicle, loadConfig, loadDismissed, loadNotes, loadTodos } from "./store";
 import { storedCharacterIds } from "./transfer";
 import type { CharacterSummary, GameModule } from "./types";
 import { withWarnings, type Warning, type WarningArea } from "./warnings";
@@ -173,6 +173,7 @@ async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
         await read(() => loadChronicle(io, game.id, id));
         await read(() => loadNotes(io, game.id, id));
         await read(() => loadTodos(io, game.id, id));
+        await read(() => loadDismissed(io, game.id, id));
       }
     });
   }

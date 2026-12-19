@@ -1,4 +1,5 @@
 import { isSameQuestState } from "./journal";
+import { mayComeBack, type DismissedThread } from "./threads";
 import type { EpisodeSource } from "./timeline";
 import type { Language } from "./language";
 import type { CharacterSummary, DialogueEntry, ProgressItem, Quest } from "./types";
@@ -14,6 +15,8 @@ export const CHAPTER_PROMPT_VERSION = 1;
 /** Open threads kept when the quest journal is known (shown apart) or not. */
 const MAX_THREADS_WITH_JOURNAL = 3;
 const MAX_THREADS = 6;
+/** Removed threads recalled to the model, the latest ones: the list only grows. */
+const MAX_DISMISSED_THREADS = 30;
 /** Keeps one call within a comfortable context size. */
 const MAX_TRANSCRIPT_CHARS = 60_000;
 
@@ -401,14 +404,33 @@ function threadsInstruction(hasJournal: boolean): string {
     : `Then list at most ${MAX_THREADS} quests and leads still pending that are worth picking up again (missions given, promises made, items to bring back, people to tell), most important first.`;
 }
 
+/**
+ * The threads the player removed, and what to make of them (see `mayComeBack`); null when
+ * there are none.
+ */
+function dismissedSection(
+  dismissed: DismissedThread[],
+  last: EpisodeSource | undefined,
+): { list: string; instruction: string } | null {
+  if (dismissed.length === 0) return null;
+  const isEarlier = (d: DismissedThread) => mayComeBack(d, last);
+  const kept = dismissed.slice(0, MAX_DISMISSED_THREADS);
+  const lines = kept.map((d) => `- ${d.text.replace(/\s+/g, " ")}${isEarlier(d) ? " (removed before the last session)" : ""}`);
+  return {
+    list: `\nLEADS THE PLAYER REMOVED (done, not worth picking up, or wrong)\n${lines.join("\n")}\n`,
+    instruction: ` Never give a lead the player removed again, even in other words, nor say that it is pending.${kept.some(isEarlier) ? " Only one marked as removed before the last session may come back, if that session clearly brings it up again." : ""}`,
+  };
+}
+
 export function statusPrompt(
   gameName: string,
   character: CharacterSummary,
   story: PriorStory,
   last: EpisodeSource | undefined,
   language: Language,
-  { digest, maxTranscriptChars }: MaterialOptions = {},
+  { digest, maxTranscriptChars, dismissed = [] }: MaterialOptions & { dismissed?: DismissedThread[] } = {},
 ): string {
+  const removed = dismissedSection(dismissed, last);
   const journal = last?.journalEnd;
   // With a journal, it already says which quests are under way.
   const ongoing = journal ? undefined : last?.progressEnd?.filter((p) => p.isOngoing);
@@ -427,8 +449,8 @@ ${last && last.entries.length > 0 ? formatTranscript(last.entries, maxTranscript
 
 FULL CHRONICLE
 ${formatPrior(story)}
-${digest === undefined ? material : digestSection(digest)}
-For a player coming back after a long break: say in one or two sentences where they are and what they were doing ${placeRule}. ${threadsInstruction(journal !== undefined)} Leave out what has clearly been done and mere ambient scenes. Write in ${LANGUAGE_IN_PROMPT[language]}.`;
+${digest === undefined ? material : digestSection(digest)}${removed?.list ?? ""}
+For a player coming back after a long break: say in one or two sentences where they are and what they were doing ${placeRule}. ${threadsInstruction(journal !== undefined)} Leave out what has clearly been done and mere ambient scenes.${removed?.instruction ?? ""} Write in ${LANGUAGE_IN_PROMPT[language]}.`;
 }
 
 export function chapterPrompt(

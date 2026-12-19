@@ -29,14 +29,17 @@ import {
 import { isServer, type Writer } from "./services";
 import {
   loadChronicle,
+  loadDismissed,
   loadNotes,
   loadTodos,
   saveChronicle,
+  saveDismissed,
   sha256,
   type Chronicle,
   type Notes,
   type StoredEpisode,
 } from "./store";
+import { dismissedThreads, settleThreads, type DismissedThread } from "./threads";
 import type { Todo } from "./todos";
 import { buildEpisodes, type EpisodeSource } from "./timeline";
 import type { BackupReport, CharacterSummary, GameModule, ProgressItem } from "./types";
@@ -60,6 +63,8 @@ export interface ChronicleView {
   notes: Notes;
   /** The player's to-do list; read here for display only, never written by an update. */
   todos: Todo[];
+  /** Threads the player removed from "Statut", those put back included. */
+  dismissed: DismissedThread[];
   /** Notes whose episode no longer exists (kept, never deleted). */
   orphanNotes: [string, string][];
   isStatusOutdated: boolean;
@@ -228,6 +233,7 @@ export async function loadView(
   const chronicle = await loadChronicle(io, game.id, characterId);
   const notes = await loadNotes(io, game.id, characterId);
   const todos = await loadTodos(io, game.id, characterId);
+  const dismissed = await loadDismissed(io, game.id, characterId);
   const episodes: EpisodeView[] = [];
   for (const ep of sources) {
     const text = chronicle.episodes[ep.id];
@@ -245,6 +251,7 @@ export async function loadView(
     chronicle,
     notes,
     todos,
+    dismissed,
     orphanNotes: Object.entries(notes).filter(([id, note]) => !ids.has(id) && note.trim() !== ""),
     isStatusOutdated: chronicle.status?.sourceHash !== (await statusHash(episodes)),
   };
@@ -361,7 +368,7 @@ export interface UpdateOptions {
  * Backs up new files, then writes every missing or outdated episode (all of them when
  * `full`), in order, and finally the "where am I" status. Saves after each step. Episodes
  * whose material could not be read, and the player's own texts with nothing new to tell, are
- * left as they are, even when `full`.
+ * left as they are, even when `full`, which forgets the threads removed from "Statut".
  */
 export async function updateChronicle(
   io: Io,
@@ -493,22 +500,31 @@ async function writeChronicle(
     signal?.throwIfAborted();
     options.onProgress({ step: "status" });
     const last = view.episodes[total - 1];
+    // Read now: the player may have removed some since the update started.
+    const removed = options.full ? [] : await loadDismissed(io, game.id, characterId);
+    const dismissed = dismissedThreads(removed);
     const status = (await writeText({
       jsonSchema: STATUS_SCHEMA,
       prior: priorStory(view.episodes, total, chronicle, notes),
       material: statusMaterial(last),
-      prompt: (story, digest) => statusPrompt(game.name, character, story, last, language, { digest, maxTranscriptChars }),
+      prompt: (story, digest) => statusPrompt(game.name, character, story, last, language, { digest, maxTranscriptChars, dismissed }),
     })) as StatusText;
     signal?.throwIfAborted();
+    const writtenAt = new Date();
+    const settled = settleThreads(status.openThreads, removed, last, writtenAt);
     chronicle.status = {
       whereNow: status.whereNow,
       // The model sometimes gives more than asked; the cap is a product rule.
-      openThreads: status.openThreads.slice(0, maxOpenThreads(last)),
+      openThreads: settled.openThreads.slice(0, maxOpenThreads(last)),
       sourceHash: hash,
-      generatedAt: new Date().toISOString(),
+      generatedAt: writtenAt.toISOString(),
       language,
     };
     await saveChronicle(io, game.id, characterId, chronicle);
+    // Last, as a stopped update changes nothing. A full one starts over: the list is empty.
+    if (options.full || settled.dismissed.some((d, i) => d !== removed[i])) {
+      await saveDismissed(io, game.id, characterId, settled.dismissed);
+    }
   }
 
   view = await loadView(io, game, characterId, language);

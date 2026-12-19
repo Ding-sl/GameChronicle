@@ -6,6 +6,7 @@ import { joinPath, type Io } from "./io";
 import type { Language, LanguageChoice } from "./language";
 import type { EpisodeText, StatusText } from "./prompts";
 import type { ServiceConfig } from "./services";
+import { parseDismissed, type DismissedThread } from "./threads";
 import { parseTodos, type Todo } from "./todos";
 
 export interface AppConfig extends LanguageChoice, AppearanceChoice, ServiceConfig {
@@ -115,19 +116,31 @@ export const saveNotes = (io: Io, gameId: string, characterId: string, notes: No
 const todosPath = (io: Io, gameId: string, characterId: string) =>
   joinPath(characterDir(io, gameId, characterId), "todos.json");
 
-export async function loadTodos(io: Io, gameId: string, characterId: string): Promise<Todo[]> {
-  const path = todosPath(io, gameId, characterId);
+/** A list the player makes, `{ items }`; empty without a file. */
+async function readList<T>(io: Io, path: string, parse: (stored: unknown) => T[]): Promise<T[]> {
   if (!(await io.exists(path))) return [];
   // No list by default: a file without one is malformed, and saving over it would lose it.
   const stored = await readJson<{ items?: unknown }>(io, path, {});
   try {
-    return parseTodos(stored);
+    return parse(stored);
   } catch (error) {
     throw new AppError({ code: "unreadableFile", path, detail: errorDetail(error) });
   }
 }
+
+export const loadTodos = (io: Io, gameId: string, characterId: string): Promise<Todo[]> =>
+  readList(io, todosPath(io, gameId, characterId), parseTodos);
 export const saveTodos = (io: Io, gameId: string, characterId: string, todos: Todo[]) =>
   io.writeText(todosPath(io, gameId, characterId), JSON.stringify({ items: todos }, null, 2));
+
+const dismissedPath = (io: Io, gameId: string, characterId: string) =>
+  joinPath(characterDir(io, gameId, characterId), "dismissed.json");
+
+/** Open threads the player removed from "Statut" (see threads.ts). */
+export const loadDismissed = (io: Io, gameId: string, characterId: string): Promise<DismissedThread[]> =>
+  readList(io, dismissedPath(io, gameId, characterId), parseDismissed);
+export const saveDismissed = (io: Io, gameId: string, characterId: string, threads: DismissedThread[]) =>
+  io.writeText(dismissedPath(io, gameId, characterId), JSON.stringify({ items: threads }, null, 2));
 
 export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
