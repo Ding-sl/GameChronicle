@@ -1,6 +1,6 @@
 import { chapterOf, groupChapters } from "./chapters";
 import { AppError } from "./errors";
-import { restoreVersion, withPreviousVersion } from "./history";
+import { isPlayerText, restoreVersion, withCorrection, withPreviousVersion } from "./history";
 import type { Io } from "./io";
 import { FALLBACK_LANGUAGE, type Language } from "./language";
 import {
@@ -19,6 +19,7 @@ import {
   statusMaterial,
   statusPrompt,
   systemPrompt,
+  UNRECORDED_PROMPT_VERSION,
   type EpisodeText,
   type PriorChapter,
   type PriorEpisode,
@@ -44,8 +45,10 @@ import { writeTask, type WritingTask } from "./writer";
 
 export interface EpisodeView extends EpisodeSource {
   text?: StoredEpisode;
-  /** Text missing or written from older material. */
+  /** Text missing or written from older material; the player's own only counts new material. */
   isOutdated: boolean;
+  /** Saves, dialogue or note changed since the text, whatever the prompt version. */
+  isMaterialNew: boolean;
   /** That of the stored text while the material is unreadable. */
   sourceHash: string;
 }
@@ -69,13 +72,16 @@ export type Progress =
   | { step: "status" }
   /** Saves copied, nothing written (`isBackupOnly`). */
   | { step: "postponed"; backup: BackupReport }
-  /** `durationMs`: the whole update, backup included, as the user waited for it. */
-  | { step: "done"; written: number; wroteStatus: boolean; durationMs: number; backup: BackupReport };
+  /**
+   * `durationMs`: the whole update, backup included, as the user waited for it. No `backup`
+   * after a correction, which copies nothing.
+   */
+  | { step: "done"; written: number; wroteStatus: boolean; durationMs: number; backup?: BackupReport };
 
-async function episodeHash(ep: EpisodeSource, note: string | undefined): Promise<string> {
+async function episodeHash(ep: EpisodeSource, note: string | undefined, promptVersion = PROMPT_VERSION): Promise<string> {
   return sha256(
     JSON.stringify({
-      v: PROMPT_VERSION,
+      v: promptVersion,
       saves: ep.saves.map((s) => s.file),
       entries: ep.entries.map((e) => e.key),
       // Absent for games without progress, which keeps their hashes unchanged.
@@ -84,6 +90,28 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined): Promise
     }),
   );
 }
+
+/** The episode with its stored text: whether it is outdated follows from its hashes. */
+export function withText(ep: Omit<EpisodeView, "isOutdated">, text: StoredEpisode | undefined): EpisodeView {
+  const isMaterialNew = ep.isMaterialNew && text?.sourceHash !== ep.sourceHash;
+  const isOutdated = text && isPlayerText(text) ? isMaterialNew : text?.sourceHash !== ep.sourceHash;
+  return { ...ep, text, isMaterialNew, isOutdated };
+}
+
+/** The episode with the hashes of its current material, compared with those of its text. */
+async function withHashes(ep: EpisodeSource, text: StoredEpisode | undefined, note: string | undefined): Promise<EpisodeView> {
+  const sourceHash = await episodeHash(ep, note);
+  const textVersion = text?.promptVersion ?? UNRECORDED_PROMPT_VERSION;
+  const hashAtTextVersion = textVersion === PROMPT_VERSION ? sourceHash : await episodeHash(ep, note, textVersion);
+  return withText({ ...ep, sourceHash, isMaterialNew: text?.sourceHash !== hashAtTextVersion }, text);
+}
+
+/** The player's own text, with nothing new to tell: no update rewrites it, not even a full one. */
+export const isKeptCorrection = (ep: EpisodeView) => ep.text !== undefined && isPlayerText(ep.text) && !ep.isOutdated;
+
+/** What the chapter summaries and the status depend on: a correction changes the text alone. */
+const toldFrom = ({ id, text }: EpisodeView) =>
+  text?.correction ? [text.sourceHash, text.title, text.summary] : (text?.sourceHash ?? id);
 
 /** An episode waiting for its material to be read is not part of the story yet. */
 const isWaiting = (ep: EpisodeView) => ep.isUnreadable === true && !ep.text;
@@ -98,7 +126,7 @@ async function statusHash(episodes: EpisodeView[]): Promise<string> {
     JSON.stringify({
       v: PROMPT_VERSION,
       s: STATUS_PROMPT_VERSION,
-      e: episodes.filter((e) => !isWaiting(e)).map((e) => e.text?.sourceHash ?? e.id),
+      e: episodes.filter((e) => !isWaiting(e)).map(toldFrom),
     }),
   );
 }
@@ -109,7 +137,7 @@ async function chapterHash(episodes: EpisodeView[]): Promise<string> {
     JSON.stringify({
       v: PROMPT_VERSION,
       c: CHAPTER_PROMPT_VERSION,
-      e: episodes.map((e) => e.text?.sourceHash ?? e.id),
+      e: episodes.map(toldFrom),
     }),
   );
 }
@@ -199,8 +227,11 @@ export async function loadView(
   for (const ep of sources) {
     const text = chronicle.episodes[ep.id];
     // Without its material the hash would be wrong, and the text would look outdated.
-    const sourceHash = ep.isUnreadable && text ? text.sourceHash : await episodeHash(ep, notes[ep.id]);
-    episodes.push({ ...ep, text, sourceHash, isOutdated: text?.sourceHash !== sourceHash });
+    episodes.push(
+      ep.isUnreadable && text
+        ? withText({ ...ep, sourceHash: text.sourceHash, isMaterialNew: false }, text)
+        : await withHashes(ep, text, notes[ep.id]),
+    );
   }
   const ids = new Set(sources.map((e) => e.id));
   return {
@@ -217,19 +248,15 @@ export async function loadView(
 /** The episode once its note changed: the note is part of its material, as in `loadView`. */
 export async function withEpisodeNote(ep: EpisodeView, note: string): Promise<EpisodeView> {
   if (ep.isUnreadable && ep.text) return ep;
-  const sourceHash = await episodeHash(ep, note);
-  return { ...ep, sourceHash, isOutdated: ep.text?.sourceHash !== sourceHash };
+  return withHashes(ep, ep.text, note);
 }
 
-/** The view with another version of the stored texts (after a restore). */
+/** The view with another version of the stored texts (after a restore or a correction). */
 export function withChronicle(view: ChronicleView, chronicle: Chronicle): ChronicleView {
   return {
     ...view,
     chronicle,
-    episodes: view.episodes.map((ep) => {
-      const text = chronicle.episodes[ep.id];
-      return { ...ep, text, isOutdated: text?.sourceHash !== ep.sourceHash };
-    }),
+    episodes: view.episodes.map((ep) => withText(ep, chronicle.episodes[ep.id])),
   };
 }
 
@@ -246,9 +273,33 @@ export async function restoreEpisodeVersion(
   return chronicle;
 }
 
+/**
+ * Saves the player's text of an episode; null when it says what the episode already did.
+ * The texts told from it are rewritten by an update (`isCorrectionOnly`).
+ */
+export async function correctEpisode(
+  io: Io,
+  gameId: string,
+  characterId: string,
+  episodeId: string,
+  text: EpisodeText,
+): Promise<Chronicle | null> {
+  const chronicle = await loadChronicle(io, gameId, characterId);
+  const corrected = withCorrection(chronicle, episodeId, text);
+  if (corrected === chronicle) return null;
+  await saveChronicle(io, gameId, characterId, corrected);
+  return corrected;
+}
+
 function toPrior(view: EpisodeView, notes: Notes): PriorEpisode | null {
   if (!view.text) return null;
-  return { number: view.number, title: view.text.title, summary: view.text.summary, note: notes[view.id] };
+  return {
+    number: view.number,
+    title: view.text.title,
+    summary: view.text.summary,
+    note: notes[view.id],
+    isCorrected: view.text.correction !== undefined,
+  };
 }
 
 function toPriorChapter(number: number, episodes: EpisodeView[], chronicle: Chronicle): PriorChapter | null {
@@ -291,6 +342,11 @@ export interface UpdateOptions {
   language: Language;
   /** Only copies the new saves: a model on this PC leaves its power to the running game. */
   isBackupOnly?: boolean;
+  /**
+   * After a correction: copies nothing and writes no episode, only what is told from the
+   * corrected ones, the summaries their chapters already had and the status.
+   */
+  isCorrectionOnly?: boolean;
   onProgress: (p: Progress) => void;
   /** Aborting stops the text being written and restores the chronicle as it was. */
   signal?: AbortSignal;
@@ -299,7 +355,8 @@ export interface UpdateOptions {
 /**
  * Backs up new files, then writes every missing or outdated episode (all of them when
  * `full`), in order, and finally the "where am I" status. Saves after each step. Episodes
- * whose material could not be read are left as they are, even when `full`.
+ * whose material could not be read, and the player's own texts with nothing new to tell, are
+ * left as they are, even when `full`.
  */
 export async function updateChronicle(
   io: Io,
@@ -308,9 +365,12 @@ export async function updateChronicle(
   options: UpdateOptions,
 ): Promise<ChronicleView> {
   const startedAt = Date.now();
-  options.onProgress({ step: "backup" });
-  const backup = await game.backup(io, characterId);
-  if (options.isBackupOnly) {
+  let backup: BackupReport | undefined;
+  if (!options.isCorrectionOnly) {
+    options.onProgress({ step: "backup" });
+    backup = await game.backup(io, characterId);
+  }
+  if (backup && options.isBackupOnly) {
     const view = await loadView(io, game, characterId, options.language);
     options.onProgress({ step: "postponed", backup });
     return view;
@@ -330,7 +390,7 @@ async function writeChronicle(
   game: GameModule,
   characterId: string,
   options: UpdateOptions,
-  backup: BackupReport,
+  backup: BackupReport | undefined,
   startedAt: number,
 ): Promise<ChronicleView> {
   const { signal, language, writer } = options;
@@ -359,8 +419,10 @@ async function writeChronicle(
     for (const group of groupChapters(view.episodes)) {
       if (group.number >= chapter || !group.isComplete || writtenChapters.has(group.number)) continue;
       if (group.episodes.some(isWaiting)) continue;
-      const hash = await chapterHash(group.episodes);
       const key = String(group.number);
+      const isCorrected = chronicle.chapters?.[key] && group.episodes.some((e) => e.text?.correction);
+      if (options.isCorrectionOnly && !isCorrected) continue;
+      const hash = await chapterHash(group.episodes);
       if (!options.full && chronicle.chapters?.[key]?.sourceHash === hash) continue;
       signal?.throwIfAborted();
       options.onProgress({ step: "chapter", number: group.number });
@@ -385,17 +447,19 @@ async function writeChronicle(
 
   for (let i = 0; i < total; i++) {
     const ep = view.episodes[i];
-    if (ep.isUnreadable || (!options.full && !ep.isOutdated)) continue;
+    if (options.isCorrectionOnly) break;
+    if (ep.isUnreadable || isKeptCorrection(ep) || (!options.full && !ep.isOutdated)) continue;
     // Earlier chapters first: their summaries are this episode's context.
     await writeChaptersBefore(chapterOf(ep.number));
     signal?.throwIfAborted();
     options.onProgress({ step: "episode", number: ep.number, total, title: ep.text?.title });
+    const correction = ep.text?.correction;
     const text = (await writeText({
       jsonSchema: EPISODE_SCHEMA,
       prior: priorStory(view.episodes, i, chronicle, notes),
       material: episodeMaterial(ep),
       prompt: (prior, digest) =>
-        episodePrompt(game.name, character, ep, prior, notes[ep.id], language, { digest, maxTranscriptChars }),
+        episodePrompt(game.name, character, ep, prior, notes[ep.id], language, { digest, maxTranscriptChars, correction }),
     })) as EpisodeText;
     signal?.throwIfAborted();
     const stored: StoredEpisode = {
@@ -404,11 +468,13 @@ async function writeChronicle(
       generatedAt: new Date().toISOString(),
       language,
       model: writer.model,
+      promptVersion: PROMPT_VERSION,
+      ...(correction ? { correction } : {}),
     };
     const history = withPreviousVersion(chronicle.history?.[ep.id], chronicle.episodes[ep.id], stored);
     if (history) chronicle.history = { ...chronicle.history, [ep.id]: history };
     chronicle.episodes[ep.id] = stored;
-    view.episodes[i] = { ...ep, text: stored, isOutdated: false };
+    view.episodes[i] = withText(ep, stored);
     await saveChronicle(io, game.id, characterId, chronicle);
     written++;
   }

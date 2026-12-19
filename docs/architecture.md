@@ -44,6 +44,8 @@ interface (`src/core/io.ts`).
    gets its summary if it needs one. Save `chronicle.json` after each text.
 5. **Status**: if anything changed and the last episode is readable, write "Statut" (where the player is and the open
    threads) from all summaries plus the last session's transcript.
+   An update that follows a correction (`isCorrectionOnly`) skips the backup and the episodes:
+   it writes the summaries that the corrected episodes' chapters already had, then "Statut".
 6. **Stop**: if the `AbortSignal` fires, the running Claude process is killed
    (`cancel_claude`) or the request to the server dropped (`cancel_server_chat`), the snapshot is written back, and `UpdateCancelled` is thrown.
 
@@ -122,6 +124,17 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   latter rewrites "Statut" alone (one Claude call).
 - A rewritten episode's previous text goes to its history (5 kept). Restoring one makes it
   current with the episode's current hash, so it stays until the material changes.
+- A text corrected by the player (`correctEpisode`, `withCorrection` in `history.ts`) is
+  stored with a copy in `correction`. While both are the same (`isPlayerText`) and no save,
+  dialogue or note changed (`isMaterialNew`), no update rewrites it, not even "Tout
+  régénérer" (`isKeptCorrection`) nor a new `PROMPT_VERSION`: each text records the
+  `promptVersion` of its hash, so the two kinds of change can be told apart. A correction
+  leaves `sourceHash` as it was: a session played before it and not told yet still counts.
+- Once there is new material, the episode is written again from `correction`, given as
+  authoritative, and keeps it for the next rewrites. Restoring a version from before the
+  correction drops it.
+- The chapter and status hashes also cover the text of an episode that has a `correction`,
+  so a correction makes both outdated.
 - The writing language is not part of the hash: changing it leaves existing texts in their
   language (each stored text records it) and only new or rewritten texts use the new one;
   "Tout régénérer" rewrites everything in it.
@@ -142,6 +155,8 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
 - Character creation: the first episode, when it has no dialogue, gets an instruction to
   write one sentence (the adventure begins) and no quest changes, since the quests in the
   journal at that point are started by the game and its mods on their own.
+- Corrected episodes: their text is followed, wherever it is given as what came before, by a
+  line saying that its facts are authoritative. The other prompts are unchanged.
 - Places without a name are absent from `SaveInfo.location` and from the prompts.
 - Status output schema: `{ whereNow, openThreads[] }`. With a quest journal, at most 3
   threads, only leads from the dialogue that the journal does not cover (its quests are
@@ -225,7 +240,7 @@ and the diagnostics show it. `message` must hold nothing personal.
 | File | Content |
 | --- | --- |
 | `%APPDATA%\dev.local.gamechronicle\config.json` | `enabledGames` and `seenGames`, `removedGames` and `hiddenInstalledGames`, `manualGames` (`name`, `path`), `lastCharacter` per game, `model` (Claude's), `service` and `servers` (`url`, `model`, `contextTokens`, `confirmedFor` per server; keys are in Windows' credential store), `gameSettings` (path overrides per game), `uiLanguage`, `writingLanguage`, `theme` (`system`, `light`, `dark`), `palette` (`gold`, `frost`, `forest`, `blood`), `textSize` (50, 75, 100, 115, 130, 150) |
-| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model }`, `status` (same `language`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
+| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction? }` (`correction`: the player's `{ title, summary }`), `status` (same `language`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
 | `…\<gameId>\<characterId>\notes.json` | `{ [episodeId]: text }`, never written by the update |
 | `…\.window-state.json` | window size, position, maximized state (window-state plugin) |
 | `…\cache\skyrim-se-names.json` | resolved NPC, place and quest names, objective texts; rebuilt when the game's plugins change ([skyrim.md](skyrim.md#data-folder-and-cache)) |
@@ -411,6 +426,10 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   confirmations.
 - `EpisodeVersions.tsx`: "Versions précédentes (N)" on an episode card, a dialog listing
   the earlier texts with "Remettre cette version" (`restoreEpisodeVersion`).
+- `EpisodeEditor.tsx`: the form that corrects an episode's title and story. What is typed is
+  kept by `ChronicleScreen`, since the work screen of an update takes the cards away. Once
+  saved, the screen runs an update of its own kind (`correction`), which waits its turn like
+  the others and goes first.
 - `EpisodeCard.tsx`: episode text, the date it was written, and its note (debounced
   autosave, 800 ms, and on blur), the tasks linked to the episode and a form to add one.
 - `TodoSection.tsx`: "À faire" (open tasks, add form linked to the latest episode by

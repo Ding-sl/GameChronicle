@@ -41,8 +41,15 @@ export interface StoredEpisode extends EpisodeText {
   generatedAt: string;
   /** Language the text is written in; absent on texts from before the choice existed. */
   language?: Language;
-  /** Model that wrote it; absent on texts from before it was recorded. */
+  /** Model that wrote it; absent on texts from before it was recorded, and on the player's. */
   model?: string;
+  /** PROMPT_VERSION its `sourceHash` was made with; absent on texts from before it was recorded. */
+  promptVersion?: number;
+  /**
+   * The episode's text as the player last corrected it. It stays when the writing service
+   * completes the episode afterwards: its facts hold for every later text.
+   */
+  correction?: EpisodeText;
 }
 
 export interface StoredStatus extends StatusText {

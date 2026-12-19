@@ -23,6 +23,9 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   - when a task leaves the list that had focus (ticked off, deleted, linked to another
     episode), focus goes to the next task of that list, else to the field that adds one;
     closing a task form returns focus to the button that opened it;
+  - opening the form that corrects an episode moves focus to its title; cancelling returns it
+    to "Modifier", saving moves it to the Stop button as any update does. Escape does not
+    close the form: a long text would be lost;
   - a task's "Épisode N" link opens that episode if it is collapsed and moves focus to
     its heading (`tabIndex={-1}`);
   - a quest of "Quêtes en cours" opens a native modal `<dialog>` (`aria-haspopup`,
@@ -88,6 +91,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
    role `alertdialog`, named, described, `focus` = "Annuler", `focusBack` = "Tout
    régénérer", `versionsDialog` modal with focus on its `H2`, empty `audit` and focus back
    on "Versions précédentes de l'épisode N" (or "no earlier version yet"),
+   `episodeEditor` with focus on "Titre de l'épisode N", `filled` and `closed` true, empty
+   `audit` and focus back on "Modifier l'épisode N",
    `focusAfterOpen` and
    `gameFocusAfterOpen` on the screen's `h1`,
    `focusAfterClose` = "nav-settings", `gameFocusAfterClose` on the "Paramètres du jeu

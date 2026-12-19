@@ -3,13 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { chapterOf, groupChapters } from "../core/chapters";
 import {
+  correctEpisode,
   countEpisodesToWrite,
+  isKeptCorrection,
   loadView,
   restoreEpisodeVersion,
   UpdateCancelled,
   updateChronicle,
   withChronicle,
   withEpisodeNote,
+  withText,
   type ChronicleView,
   type EpisodeView,
 } from "../core/chronicle";
@@ -18,6 +21,7 @@ import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
 import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
+import type { EpisodeText } from "../core/prompts";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
 import { saveNotes, type Chronicle, type Notes } from "../core/store";
 import type { GameModule } from "../core/types";
@@ -46,6 +50,9 @@ import { useTodos, type EpisodeChoice } from "./useTodos";
  * waited its turn); "copy" only copies them, in silence, for a game written on demand.
  */
 type UpdateMode = "write" | "auto" | "copy";
+
+/** What runs: an update, or the texts told from an episode the player just corrected. */
+type RunMode = UpdateMode | "correction";
 
 /** An update asked while another runs: it runs next. */
 interface Pending {
@@ -121,13 +128,19 @@ export function ChronicleScreen({
   const [isRunning, setIsRunning] = useState(false);
   /** A copy of the saves only: the screen stays as it is, and an update asked meanwhile runs next. */
   const [isCopying, setIsCopying] = useState(false);
-  const runningMode = useRef<UpdateMode | null>(null);
+  const runningMode = useRef<RunMode | null>(null);
   /** True once the model is writing: the chronicle is then hidden behind the work screen. */
   const [isWriting, setIsWriting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   /** An update asked while the app's own, or a copy, was running (opening, game closed, icon): it runs next. */
   const [pending, setPending] = useState<Pending | null>(null);
-  const isPending = pending !== null;
+  /** Same for what a correction has rewritten. It runs first: an update then finds it done. */
+  const [isCorrectionPending, setIsCorrectionPending] = useState(false);
+  const isPending = pending !== null || isCorrectionPending;
+  /** What runs follows a correction, which Stop keeps. */
+  const [isCorrecting, setIsCorrecting] = useState(false);
+  /** Corrections being typed, by episode: the work screen of an update takes the cards away. */
+  const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, EpisodeText | undefined>>({});
   const isOtherRunning = useRef(otherUpdate !== null);
   const [error, setError] = useState<unknown>(null);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -218,7 +231,8 @@ export function ChronicleScreen({
   }, [io, game, writer]);
 
   const runUpdate = useCallback(
-    async (full: boolean, mode: UpdateMode = "write") => {
+    async (full: boolean, mode: RunMode = "write") => {
+      const isCorrection = mode === "correction";
       // One update at a time. The game closing meanwhile ("auto" or "copy": its last saves
       // came after this update's backup), texts asked during a copy, and anything asked while
       // the app's own update runs come next, as asked.
@@ -226,14 +240,17 @@ export function ChronicleScreen({
       const canWait = mode !== "write" || runningMode.current === "copy";
       if (controller.current && !canWait) return;
       if (controller.current || isOtherRunning.current) {
-        return void setPending((current) => mergePending(current, full, mode));
+        if (isCorrection) return setIsCorrectionPending(true);
+        return setPending((current) => mergePending(current, full, mode));
       }
       const abort = new AbortController();
       controller.current = abort;
       runningMode.current = mode;
       setIsRunning(!isCopy);
       setIsCopying(isCopy);
-      setPending(null);
+      setIsCorrecting(isCorrection);
+      if (isCorrection) setIsCorrectionPending(false);
+      else setPending(null);
       setError(null);
       // A copy writes nothing: no notification, and the screen says nothing once it is done.
       const notice = isCopy
@@ -244,6 +261,7 @@ export function ChronicleScreen({
         const next = await updateChronicle(io, game, characterId, {
           full,
           isBackupOnly: isCopy || isWaiting,
+          isCorrectionOnly: isCorrection,
           writer,
           language: writingLanguage,
           signal: abort.signal,
@@ -259,7 +277,7 @@ export function ChronicleScreen({
       } catch (e) {
         if (e instanceof UpdateCancelled) {
           notice?.cancelled();
-          setStatus(errorText(t, e));
+          setStatus(isCorrection ? t.chronicle.correctionStopped : errorText(t, e));
           setView(await loadView(io, game, characterId, writingLanguage));
         } else {
           notice?.failed(e);
@@ -274,6 +292,7 @@ export function ChronicleScreen({
         onProgress(null);
         setIsRunning(false);
         setIsCopying(false);
+        setIsCorrecting(false);
         setIsWriting(false);
         setIsStopping(false);
       }
@@ -291,6 +310,7 @@ export function ChronicleScreen({
 
   const stop = useCallback(() => {
     setPending(null);
+    setIsCorrectionPending(false);
     if (!controller.current) return;
     setIsStopping(true);
     setStatus(t.chronicle.stopping);
@@ -304,9 +324,10 @@ export function ChronicleScreen({
 
   // The app's own update, or the copy, is over: the one that waited runs now.
   useEffect(() => {
-    if (pending === null || otherUpdate !== null || isRunning || isCopying) return;
-    void runUpdate(pending.full, pending.mode);
-  }, [pending, otherUpdate, isRunning, isCopying, runUpdate]);
+    if (otherUpdate !== null || isRunning || isCopying) return;
+    if (isCorrectionPending) void runUpdate(false, "correction");
+    else if (pending) void runUpdate(pending.full, pending.mode);
+  }, [pending, isCorrectionPending, otherUpdate, isRunning, isCopying, runUpdate]);
 
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in development
@@ -334,6 +355,23 @@ export function ChronicleScreen({
     }
   };
 
+  const setCorrectionDraft = (episodeId: string, draft: EpisodeText | undefined) =>
+    setCorrectionDrafts((prev) => ({ ...prev, [episodeId]: draft }));
+
+  /** Saved first, so nothing the writing service does can lose it; then the texts told from it. */
+  const saveCorrection = async (episode: EpisodeView, text: EpisodeText) => {
+    try {
+      const next = await correctEpisode(io, game.id, characterId, episode.id, text);
+      setCorrectionDraft(episode.id, undefined);
+      if (!next) return;
+      setView((current) => current && withChronicle(current, next));
+      setAnnouncement(t.episode.corrected(episode.number));
+      await runUpdate(false, "correction");
+    } catch (e) {
+      showError(e);
+    }
+  };
+
   const exportChronicle = async () => {
     if (!view || !io.saveMarkdownAs) return;
     try {
@@ -355,11 +393,11 @@ export function ChronicleScreen({
       .then(async () => {
         const ep = latestView.current?.episodes.find((e) => e.id === episodeId);
         if (!ep) return;
-        const { sourceHash } = await withEpisodeNote(ep, text);
+        const noted = await withEpisodeNote(ep, text);
         setView((current) => current && {
           ...current,
           episodes: current.episodes.map((e) =>
-            e.id === episodeId && !(e.isUnreadable && e.text) ? { ...e, sourceHash, isOutdated: e.text?.sourceHash !== sourceHash } : e,
+            e.id === episodeId && !(e.isUnreadable && e.text) ? withText(noted, e.text) : e,
           ),
         });
       })
@@ -469,6 +507,9 @@ export function ChronicleScreen({
       onToggle={() => toggleEpisode(ep.id)}
       versions={chronicle.history?.[ep.id] ?? []}
       onRestoreVersion={(index) => restoreVersion(ep, index)}
+      correctionDraft={correctionDrafts[ep.id]}
+      onCorrectionDraftChange={(draft) => setCorrectionDraft(ep.id, draft)}
+      onCorrect={(text) => void saveCorrection(ep, text)}
       headingLevel={headingLevel}
       isHidden={isSearching && !matchingEpisodes.has(ep.id)}
       searchWords={words}
@@ -478,8 +519,9 @@ export function ChronicleScreen({
   const lastWritten = lastWrittenMs(chronicle);
   /** Null without a journal: the quest panel is left out. */
   const quests = activeQuests(view.episodes);
+  const keptCount = view.episodes.filter((ep) => !ep.isUnreadable && isKeptCorrection(ep)).length;
   /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
-  const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length + chapters.filter((c) => c.isComplete).length + 1;
+  const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length - keptCount + chapters.filter((c) => c.isComplete).length + 1;
   const layoutClass = isWriting ? undefined : "chronicle-layout";
 
   return (
@@ -541,6 +583,7 @@ export function ChronicleScreen({
           <h2 id="regenerate-title">{t.chronicle.regenerateTitle}</h2>
           <div id="regenerate-warning">
             <p>{t.chronicle.regenerateWarning}</p>
+            {keptCount > 0 && <p>{t.chronicle.regenerateKept(keptCount)}</p>}
             <p>{t.chronicle.regenerateCount(textCount, writerName(writer), isServer(writer) && !isLocalWriter(writer))}</p>
           </div>
           <div className="actions">
@@ -573,7 +616,7 @@ export function ChronicleScreen({
         <article className="card wip" aria-busy="true">
           <h2 className="wip-title">{t.chronicle.writingTitle}</h2>
           <p aria-hidden="true">{status}</p>
-          <p className="muted">{t.chronicle.writingHelp}</p>
+          <p className="muted">{isCorrecting ? t.chronicle.writingHelpCorrection : t.chronicle.writingHelp}</p>
           {/* Focus moves here: the button the user pressed has just disappeared. */}
           <button className="danger" onClick={stop} disabled={isStopping} autoFocus>
             {isStopping ? t.chronicle.stoppingShort : t.chronicle.stop}

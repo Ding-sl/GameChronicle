@@ -78,11 +78,23 @@ describe("parseGameExport", () => {
     expect(bad({ chronicle: { episodes: { e1: { title: "x" } } } })).toBe("invalidExport");
     expect(bad({ notes: { e1: 3 } })).toBe("invalidExport");
     expect(bad({ todos: [{ id: "t" }] })).toBe("invalidExport");
+    const corrected = { ...episode("Helgen", "2026-12-01T10:00:00Z"), correction: { title: "Helgen" } };
+    expect(bad({ chronicle: { episodes: { e1: corrected } } })).toBe("invalidExport");
     expect(bad({})).toBe("none");
   });
 });
 
 describe("mergeCharacter", () => {
+  it("keeps the player's correction, as the text or as an earlier version", () => {
+    const correction = { title: "Helgen falls", summary: "She saw it burn." };
+    const corrected: StoredEpisode = { ...correction, sourceHash: "h", generatedAt: "2026-12-03T10:00:00Z", promptVersion: 6, correction };
+    const imported = records({ chronicle: { episodes: { e1: corrected } } });
+    expect(parseGameExport(exportOf({ [ID]: imported }), GAME).characters[ID]).toEqual(imported);
+    expect(mergeCharacter(records(), imported, MARKER).chronicle.episodes.e1).toEqual(corrected);
+    const later = records({ chronicle: { episodes: { e1: episode("Helgen burns", "2026-12-05T10:00:00Z") } } });
+    expect(mergeCharacter(imported, later, MARKER).chronicle.history?.e1[0]).toMatchObject({ ...correction, correction });
+  });
+
   it("keeps the later text and makes the other an earlier version", () => {
     const current = records();
     const imported = records({ chronicle: { episodes: { e1: episode("Helgen burns", "2026-12-05T10:00:00Z") } } });

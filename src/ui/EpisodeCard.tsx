@@ -1,13 +1,16 @@
-import { ListPlus, NotebookPen } from "lucide-react";
+import { ListPlus, NotebookPen, Pencil } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EpisodeView } from "../core/chronicle";
 import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import type { Todo } from "../core/todos";
-import type { EpisodeVersion } from "../core/history";
+import { isPlayerText, type EpisodeVersion } from "../core/history";
+import type { EpisodeText } from "../core/prompts";
+import type { StoredEpisode } from "../core/store";
 import { CollapsibleHeading } from "./CollapsibleHeading";
+import { EpisodeEditor } from "./EpisodeEditor";
 import { EpisodeVersions } from "./EpisodeVersions";
 import { Highlighted } from "./Highlighted";
-import { formatDate, formatDateTime, formatDuration } from "./i18n";
+import { formatDate, formatDateTime, formatDuration, type Messages } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
 import { TodoForm } from "./TodoForm";
@@ -15,6 +18,12 @@ import { TodoList } from "./TodoList";
 import type { EpisodeChoice, TodoControls } from "./useTodos";
 
 const NOTE_SAVE_DELAY_MS = 800;
+
+/** When the text was written, and whether the player had a hand in it. */
+function writtenLine(text: StoredEpisode, date: string, t: Messages): string {
+  if (isPlayerText(text)) return t.episode.correctedAt(date);
+  return text.correction ? t.episode.writtenFromCorrectionAt(date) : t.episode.writtenAt(date);
+}
 
 interface Props {
   episode: EpisodeView;
@@ -32,6 +41,11 @@ interface Props {
   /** Earlier texts of the episode, newest first. */
   versions: EpisodeVersion[];
   onRestoreVersion: (index: number) => void;
+  /** The player's text being typed; kept by the screen, since an update takes the card away. */
+  correctionDraft?: EpisodeText;
+  /** Undefined closes the form. */
+  onCorrectionDraftChange: (draft: EpisodeText | undefined) => void;
+  onCorrect: (text: EpisodeText) => void;
   /** 4 inside a chapter, whose heading is an h3. */
   headingLevel?: 3 | 4;
   /** Left out of the current search (hidden, not unmounted: a note being typed is kept). */
@@ -52,6 +66,9 @@ export function EpisodeCard({
   onToggle,
   versions,
   onRestoreVersion,
+  correctionDraft,
+  onCorrectionDraftChange,
+  onCorrect,
   headingLevel = 3,
   isHidden = false,
   searchWords = [],
@@ -72,6 +89,11 @@ export function EpisodeCard({
   const addTodoButton = useRef<HTMLButtonElement>(null);
   /** Set when the task form closes: its button comes back and takes the focus. */
   const shouldFocusAddTodo = useRef(false);
+  const isCorrecting = correctionDraft !== undefined;
+  const editButton = useRef<HTMLButtonElement>(null);
+  /** Whether the user opened the form on this very card: it takes the focus, and gives it back. */
+  const [isEditorOpenedByUser, setIsEditorOpenedByUser] = useState(false);
+  const wasCorrecting = useRef(isCorrecting);
 
   useEffect(() => {
     latestOnNoteChange.current = onNoteChange;
@@ -93,6 +115,12 @@ export function EpisodeCard({
     shouldFocusAddTodo.current = false;
     addTodoButton.current?.focus();
   }, [isAddingTodo]);
+
+  useEffect(() => {
+    // The form closes: its button comes back and takes the focus.
+    if (wasCorrecting.current && !isCorrecting) editButton.current?.focus();
+    wasCorrecting.current = isCorrecting;
+  }, [isCorrecting]);
 
   const closeTodoForm = () => {
     shouldFocusAddTodo.current = true;
@@ -133,9 +161,26 @@ export function EpisodeCard({
       </p>
       {/* Hidden rather than unmounted: a note being typed keeps its pending save. */}
       <div id={panelId} hidden={!isOpen}>
-        {ep.text && <p className="summary" lang={textLanguage}><Highlighted text={ep.text.summary} words={searchWords} /></p>}
-        {ep.text && (
-          <p className="muted written-at">{t.episode.writtenAt(formatDateTime(Date.parse(ep.text.generatedAt), language))}</p>
+        {correctionDraft ? (
+          <EpisodeEditor
+            episodeNumber={ep.number}
+            draft={correctionDraft}
+            textLanguage={textLanguage}
+            isLocked={isLocked}
+            autoFocus={isEditorOpenedByUser}
+            onChange={onCorrectionDraftChange}
+            onSave={() => onCorrect(correctionDraft)}
+            onCancel={() => onCorrectionDraftChange(undefined)}
+          />
+        ) : (
+          ep.text && (
+            <>
+              <p className="summary" lang={textLanguage}><Highlighted text={ep.text.summary} words={searchWords} /></p>
+              <p className="muted written-at">
+                {writtenLine(ep.text, formatDateTime(Date.parse(ep.text.generatedAt), language), t)}
+              </p>
+            </>
+          )
         )}
 
         {isEditing && (
@@ -180,8 +225,22 @@ export function EpisodeCard({
           />
         )}
 
-        {(!isEditing || !isAddingTodo || versions.length > 0) && (
+        {((ep.text && !isCorrecting) || !isEditing || !isAddingTodo || versions.length > 0) && (
           <div className="card-links">
+            {ep.text && !isCorrecting && (
+              <IconButton
+                ref={editButton}
+                icon={Pencil}
+                label={t.episode.edit}
+                name={t.episode.editAria(ep.number)}
+                onClick={() => {
+                  if (!ep.text) return;
+                  setIsEditorOpenedByUser(true);
+                  onCorrectionDraftChange({ title: ep.text.title, summary: ep.text.summary });
+                }}
+                disabled={isLocked}
+              />
+            )}
             {!isEditing && (
               <IconButton
                 icon={NotebookPen}

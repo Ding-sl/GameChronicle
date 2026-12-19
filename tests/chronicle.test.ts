@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { countEpisodesToWrite, loadView, restoreEpisodeVersion, withEpisodeNote, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
+import { correctEpisode, countEpisodesToWrite, isKeptCorrection, loadView, restoreEpisodeVersion, withChronicle, withEpisodeNote, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
-import { CHAPTER_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
-import { loadChronicle, saveNotes, saveTodos } from "../src/core/store";
+import { CHAPTER_SCHEMA, EPISODE_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
+import { loadChronicle, saveChronicle, saveNotes, saveTodos, sha256 } from "../src/core/store";
 import type { CharacterData, GameModule } from "../src/core/types";
 
 const MIN = 60_000;
@@ -456,5 +456,158 @@ describe("unreadable material", () => {
     const view = await updateChronicle(io, talking, "C", updated);
     expect(prompts).toHaveLength(calls);
     expect(view.episodes.map((e) => e.isUnreadable)).toEqual([true, true]);
+  });
+});
+
+describe("corrections", () => {
+  const mine = { title: "Mine", summary: "You struck him down." };
+
+  /** A chronicle of `count` episodes, and every call made since. */
+  async function begun(count = 2) {
+    const calls: { schema: object; prompt: string }[] = [];
+    const io = memoryIo(async ({ jsonSchema, prompt }) => {
+      calls.push({ schema: jsonSchema, prompt });
+      return answer(`by the model ${calls.length}`);
+    });
+    const saves = Array.from({ length: count }, (_, i) => ({
+      file: `S${i}`, realTimeMs: i * 300 * MIN, playtimeSec: (i + 1) * 600, level: 1, location: "Here",
+    }));
+    const played: GameModule = { ...game, loadCharacter: async () => ({ ...data, saves: [...saves] }) };
+    const view = await updateChronicle(io, played, "C", { ...base, full: false });
+    calls.length = 0;
+    const correct = async (index: number, text = mine) =>
+      correctEpisode(io, "test", "C", view.episodes[index].id, text);
+    const update = (options: { full?: boolean; isCorrectionOnly?: boolean; signal?: AbortSignal; onProgress?: (p: Progress) => void } = {}) =>
+      updateChronicle(io, played, "C", { ...base, full: false, ...options });
+    return { io, played, saves, view, calls, correct, update };
+  }
+
+  it("saves the player's text and keeps the one it replaces", async () => {
+    const { view, correct } = await begun();
+    const next = withChronicle(view, (await correct(1, { title: " Mine ", summary: "You struck him down.\n" }))!);
+    expect(next.episodes[1].text).toMatchObject({ ...mine, correction: mine });
+    expect(next.episodes[1].text?.model).toBeUndefined();
+    expect(next.episodes[1].isOutdated).toBe(false);
+    expect(next.chronicle.history?.[view.episodes[1].id]).toHaveLength(1);
+  });
+
+  it("changes nothing for the same text, and refuses an empty one", async () => {
+    const { view, correct } = await begun();
+    const { title, summary } = view.episodes[0].text!;
+    expect(await correct(0, { title, summary })).toBeNull();
+    await expect(correct(0, { title: "Mine", summary: "  " })).rejects.toThrow();
+  });
+
+  it("rewrites the status alone, from the corrected text, without copying the saves", async () => {
+    const { view, calls, correct, update } = await begun();
+    await correct(1);
+    const events: Progress[] = [];
+    const after = await update({ isCorrectionOnly: true, onProgress: (p) => events.push(p) });
+    expect(calls.map((c) => c.schema)).toEqual([STATUS_SCHEMA]);
+    expect(calls[0].prompt).toContain("You struck him down.\n(The player corrected this episode");
+    expect(events.map((p) => p.step)).toEqual(["status", "done"]);
+    expect(events.at(-1)).toMatchObject({ written: 0, wroteStatus: true, backup: undefined });
+    expect(after.episodes[0].text).toEqual(view.episodes[0].text);
+    calls.length = 0;
+    await update();
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the episodes waiting to be written alone", async () => {
+    const { calls, saves, correct, update } = await begun();
+    saves.push({ file: "new", realTimeMs: 900 * MIN, playtimeSec: 9000, level: 1, location: "Here" });
+    await correct(0);
+    const after = await update({ isCorrectionOnly: true });
+    expect(calls.map((c) => c.schema)).toEqual([STATUS_SCHEMA]);
+    expect(countEpisodesToWrite(after.episodes)).toBe(1);
+  });
+
+  it("rewrites the summary of the corrected episode's chapter, and no other", async () => {
+    const { calls, correct, update } = await begun(21);
+    await correct(3);
+    await update({ isCorrectionOnly: true });
+    expect(calls.map((c) => c.schema)).toEqual([CHAPTER_SCHEMA, STATUS_SCHEMA]);
+    expect(calls[0].prompt).toContain("CHAPTER 1 TO SUM UP");
+    expect(calls[0].prompt).toContain("You struck him down.");
+  });
+
+  it("keeps the correction when stopped", async () => {
+    const { io, played, correct, update } = await begun();
+    await correct(0);
+    const abort = new AbortController();
+    abort.abort();
+    await expect(update({ isCorrectionOnly: true, signal: abort.signal })).rejects.toBeInstanceOf(UpdateCancelled);
+    const view = await loadView(io, played, "C", "en");
+    expect(view.episodes[0].text).toMatchObject(mine);
+    expect(view.isStatusOutdated).toBe(true);
+  });
+
+  it("keeps the player's text word for word when everything is regenerated", async () => {
+    const { view, calls, correct, update } = await begun();
+    await correct(0);
+    const after = await update({ full: true });
+    expect(calls.filter((c) => c.schema === EPISODE_SCHEMA)).toHaveLength(1);
+    expect(after.episodes[0].text).toMatchObject(mine);
+    expect(isKeptCorrection(after.episodes[0])).toBe(true);
+    expect(after.episodes[1].text?.title).not.toBe(view.episodes[1].text?.title);
+  });
+
+  it("keeps it too when only the prompt version has changed", async () => {
+    const { io, played, view, calls, correct, update } = await begun();
+    const chronicle = await loadChronicle(io, "test", "C");
+    // Both texts as an older version of the app would have left them.
+    for (const ep of view.episodes) {
+      const sourceHash = await sha256(JSON.stringify({ v: 5, saves: ep.saves.map((s) => s.file), entries: [], note: "" }));
+      chronicle.episodes[ep.id] = { ...chronicle.episodes[ep.id], sourceHash, promptVersion: 5 };
+    }
+    await saveChronicle(io, "test", "C", chronicle);
+    await correct(0);
+    expect((await loadView(io, played, "C", "en")).episodes.map((e) => e.isOutdated)).toEqual([false, true]);
+    expect((await update()).episodes[0].text).toMatchObject(mine);
+    expect(calls.filter((c) => c.schema === EPISODE_SCHEMA)).toHaveLength(1);
+  });
+
+  it("completes the episode from the player's text once it has been played further", async () => {
+    const { calls, saves, correct, update } = await begun();
+    await correct(1);
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const after = await update();
+    const written = calls.filter((c) => c.schema === EPISODE_SCHEMA);
+    expect(written).toHaveLength(1);
+    expect(written[0].prompt).toContain("Player's version: Mine\nYou struck him down.");
+    expect(after.episodes[1].text).toMatchObject({ title: "by the model 1", correction: mine });
+    expect(after.chronicle.history?.[after.episodes[1].id][0]).toMatchObject({ ...mine, correction: mine });
+    // Its facts hold for the texts written later too.
+    calls.length = 0;
+    await update({ full: true });
+    expect(calls.filter((c) => c.prompt.includes("Player's version: Mine"))).toHaveLength(1);
+  });
+
+  it("still tells a session played before the correction and not written yet", async () => {
+    const { saves, io, played, correct } = await begun();
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const before = await loadView(io, played, "C", "en");
+    expect(before.episodes[1].isOutdated).toBe(true);
+    const next = withChronicle(before, (await correct(1))!);
+    expect(next.episodes[1].isOutdated).toBe(true);
+  });
+
+  it("rewrites it from the player's text when its note changes", async () => {
+    const { view, correct } = await begun();
+    const corrected = withChronicle(view, (await correct(0))!).episodes[0];
+    const noted = await withEpisodeNote(corrected, "he was a thief");
+    expect(noted.isOutdated).toBe(true);
+    expect((await withEpisodeNote(noted, "")).isOutdated).toBe(false);
+  });
+
+  it("drops the correction when a version from before it is put back", async () => {
+    const { io, played, view, correct } = await begun();
+    const corrected = withChronicle(view, (await correct(0))!).episodes[0];
+    await restoreEpisodeVersion(io, "test", "C", corrected, 0);
+    const restored = (await loadView(io, played, "C", "en")).episodes[0];
+    expect(restored.text?.title).toBe(view.episodes[0].text?.title);
+    expect(restored.text?.correction).toBeUndefined();
+    await restoreEpisodeVersion(io, "test", "C", restored, 0);
+    expect(isKeptCorrection((await loadView(io, played, "C", "en")).episodes[0])).toBe(true);
   });
 });
