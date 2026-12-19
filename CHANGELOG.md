@@ -6,6 +6,10 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+- An episode can be corrected: "Edit", on its card, opens its title and story. Your text
+  replaces it at once, the former one joins the earlier versions, and "Status" and the
+  chapter's summary are rewritten to match. "Regenerate everything" keeps your text word for
+  word; if you play the same session further, the episode is completed from it.
 - While the app loads, reads the saves, looks for the installed games or writes a chronicle,
   a small book turns its pages above the message, in the colours of the palette. It stays
   still when Windows' animations are turned off.

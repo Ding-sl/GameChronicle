@@ -5,6 +5,8 @@ import type { CharacterSummary, DialogueEntry, ProgressItem, Quest } from "./typ
 
 /** Bump when prompts change so existing texts count as outdated. */
 export const PROMPT_VERSION = 6;
+/** Version of the texts stored without one: that of every release from before it was recorded. */
+export const UNRECORDED_PROMPT_VERSION = 6;
 /** Bump when only the status prompt changes: rewrites "Statut" alone. */
 export const STATUS_PROMPT_VERSION = 3;
 /** Bump when only the chapter prompt changes: rewrites the chapter summaries alone. */
@@ -240,6 +242,8 @@ export interface PriorEpisode {
   title: string;
   summary: string;
   note?: string;
+  /** The player corrected its text, or the text was written from their correction. */
+  isCorrected?: boolean;
 }
 
 /** A complete chapter, told by its own summary instead of its episodes. */
@@ -263,8 +267,11 @@ function formatChapter(c: PriorChapter): string {
   return `Chapter ${c.number} (episodes ${c.firstEpisode} to ${c.lastEpisode}) — ${c.title}\n${c.summary}`;
 }
 
+const CORRECTED_MARK =
+  "(The player corrected this episode: its facts are authoritative, even over the dialogue and the saves. What it says is over is no longer pending.)";
+
 function formatEpisode(p: PriorEpisode): string {
-  return `Episode ${p.number} — ${p.title}\n${p.summary}${p.note ? `\nPlayer's note: ${p.note}` : ""}`;
+  return `Episode ${p.number} — ${p.title}\n${p.summary}${p.isCorrected ? `\n${CORRECTED_MARK}` : ""}${p.note ? `\nPlayer's note: ${p.note}` : ""}`;
 }
 
 function formatPrior({ chapters, episodes }: PriorStory): string {
@@ -300,6 +307,13 @@ export interface MaterialOptions {
   digest?: string;
   maxTranscriptChars?: number;
 }
+
+/** The player's own text of an episode that has to be written again (played since, note edited). */
+const correctionSection = ({ title, summary }: EpisodeText) =>
+  `The player corrected the text of this episode. Their version below is authoritative, even over the material that follows: keep the facts it gives, contradict none of them, and add only what happened after it or what the player's note asks for.
+Player's version: ${title}
+${summary}
+`;
 
 const digestSection = (digest: string) =>
   `\nNOTES ON THE SESSION, IN ORDER (taken from the saves and the dialogue, too long to be given whole)\n${digest}\n`;
@@ -353,7 +367,7 @@ export function episodePrompt(
   prior: PriorStory,
   note: string | undefined,
   language: Language,
-  { digest, maxTranscriptChars }: MaterialOptions = {},
+  { digest, maxTranscriptChars, correction }: MaterialOptions & { correction?: EpisodeText } = {},
 ): string {
   const isFirst = isOpening(episode);
   const questChanges = isFirst ? null : formatQuestChanges(episode.journalStart, episode.journalEnd);
@@ -369,7 +383,7 @@ ${formatPrior(prior)}
 
 EPISODE TO WRITE
 ${describeEpisode(episode)}
-${isFirst ? `${OPENING_INSTRUCTION}\n` : ""}${note ? `Player's note on this episode: ${note}\n` : ""}${digest === undefined ? material : digestSection(digest)}
+${isFirst && !correction ? `${OPENING_INSTRUCTION}\n` : ""}${correction ? correctionSection(correction) : ""}${note ? `Player's note on this episode: ${note}\n` : ""}${digest === undefined ? material : digestSection(digest)}
 Write the title and the story of this episode only, in ${LANGUAGE_IN_PROMPT[language]}, without repeating the previous episodes.`;
 }
 

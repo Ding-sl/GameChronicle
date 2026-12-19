@@ -62,11 +62,12 @@ its own screen, but its saves are copied all the same. A line above every screen
 | Control | Effect |
 | --- | --- |
 | Update | Backup, then only what changed is rewritten. |
-| Regenerate all | Rewrites every episode and chapter summary (asks for confirmation, with the number of texts to write). |
+| Regenerate all | Rewrites every episode and chapter summary, except the episodes you corrected (asks for confirmation, with the number of texts to write). |
 | Export (icon) | Saves the chronicle as a Markdown file, where you choose. |
 | Stop | Shown while writing: stops the call under way and restores the chronicle as it was. |
 | Add a note (icon) | Free note per episode, saved as you type; the next update takes it into account. |
-| Earlier versions (icon) | On a rewritten episode: its earlier texts (5 kept), one of which can be put back. |
+| Edit (icon) | On a written episode: opens its title and story for you to correct (see below). |
+| Earlier versions (icon) | On a rewritten or corrected episode: its earlier texts (5 kept), one of which can be put back. |
 | To do | The player's own to-do list for this playthrough ("sell the golden claw"). A task can be linked to an episode (the latest one by default) and is then also listed on that episode's card. Never sent to the writing service, never changed by an update. |
 | Add a task (icon) | On an episode card: new task linked to that episode. |
 | Add to tasks | Next to each open thread of "Status": copies it into the to-do list. |
@@ -84,6 +85,22 @@ While episodes are being written, the chronicle is hidden behind a work screen a
 other control is locked.
 
 The app only reads the game folders, so it can run while the game is open.
+
+### Correcting an episode
+
+When an episode gets something wrong, "Edit" opens its title and story. Saving replaces the
+text at once; the former one joins the earlier versions. "Status", and the chapter's summary
+if there is one, are then rewritten from your text (one or two calls to the writing service).
+Stop, or a failure, keeps your correction: they are rewritten at the next update. The other
+episodes do not change: correct them too if they repeat the mistake.
+
+Your text then stays word for word, even after "Regenerate all" or a new version of the app.
+If you play the same session further, or change the episode's note, the next update completes
+the episode from your text: its facts stay, the wording may change. Putting back a version
+from before your correction cancels it.
+
+To have the writing service correct the episode instead, add a note that says what is wrong:
+the next update rewrites the episode with it.
 
 ### Keeping the app next to the clock
 

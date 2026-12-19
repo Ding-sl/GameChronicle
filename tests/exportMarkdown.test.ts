@@ -21,6 +21,7 @@ const episode = (number: number, title?: string): EpisodeView => ({
     ? { title, summary: `Summary ${number}.`, sourceHash: "h", generatedAt: "2026-12-09T20:00:00.000Z", language: "fr" }
     : undefined,
   isOutdated: !title,
+  isMaterialNew: !title,
   sourceHash: "h",
 });
 

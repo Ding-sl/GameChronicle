@@ -1132,6 +1132,13 @@ button.disclosure {
 
 .summary {
   margin: 0 0 0.625rem;
+  /* The player may have put line breaks in a text of their own. */
+  white-space: pre-line;
+}
+
+.episode-editor .field .muted {
+  margin: 0;
+  font-size: 0.85rem;
 }
 
 .note {
