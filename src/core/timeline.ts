@@ -12,7 +12,7 @@
  * - Dialogue: entries come from the latest canonical history (cumulative); each one
  *   is attributed to the first canonical save whose history already contains it.
  */
-import type { CharacterData, DialogueEntry, ProgressItem, Quest, SaveInfo } from "./types";
+import type { CharacterData, Death, DialogueEntry, ProgressItem, Quest, SaveInfo } from "./types";
 
 /** Real time not spent playing between two saves that still counts as one session. */
 export const SESSION_BREAK_MS = 20 * 60 * 1000;
@@ -44,6 +44,10 @@ export interface EpisodeSource {
   progressNew?: ProgressItem[];
   /** All progress items at the session's last save. */
   progressEnd?: ProgressItem[];
+  /** Characters who died during the session, when the game module can tell. */
+  deathsNew?: Death[];
+  /** All the characters dead at the session's last save. */
+  deathsEnd?: Death[];
   /**
    * Part of its material (dialogue, progress, clock of a save) could not be read: it is
    * neither written nor rewritten until it can be.

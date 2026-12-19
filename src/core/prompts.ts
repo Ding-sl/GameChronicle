@@ -2,7 +2,7 @@ import { isSameQuestState } from "./journal";
 import { mayComeBack, type DismissedThread } from "./threads";
 import type { EpisodeSource } from "./timeline";
 import type { Language } from "./language";
-import type { CharacterSummary, DialogueEntry, ProgressItem, Quest } from "./types";
+import type { CharacterSummary, Death, DialogueEntry, ProgressItem, Quest } from "./types";
 
 /** Bump when prompts change so existing texts count as outdated. */
 export const PROMPT_VERSION = 6;
@@ -285,10 +285,12 @@ function formatPrior({ chapters, episodes }: PriorStory): string {
 /**
  * The first session, when nobody has spoken yet, is the character creation. Quests that
  * appear in the journal then are started by the game and its mods on their own, not by
- * the player: they are left out of its prompt.
+ * the player: they are left out of its prompt. A death tells that the game has begun.
  */
 function isOpening(episode: EpisodeSource): boolean {
-  return episode.number === 1 && episode.entries.length === 0 && !episode.progressNew?.length;
+  return (
+    episode.number === 1 && episode.entries.length === 0 && !episode.progressNew?.length && !episode.deathsNew?.length
+  );
 }
 
 function progressLine(item: ProgressItem): string {
@@ -300,6 +302,39 @@ export function formatProgress(items: ProgressItem[] | undefined): string | null
   if (!items) return null;
   return items.length > 0 ? items.map(progressLine).join("\n") : "(no change)";
 }
+
+const nameList = (deaths: Death[]) => deaths.map((d) => d.name).join(", ");
+
+/** The dead told apart by killer, each group with its rule; empty when nobody died. */
+function formatDeaths(title: string, deaths: Death[], rules: { byPlayer: string; byOthers: string }): string {
+  const byPlayer = deaths.filter((d) => d.isByPlayer);
+  const byOthers = deaths.filter((d) => !d.isByPlayer);
+  const lines = [
+    ...(byPlayer.length > 0 ? [`- Killed by the player: ${nameList(byPlayer)}. ${rules.byPlayer}`] : []),
+    ...(byOthers.length > 0 ? [`- Dead, but not known to be by the player's hand: ${nameList(byOthers)}. ${rules.byOthers}`] : []),
+  ];
+  return lines.length > 0 ? `\n${title}\n${lines.join("\n")}\n` : "";
+}
+
+/** The player may have seen nothing of it: the chronicle must not be what tells them. */
+const HIDDEN_DEATH_RULE =
+  "The player may not know it: never say nor hint that they are dead or gone, unless the dialogue, an earlier episode or the player's note says so. Only avoid presenting them as waiting for the player or as someone to see again.";
+
+const episodeDeaths = (episode: EpisodeSource) =>
+  formatDeaths("DEATHS DURING THIS EPISODE (from the saves, authoritative)", episode.deathsNew ?? [], {
+    byPlayer: "Tell it, even when the dialogue stops before, but leave out a mere beast or henchman that matters to no part of the story. The order of these deaths, how and why are not recorded: neither state nor suggest any of it.",
+    byOthers: HIDDEN_DEATH_RULE,
+  });
+
+/** The dead whom "Statut" could take for someone waiting: those who have spoken. */
+export const deadSpeakers = (last: EpisodeSource | undefined): Death[] =>
+  (last?.deathsEnd ?? []).filter((d) => d.hasSpoken);
+
+const statusDeaths = (last: EpisodeSource | undefined) =>
+  formatDeaths("CHARACTERS DEAD AT THE LAST SAVE (from the save, authoritative)", deadSpeakers(last), {
+    byPlayer: "They expect nothing from the player any more.",
+    byOthers: HIDDEN_DEATH_RULE,
+  });
 
 const OPENING_INSTRUCTION =
   "This session is the start of the playthrough, before any dialogue: the character creation. Write a single sentence saying that the adventure begins, with the save locations if any is given; nothing else.";
@@ -386,7 +421,7 @@ ${formatPrior(prior)}
 
 EPISODE TO WRITE
 ${describeEpisode(episode)}
-${isFirst && !correction ? `${OPENING_INSTRUCTION}\n` : ""}${correction ? correctionSection(correction) : ""}${note ? `Player's note on this episode: ${note}\n` : ""}${digest === undefined ? material : digestSection(digest)}
+${isFirst && !correction ? `${OPENING_INSTRUCTION}\n` : ""}${correction ? correctionSection(correction) : ""}${note ? `Player's note on this episode: ${note}\n` : ""}${episodeDeaths(episode)}${digest === undefined ? material : digestSection(digest)}
 Write the title and the story of this episode only, in ${LANGUAGE_IN_PROMPT[language]}, without repeating the previous episodes.`;
 }
 
@@ -449,7 +484,7 @@ ${last && last.entries.length > 0 ? formatTranscript(last.entries, maxTranscript
 
 FULL CHRONICLE
 ${formatPrior(story)}
-${digest === undefined ? material : digestSection(digest)}${removed?.list ?? ""}
+${statusDeaths(last)}${digest === undefined ? material : digestSection(digest)}${removed?.list ?? ""}
 For a player coming back after a long break: say in one or two sentences where they are and what they were doing ${placeRule}. ${threadsInstruction(journal !== undefined)} Leave out what has clearly been done and mere ambient scenes.${removed?.instruction ?? ""} Write in ${LANGUAGE_IN_PROMPT[language]}.`;
 }
 

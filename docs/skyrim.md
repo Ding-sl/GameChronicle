@@ -190,7 +190,7 @@ global data tables 1 and 2 offsets, **change forms offset**, global data table 3
 the counts of the three global data tables, **change form count**.
 
 ```text
-change form: RefID (3 bytes, big-endian) | u32 change flags
+change form (changeForms.ts): RefID (3 bytes, big-endian) | u32 change flags
              u8 type (low 6 bits; top 2 = width of the lengths: u8, u16, u32) | u8 version
              length | uncompressed length (0 = not compressed, else zlib) | data
 quest (type 8), each part present when its change flag is set:
@@ -226,6 +226,47 @@ vsval: the low 2 bits give the width (1, 2 or 4 bytes), value = raw >> 2
 raw quests of each save read (plugin, object id, flags, objectives); a save never changes,
 so entries are never invalidated. Names and objective texts go through the names cache.
 
+## Deaths
+
+Code: `deaths.ts` (`readDeadActors`, `nameDeaths`), `GameNames.properName` in `names.ts`; the
+module's `readDeaths` serves the core, which reads the save before and after each episode.
+
+Read from the change forms of actors (type 1), whose data starts with:
+
+```text
+initial data: 31 bytes for an actor created during play (RefID of kind 2)
+              else 34 with change flag 0x8, 0x2000000 or 0x4000000 (cell changed, persistent)
+              else 27 with 0x2 or 0x4 (moved)
+              else nothing
+vsval length + that many bytes   (0x4, physics)
+u32
+u32 actor state: bits 22 to 25 = 0010 (0x800000 under mask 0x3c00000) when dead
+```
+
+- The change flag of the life state (`0x400`) is set on every dead actor, but also on the
+  player and on actors never met: only the state tells. Other values of these bits are not
+  decoded, and count as alive.
+- The initial data of a created actor ends with a flags byte at 27 and the RefID of its base
+  at 28.
+- Killer: a RefID further on, in a part whose place varies. It is found by what follows it, one
+  byte of flags then `00 00 00 02 00 00 00 00 00 01 00 00 00 00 01 00 00 00 00`. `400014` is
+  the player, 0 nobody known. Not found, or found twice, the killer counts as unknown.
+
+Which deaths are kept:
+
+- those of characters who have spoken, found by their RefID in the dialogue history of the
+  same save, under the name recorded there if any;
+- the player's victims with a name of their own: no other NPC of the plugin that defines them
+  has it (a dungeon's boss, not a wolf), and no other victim kept in any save read either (one
+  record placed several times is a kind of enemy). Counting the names of Skyrim.esm takes a second or
+  so, once: the answer for each actor goes in the names cache;
+- an actor created during play only if it has spoken under the name of its base: the game gives
+  the RefID of a removed actor to another one.
+
+The dead actors of each save go in
+`%APPDATA%\dev.local.gamechronicle\cache\skyrim-se-deaths-<characterId>.json`, before any name
+is looked up; like the quests, they never need to be read again.
+
 ## Known limits
 
 - The character list does not scan the plugins: a latest save without a header would
@@ -235,5 +276,10 @@ so entries are never invalidated. Names and objective texts go through the names
   `index`) are not read; the model gets quests
   and current objectives only. A stage may have several texts picked by conditions.
 - A session whose last save was rotated out before any backup has no journal: its quest
-  changes are left out of the prompt.
-- Exploration without dialogue (dungeons) leaves only locations and playtime.
+  changes are left out of the prompt, and so are the deaths of the session and of the next one.
+- Ordinary enemies have no name, or share it: the chronicle does not count them.
+- The boss of a dungeon may be missed when its name is also that of another NPC; conversely, an
+  ordinary enemy passes for somebody when no other NPC has its name. Removing a mod may leave
+  such a name to a single victim, whose episode is then written again once.
+- Exploration without dialogue (dungeons) leaves only locations, playtime and the victims
+  with a name.

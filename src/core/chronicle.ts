@@ -8,6 +8,7 @@ import {
   CHAPTER_SCHEMA,
   chapterMaterial,
   chapterPrompt,
+  deadSpeakers,
   digestPrompt,
   EPISODE_SCHEMA,
   episodeMaterial,
@@ -43,13 +44,16 @@ import {
 import { dismissedThreads, keepThreads, restoreThreads, type DismissedThread } from "./threads";
 import type { Todo } from "./todos";
 import { buildEpisodes, type EpisodeSource } from "./timeline";
-import type { BackupReport, CharacterSummary, GameModule, ProgressItem } from "./types";
+import type { BackupReport, CharacterSummary, Death, GameModule, ProgressItem } from "./types";
 import { warn } from "./warnings";
 import { writeTask, type WritingTask } from "./writer";
 
 export interface EpisodeView extends EpisodeSource {
   text?: StoredEpisode;
-  /** Text missing or written from older material; the player's own only counts new material. */
+  /**
+   * Text missing, written from older material or unaware of a death; the player's own only
+   * counts new material.
+   */
   isOutdated: boolean;
   /** Saves, dialogue or note changed since the text, whatever the prompt version. */
   isMaterialNew: boolean;
@@ -98,6 +102,17 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined, promptVe
 }
 
 /**
+ * Whether a text was written without one of these deaths. They are kept apart from the
+ * hashes, and only count when added: deaths that can no longer be read or named never make a
+ * text outdated.
+ */
+const hasUntoldDeaths = (text: { deaths?: string[] } | undefined, deaths: Death[] = []) =>
+  deaths.some(({ id }) => !text?.deaths?.includes(id));
+
+/** The `deaths` of a text told from these; nothing when there is none. */
+const recordedDeaths = (deaths: Death[] = []) => (deaths.length > 0 ? { deaths: deaths.map((d) => d.id) } : {});
+
+/**
  * The episode with another stored text: whether it is outdated follows from its hashes. A
  * text with a hash of its own, neither the current one nor the former text's, is taken as
  * written from older material until the view is loaded again.
@@ -105,7 +120,8 @@ async function episodeHash(ep: EpisodeSource, note: string | undefined, promptVe
 export function withText(ep: Omit<EpisodeView, "isOutdated">, text: StoredEpisode | undefined): EpisodeView {
   const isMaterialNew =
     text?.sourceHash !== ep.sourceHash && (ep.isMaterialNew || text?.sourceHash !== ep.text?.sourceHash);
-  const isOutdated = text && isPlayerText(text) ? isMaterialNew : text?.sourceHash !== ep.sourceHash;
+  const isUnaware = !ep.isUnreadable && hasUntoldDeaths(text, ep.deathsNew);
+  const isOutdated = text && isPlayerText(text) ? isMaterialNew : text?.sourceHash !== ep.sourceHash || isUnaware;
   return { ...ep, text, isMaterialNew, isOutdated };
 }
 
@@ -120,9 +136,12 @@ async function withHashes(ep: EpisodeSource, text: StoredEpisode | undefined, no
 /** The player's own text, with nothing new to tell: no update rewrites it, not even a full one. */
 export const isKeptCorrection = (ep: EpisodeView) => ep.text !== undefined && isPlayerText(ep.text) && !ep.isOutdated;
 
-/** What the chapter summaries and the status depend on: a correction changes the text alone. */
-const toldFrom = ({ id, text }: EpisodeView) =>
-  text?.correction ? [text.sourceHash, text.title, text.summary] : (text?.sourceHash ?? id);
+/** What the chapter summaries and the status depend on: a correction or a death leaves the hash as it was. */
+function toldFrom({ id, text }: EpisodeView): string | string[] {
+  if (!text) return id;
+  if (!text.correction && !text.deaths) return text.sourceHash;
+  return [text.sourceHash, ...(text.correction ? [text.title, text.summary] : []), ...(text.deaths ?? [])];
+}
 
 /** An episode waiting for its material to be read is not part of the story yet. */
 const isWaiting = (ep: EpisodeView) => ep.isUnreadable === true && !ep.text;
@@ -142,6 +161,11 @@ async function statusHash(episodes: EpisodeView[]): Promise<string> {
   );
 }
 
+async function isStatusOutdated(episodes: EpisodeView[], status: Chronicle["status"]): Promise<boolean> {
+  if (status?.sourceHash !== (await statusHash(episodes))) return true;
+  return hasUntoldDeaths(status, deadSpeakers(episodes[episodes.length - 1]));
+}
+
 /** Covers the source of each of the chapter's episodes, like the status hash. */
 async function chapterHash(episodes: EpisodeView[]): Promise<string> {
   return sha256(
@@ -151,6 +175,13 @@ async function chapterHash(episodes: EpisodeView[]): Promise<string> {
       e: episodes.map(toldFrom),
     }),
   );
+}
+
+/** The saves before and after each episode: what changed between them happened in it. */
+function boundarySaves(episodes: EpisodeSource[]): string[] {
+  const ends = episodes.map((ep) => ep.saves[ep.saves.length - 1].file);
+  const starts = episodes.flatMap((ep) => ep.previousSaveFile ?? []);
+  return [...new Set([...starts, ...ends])];
 }
 
 /**
@@ -165,13 +196,8 @@ async function withJournals(
   language: Language,
 ): Promise<EpisodeSource[]> {
   if (!game.readJournals || episodes.length === 0) return episodes;
-  const files = new Set<string>();
-  for (const ep of episodes) {
-    files.add(ep.saves[ep.saves.length - 1].file);
-    if (ep.previousSaveFile) files.add(ep.previousSaveFile);
-  }
   try {
-    const journals = await game.readJournals(io, characterId, [...files], language);
+    const journals = await game.readJournals(io, characterId, boundarySaves(episodes), language);
     return episodes.map((ep) => ({
       ...ep,
       // No save before the first episode: the journal starts empty.
@@ -197,14 +223,9 @@ async function withProgress(
   language: Language,
 ): Promise<EpisodeSource[]> {
   if (!game.readProgress || episodes.length === 0) return episodes;
-  const files = new Set<string>();
-  for (const ep of episodes) {
-    files.add(ep.saves[ep.saves.length - 1].file);
-    if (ep.previousSaveFile) files.add(ep.previousSaveFile);
-  }
   let progress = new Map<string, ProgressItem[]>();
   try {
-    progress = await game.readProgress(io, characterId, [...files], language);
+    progress = await game.readProgress(io, characterId, boundarySaves(episodes), language);
   } catch (error) {
     warn("progress", "Game progress not read", error);
   }
@@ -219,6 +240,33 @@ async function withProgress(
 }
 
 /**
+ * Adds the characters who died during each episode and those dead at its end. Optional
+ * material, like the journals: what cannot be read is left out.
+ */
+async function withDeaths(
+  io: Io,
+  game: GameModule,
+  characterId: string,
+  episodes: EpisodeSource[],
+): Promise<EpisodeSource[]> {
+  if (!game.readDeaths || episodes.length === 0) return episodes;
+  try {
+    const deaths = await game.readDeaths(io, characterId, boundarySaves(episodes));
+    return episodes.map((ep) => {
+      const end = deaths.get(ep.saves[ep.saves.length - 1].file);
+      // No save before the first episode: every death at its end is new.
+      const start = ep.previousSaveFile ? deaths.get(ep.previousSaveFile) : [];
+      if (!end) return ep;
+      const before = new Set(start?.map((d) => d.id));
+      return { ...ep, deathsNew: start && end.filter((d) => !before.has(d.id)), deathsEnd: end };
+    });
+  } catch (error) {
+    warn("progress", "Deaths not read", error);
+    return episodes;
+  }
+}
+
+/**
  * `language`: of the game texts in the progress items and, for some games, the dialogue and
  * the journal (ids and keys make the hashes).
  */
@@ -230,7 +278,8 @@ export async function loadView(
 ): Promise<ChronicleView> {
   const data = await game.loadCharacter(io, characterId, language);
   const withJournal = await withJournals(io, game, characterId, buildEpisodes(data), language);
-  const sources = await withProgress(io, game, characterId, withJournal, language);
+  const withFacts = await withProgress(io, game, characterId, withJournal, language);
+  const sources = await withDeaths(io, game, characterId, withFacts);
   const chronicle = await loadChronicle(io, game.id, characterId);
   const notes = await loadNotes(io, game.id, characterId);
   const todos = await loadTodos(io, game.id, characterId);
@@ -254,7 +303,7 @@ export async function loadView(
     todos,
     dismissed,
     orphanNotes: Object.entries(notes).filter(([id, note]) => !ids.has(id) && note.trim() !== ""),
-    isStatusOutdated: chronicle.status?.sourceHash !== (await statusHash(episodes)),
+    isStatusOutdated: await isStatusOutdated(episodes, chronicle.status),
   };
 }
 
@@ -278,10 +327,13 @@ export async function restoreEpisodeVersion(
   io: Io,
   gameId: string,
   characterId: string,
-  episode: Pick<EpisodeView, "id" | "sourceHash">,
+  episode: Pick<EpisodeView, "id" | "sourceHash" | "deathsNew" | "text">,
   index: number,
 ): Promise<Chronicle> {
-  const chronicle = restoreVersion(await loadChronicle(io, gameId, characterId), episode.id, index, episode.sourceHash);
+  const { id, sourceHash, deathsNew, text } = episode;
+  // Those of the current text too: one whose name cannot be read for now is not a new one later.
+  const deaths = [...new Set([...(text?.deaths ?? []), ...(deathsNew ?? []).map((d) => d.id)])];
+  const chronicle = restoreVersion(await loadChronicle(io, gameId, characterId), id, index, sourceHash, deaths);
   await saveChronicle(io, gameId, characterId, chronicle);
   return chronicle;
 }
@@ -486,6 +538,7 @@ async function writeChronicle(
       model: writer.model,
       promptVersion: PROMPT_VERSION,
       ...(correction ? { correction } : {}),
+      ...recordedDeaths(ep.deathsNew),
     };
     const history = withPreviousVersion(chronicle.history?.[ep.id], chronicle.episodes[ep.id], stored);
     if (history) chronicle.history = { ...chronicle.history, [ep.id]: history };
@@ -499,7 +552,8 @@ async function writeChronicle(
 
   const hash = await statusHash(view.episodes);
   const isStatusHeld = view.episodes[total - 1]?.isUnreadable === true;
-  const wroteStatus = !isStatusHeld && (options.full || written > 0 || chronicle.status?.sourceHash !== hash);
+  const wroteStatus =
+    !isStatusHeld && (options.full || written > 0 || (await isStatusOutdated(view.episodes, chronicle.status)));
   if (wroteStatus) {
     signal?.throwIfAborted();
     options.onProgress({ step: "status" });
@@ -523,6 +577,7 @@ async function writeChronicle(
       sourceHash: hash,
       generatedAt: writtenAt.toISOString(),
       language,
+      ...recordedDeaths(deadSpeakers(last)),
     };
     await saveChronicle(io, game.id, characterId, chronicle);
     signal?.throwIfAborted();

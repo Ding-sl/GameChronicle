@@ -109,6 +109,10 @@ function fail(detail: string): never {
   throw new AppError({ code: "invalidExport", detail });
 }
 
+function checkDeaths({ deaths }: Json, where: string): void {
+  if (deaths !== undefined && (!Array.isArray(deaths) || !deaths.every(isString))) fail(`${where}: malformed deaths`);
+}
+
 function checkText(v: unknown, where: string): void {
   if (!isObject(v) || !isString(v.title) || !isString(v.summary) || !isString(v.generatedAt)) {
     fail(`${where}: title, summary or date missing`);
@@ -118,6 +122,7 @@ function checkText(v: unknown, where: string): void {
   if (correction !== undefined && (!isObject(correction) || !isString(correction.title) || !isString(correction.summary))) {
     fail(`${where}: malformed correction`);
   }
+  checkDeaths(v, where);
 }
 
 function checkStored(v: unknown, where: string): void {
@@ -132,6 +137,7 @@ function checkStatus(v: unknown, where: string): void {
     fail(`${where}: malformed status`);
   }
   if (!Array.isArray(v.openThreads) || !v.openThreads.every(isString)) fail(`${where}: malformed open threads`);
+  checkDeaths(v, where);
 }
 
 function checkRecord(v: unknown, where: string, checkValue: (value: unknown, where: string) => void): void {

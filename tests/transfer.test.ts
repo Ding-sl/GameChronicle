@@ -81,6 +81,9 @@ describe("parseGameExport", () => {
     expect(bad({ dismissed: [{ text: "t" }] })).toBe("invalidExport");
     const corrected = { ...episode("Helgen", "2026-12-01T10:00:00Z"), correction: { title: "Helgen" } };
     expect(bad({ chronicle: { episodes: { e1: corrected } } })).toBe("invalidExport");
+    const deaths = { ...episode("Helgen", "2026-12-01T10:00:00Z"), deaths: {} };
+    expect(bad({ chronicle: { episodes: { e1: deaths } } })).toBe("invalidExport");
+    expect(bad({ chronicle: { episodes: {}, history: { e1: [deaths] } } })).toBe("invalidExport");
     expect(bad({})).toBe("none");
   });
 });

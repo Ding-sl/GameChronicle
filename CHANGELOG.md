@@ -10,6 +10,11 @@ What changes for players, version by version. The numbers follow
   replaces it at once, the former one joins the earlier versions, and "Status" and the
   chapter's summary are rewritten to match. "Regenerate everything" keeps your text word for
   word; if you play the same session further, the episode is completed from it.
+- Skyrim: the deaths recorded in the saves reach the chronicle. A character you killed is told
+  as dead and no longer as waiting for you, and the bosses of dungeons without dialogue get
+  their place in the story. Somebody killed by another hand is not announced: you may not have
+  found out yet. At the next update, the episodes where you killed a named character and the
+  ones where somebody you talked to died are written again, except those you corrected.
 - A task listed in "Status" can be removed when it is done, not worth picking up or wrong.
   The next updates are told not to bring it back, unless a later session does; "Removed
   tasks", on the same card, puts it back. Ticking off a task added to "To do" from "Status"
