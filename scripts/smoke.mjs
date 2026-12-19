@@ -38,6 +38,8 @@
  *             (writes nothing in the end, but launches one Claude call)
  *   todos     add a test task, audit it, edit, tick off and delete it (the list ends
  *             as it was; todos.json is rewritten)
+ *   threads   remove the first open thread of "Statut", audit, put it back (the card ends as
+ *             it was; dismissed.json is rewritten)
  *   language  switch the interface to English, audit, switch back (config.json is
  *             rewritten with both languages set explicitly)
  *   tray      tick "La croix cache l'application…" in the settings, close the window (a
@@ -817,6 +819,27 @@ const scenarios = {
     await wait(300);
     console.log("gone:", !(await app.evaluate(label(""))));
     console.log("focus after delete:", await focused());
+  },
+
+  async threads(app) {
+    const focused = () => app.evaluate("(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)?.split(':')[0]");
+    const state = () => app.evaluate(`JSON.stringify({
+      shown: document.querySelectorAll('.where-now > ul > li').length,
+      removed: document.querySelectorAll('.threads-removed li').length,
+    })`);
+    console.log("chronicle opened:", await openDefaultChronicle(app));
+    const first = await app.evaluate(`document.querySelector('.where-now > ul > li > span')?.textContent ?? null`);
+    if (first === null) return console.log("no open thread in this chronicle: nothing to test");
+    console.log("before:", await state());
+    console.log("remove:", await app.click(`Retirer du statut : ${first}`));
+    await wait(300);
+    console.log("after:", await state(), "focus:", await focused());
+    await app.evaluate(`document.querySelector('.threads-removed').open = true`);
+    console.log("audit with a removed thread:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    console.log("put back:", await app.click(`Remettre dans le statut : ${first}`));
+    await wait(300);
+    const now = await app.evaluate(`document.querySelector('.where-now > ul > li > span')?.textContent ?? null`);
+    console.log("after:", await state(), "focus:", await focused(), "same first thread:", now === first);
   },
 
   async language(app) {
