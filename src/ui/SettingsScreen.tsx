@@ -36,8 +36,8 @@ import { Modal } from "./Modal";
 import { NotificationSettings } from "./NotificationSettings";
 import { SearchField } from "./SearchField";
 import { ServerSettings } from "./ServerSettings";
+import { SettingsActions } from "./SettingsActions";
 import { MODEL_PRESETS, SETTINGS_PARTS as P, settingsSections } from "./settingsSections";
-import { useHeightVariable } from "./useHeightVariable";
 
 const CUSTOM = "custom";
 /** A setting's texts are short: a word found inside another ("cle" in "Chronicle") would mislead. */
@@ -140,8 +140,6 @@ export function SettingsScreen({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  // Its height grows with an error message: the scroll padding follows it (styles.css).
-  const actionsBar = useHeightVariable<HTMLDivElement>("--settings-actions-height");
 
   // Announce the new screen and start keyboard navigation from its top.
   useEffect(() => heading.current?.focus(), []);
@@ -490,13 +488,7 @@ export function SettingsScreen({
 
             {/* Kept in view above the bottom menu: a section reached from the quick access is saved
                 without scrolling down. */}
-            <div ref={actionsBar} className="settings-actions">
-              {error && <p className="error" role="alert">{error}</p>}
-              <div className="actions">
-                <button onClick={save} disabled={isSaving}>{t.common.save}</button>
-                <button className="ghost" onClick={onClose} disabled={isSaving}>{t.common.cancel}</button>
-              </div>
-            </div>
+            <SettingsActions error={error} isSaving={isSaving} onSave={save} onCancel={onClose} />
           </div>
         </div>
       </SearchWords.Provider>

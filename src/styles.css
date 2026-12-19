@@ -454,14 +454,15 @@ fieldset.subgroup legend {
 }
 
 /* A field reached with Tab scrolls above what stays fixed at the bottom of the window: the
-   menu and, in the app settings, the bar of actions, error message included (their
-   heights measured by BottomNav.tsx and SettingsScreen.tsx). */
+   menu and, in the settings, the bar of actions, error message included (their heights
+   measured by BottomNav.tsx and SettingsActions.tsx). */
 html {
   scroll-padding-bottom: var(--bottom-nav-height, 4.5rem);
 }
 
-/* Not while the settings are kept, hidden, under the diagnostics. */
-html:has(.settings-actions):not(:has([hidden] .settings-actions)) {
+/* Only for a bar in view: the app settings may be kept, hidden, under the diagnostics or
+   under a game's settings opened from there. */
+html:has(.settings-actions:not([hidden] *)) {
   scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + var(--settings-actions-height, 5rem));
 }
 

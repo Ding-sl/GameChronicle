@@ -13,6 +13,8 @@ What changes for players, version by version. The numbers follow
 - While the app loads, reads the saves, looks for the installed games or writes a chronicle,
   a small book turns its pages above the message, in the colours of the palette. It stays
   still when Windows' animations are turned off.
+- In a game's settings, "Save" and "Cancel" now stay at the bottom of the window, as in the
+  app's settings.
 
 ## 0.2.0 - 2026-12-16
 
