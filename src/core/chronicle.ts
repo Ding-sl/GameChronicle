@@ -331,7 +331,8 @@ export async function restoreEpisodeVersion(
   index: number,
 ): Promise<Chronicle> {
   const { id, sourceHash, deathsNew, text } = episode;
-  const deaths = deathsNew?.map((d) => d.id) ?? text?.deaths;
+  // Those of the current text too: one whose name cannot be read for now is not a new one later.
+  const deaths = [...new Set([...(text?.deaths ?? []), ...(deathsNew ?? []).map((d) => d.id)])];
   const chronicle = restoreVersion(await loadChronicle(io, gameId, characterId), id, index, sourceHash, deaths);
   await saveChronicle(io, gameId, characterId, chronicle);
   return chronicle;

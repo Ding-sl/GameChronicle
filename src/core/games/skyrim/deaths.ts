@@ -124,9 +124,9 @@ export async function nameDeaths(
 }
 
 /**
- * The deaths of each save without the strangers who share a name with another victim: one record placed several
- * times is a kind of enemy, not somebody. Judged over every save at once, since an enemy that
- * comes back to life would leave another one alone under that name.
+ * The deaths of each save without the strangers who share a name with another victim: one
+ * record placed several times is a kind of enemy, not somebody. Judged over every save at
+ * once, since an enemy that comes back to life would leave another one alone under that name.
  */
 export function withoutKinds(deaths: Map<string, Death[]>): Map<string, Death[]> {
   const idsOfName = new Map<string, Set<string>>();

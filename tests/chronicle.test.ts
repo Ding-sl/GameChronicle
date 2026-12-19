@@ -797,6 +797,15 @@ describe("deaths", () => {
     expect(after.episodes[1]).toMatchObject({ isOutdated: false, text: { title: "v2" } });
   });
 
+  it("remembers, in a version put back, a death whose name cannot be read for now", async () => {
+    const { io, records, view, update } = await begun({ A: [], B: [sigurd, boss] });
+    await update();
+    records.set("B", [sigurd]);
+    await restoreEpisodeVersion(io, "test", "C", (await view()).episodes[1], 0);
+    records.set("B", [sigurd, boss]);
+    expect((await view()).episodes[1]).toMatchObject({ isOutdated: false, text: { title: "v2" } });
+  });
+
   it("does without them when the reading fails", async () => {
     const io = memoryIo(async () => answer("v1"));
     const failing: GameModule = { ...game, readDeaths: async () => Promise.reject(new Error("unreadable")) };
