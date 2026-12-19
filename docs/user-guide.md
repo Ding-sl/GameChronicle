@@ -62,7 +62,7 @@ its own screen, but its saves are copied all the same. A line above every screen
 | Control | Effect |
 | --- | --- |
 | Update | Backup, then only what changed is rewritten. |
-| Regenerate all | Rewrites every episode and chapter summary, except the episodes you corrected (asks for confirmation, with the number of texts to write). |
+| Regenerate all | Rewrites every episode and chapter summary, except the episodes you corrected (asks for confirmation, with the number of texts to write). The threads you removed from "Status" are forgotten. |
 | Export (icon) | Saves the chronicle as a Markdown file, where you choose. |
 | Stop | Shown while writing: stops the call under way and restores the chronicle as it was. |
 | Add a note (icon) | Free note per episode, saved as you type; the next update takes it into account. |
@@ -70,7 +70,8 @@ its own screen, but its saves are copied all the same. A line above every screen
 | Earlier versions (icon) | On a rewritten or corrected episode: its earlier texts (5 kept), one of which can be put back. |
 | To do | The player's own to-do list for this playthrough ("sell the golden claw"). A task can be linked to an episode (the latest one by default) and is then also listed on that episode's card. Never sent to the writing service, never changed by an update. |
 | Add a task (icon) | On an episode card: new task linked to that episode. |
-| Add to tasks | Next to each open thread of "Status": copies it into the to-do list. |
+| Add to tasks | Next to each open thread of "Status": copies it into the to-do list. Ticking that task off then removes the thread from "Status". |
+| Remove (icon) | Next to each open thread of "Status": takes it off the card at once, because it is done, not worth picking up or wrong. The next updates are told not to bring it back, unless a later session does. "Removed tasks", below, lists them with "Put back". |
 | Ctrl+F | In a chronicle or the settings: goes to its search. |
 | Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), what the window's close button does (see below), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. "Quick access", beside the settings (above them in a narrow window), leads to each section; Save and Cancel stay at the bottom of the window. "Search the settings", at the top, keeps only the settings whose title, explanation or choices have a word starting with each word typed, case and accents aside ("notif" finds "notification"); a section whose title matches stays whole, and the notifications, the writing service, the diagnostics and "About" count as one block each. A change made to a setting the search hides is kept and saved; when a field must be corrected before saving, the search is cleared so that it shows. |
 | About | At the bottom of the settings: the app's version, its licence, and links to the project's pages (new versions, reporting a problem, contributing). |
@@ -160,7 +161,7 @@ never in the files below.
 
 | What | Where |
 | --- | --- |
-| Config, chronicles, notes, to-do lists | `%APPDATA%\dev.local.gamechronicle\` |
+| Config, chronicles, notes, to-do lists, removed threads | `%APPDATA%\dev.local.gamechronicle\` |
 | Skyrim backups | `%APPDATA%\dev.local.gamechronicle\backups\skyrim-se\<name>_<id>\` (default; see `backupRoot`) |
 | CONTROL Resonant backups | `%APPDATA%\dev.local.gamechronicle\backups\control-resonant\slot-<n>\` (default; see `backupRoot`) |
 | Crimson Desert backups | `%APPDATA%\dev.local.gamechronicle\backups\crimson-desert\kliff\` (default; see `backupRoot`) |

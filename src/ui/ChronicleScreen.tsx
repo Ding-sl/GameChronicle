@@ -20,10 +20,11 @@ import { isServiceError } from "../core/errors";
 import type { CorrectionDraft } from "../core/history";
 import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
-import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
+import type { Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
 import { saveNotes, type Chronicle, type Notes } from "../core/store";
+import { dismissedThreads, visibleThreads } from "../core/threads";
 import type { GameModule } from "../core/types";
 import { ChapterSection } from "./ChapterSection";
 import { EpisodeCard } from "./EpisodeCard";
@@ -37,12 +38,14 @@ import { Modal } from "./Modal";
 import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
 import { SearchField } from "./SearchField";
+import { StatusCard } from "./StatusCard";
 import { TableOfContents } from "./TableOfContents";
 import { TodoSection } from "./TodoSection";
 import type { NoticeTarget, UpdateNotice } from "./updateNotice";
 import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
+import { useDismissedThreads } from "./useDismissedThreads";
 import { useGameExit } from "./useGameExit";
-import { useTodos, type EpisodeChoice } from "./useTodos";
+import { useTodos, type EpisodeChoice, type TodoControls } from "./useTodos";
 
 /**
  * What an update does: "write", asked by the player, writes every text missing; "auto" does
@@ -175,6 +178,8 @@ export function ChronicleScreen({
   const showError = useCallback((e: unknown) => setError(e), []);
   const todos = useTodos(io, game.id, characterId, setAnnouncement, showError);
   const loadTodos = todos.load;
+  const dismissed = useDismissedThreads(io, game.id, characterId, showError);
+  const { load: loadDismissed, reload: reloadDismissed, saved: dismissedSaved } = dismissed;
 
   const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
   /**
@@ -269,6 +274,7 @@ export function ChronicleScreen({
       try {
         // What it writes starts from the stored chronicle: a change being saved must be in it.
         await changingTexts.current;
+        await dismissedSaved();
         const isWaiting = mode === "auto" && (await mustWaitForGame());
         const next = await updateChronicle(io, game, characterId, {
           full,
@@ -297,6 +303,8 @@ export function ChronicleScreen({
           setStatus(null);
         }
       } finally {
+        // Also after a failure: "Statut" may have been written before it.
+        if (!isCopy) await reloadDismissed();
         // A copy has nothing to stop or restore: the screen says nothing once it is over.
         if (isCopy) setStatus(null);
         controller.current = null;
@@ -309,7 +317,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed, dismissedSaved],
   );
 
   // The game closing while the chronicle is open: write its last session right away, or
@@ -352,11 +360,12 @@ export function ChronicleScreen({
         latestNotes.current = v.notes;
         setNotes(v.notes);
         loadTodos(v.todos);
+        loadDismissed(v.dismissed);
         // Written on demand: the saves are copied all the same, so none is lost meanwhile.
         await runUpdate(false, isAutoUpdate ? "auto" : "copy");
       })
       .catch(showError);
-  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, showError]);
+  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, loadDismissed, showError]);
 
   /** An update is writing the texts, which a copy of the saves does not. */
   const areTextsHeld = () => controller.current !== null && runningMode.current !== "copy";
@@ -407,7 +416,7 @@ export function ChronicleScreen({
   const exportChronicle = async () => {
     if (!view || !io.saveMarkdownAs) return;
     try {
-      const markdown = chronicleMarkdown({ ...view, notes }, game.name, t, language);
+      const markdown = chronicleMarkdown({ ...view, notes, dismissed: dismissed.list }, game.name, t, language);
       const path = await io.saveMarkdownAs(exportFileName(view.character.name), markdown);
       if (path) setStatus(t.chronicle.exported(path));
     } catch (e) {
@@ -458,6 +467,17 @@ export function ChronicleScreen({
   }));
   const latestEpisodeId = view.episodes[view.episodes.length - 1]?.id;
   const isInTodos = (text: string) => todos.todos.some((todo) => todo.text === text.trim());
+  /** Ticking off a task copied from "Statut" removes its thread there; reopening it undoes that. */
+  const todoControls: TodoControls = {
+    ...todos,
+    setDone: (todo, isDone) => {
+      todos.setDone(todo, isDone);
+      if (!isDone) return dismissed.restoreByTask(todo.text);
+      const shown = chronicle.status ? visibleThreads(chronicle.status, dismissed.list) : [];
+      const thread = shown.find(({ text }) => text.trim() === todo.text);
+      if (thread) dismissed.dismiss(thread, true);
+    },
+  };
   const chapters = groupChapters(view.episodes);
   const latestChapter = chapters[chapters.length - 1]?.number;
 
@@ -533,7 +553,7 @@ export function ChronicleScreen({
       isLocked={isRunning}
       onNoteChange={(text) => changeNote(ep.id, text)}
       todos={todos.todos.filter((todo) => todo.episodeId === ep.id)}
-      todoControls={todos}
+      todoControls={todoControls}
       episodes={episodeChoices}
       isOpen={isEpisodeOpen(ep.id)}
       onToggle={() => toggleEpisode(ep.id)}
@@ -547,7 +567,6 @@ export function ChronicleScreen({
       searchWords={words}
     />
   );
-  const statusLanguage = chronicle.status?.language ?? LEGACY_WRITING_LANGUAGE;
   const lastWritten = lastWrittenMs(chronicle);
   /** Null without a journal: the quest panel is left out. */
   const quests = activeQuests(view.episodes);
@@ -616,6 +635,7 @@ export function ChronicleScreen({
           <div id="regenerate-warning">
             <p>{t.chronicle.regenerateWarning}</p>
             {keptCount > 0 && <p>{t.chronicle.regenerateKept(keptCount)}</p>}
+            {dismissedThreads(dismissed.list).length > 0 && <p>{t.chronicle.regenerateRemovedThreads}</p>}
             <p>{t.chronicle.regenerateCount(textCount, writerName(writer), isServer(writer) && !isLocalWriter(writer))}</p>
           </div>
           <div className="actions">
@@ -681,43 +701,18 @@ export function ChronicleScreen({
           <div className="chronicle-main">
             {/* Hidden rather than unmounted during a search: a task being typed is kept. */}
             <div className="chronicle-lead" hidden={isSearching}>
-              <article className="card where-now">
-                <h2>{t.chronicle.whereNow}</h2>
-                {chronicle.status ? (
-                  <>
-                    <p lang={statusLanguage}>{chronicle.status.whereNow}</p>
-                    {chronicle.status.openThreads.length > 0 && (
-                      <ul>
-                        {chronicle.status.openThreads.map((thread) => (
-                          <li key={thread}>
-                            <span lang={statusLanguage}>{thread}</span>{" "}
-                            {/* aria-disabled rather than disabled: the focused button must not lose focus. */}
-                            <button
-                              className="link thread-add"
-                              aria-disabled={isInTodos(thread)}
-                              aria-label={
-                                isInTodos(thread) ? t.chronicle.threadAddedAria(thread) : t.chronicle.addThreadAria(thread)
-                              }
-                              onClick={() => {
-                                if (!isInTodos(thread)) todos.add(thread, latestEpisodeId);
-                              }}
-                            >
-                              {isInTodos(thread) ? t.chronicle.threadAdded : t.chronicle.addThread}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                ) : (
-                  <p className="muted">{t.chronicle.notWritten}</p>
-                )}
-              </article>
+              <StatusCard
+                status={chronicle.status}
+                dismissed={dismissed}
+                isInTodos={isInTodos}
+                onAddTodo={(thread) => todos.add(thread, latestEpisodeId)}
+                announce={setAnnouncement}
+              />
             </div>
 
             <div className="chronicle-rest">
               <div hidden={isSearching}>
-                <TodoSection controls={todos} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
+                <TodoSection controls={todoControls} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
               </div>
 
               {isSearching ? (
