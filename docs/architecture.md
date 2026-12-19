@@ -34,7 +34,8 @@ interface (`src/core/io.ts`).
    each one when the module has `readJournals` (the last save of the previous episode and
    of this one; optional, a failure only drops it), the game progress that appeared during
    each one when it has `readProgress` (same saves, same rule; texts in the writing
-   language), reads the stored texts and notes, and computes for each episode a
+   language), the characters who died during each one and those dead at its end when it has
+   `readDeaths` (same saves; optional too), reads the stored texts and notes, and computes for each episode a
    `sourceHash`. An episode whose progress or dialogue could not be read is marked
    `isUnreadable`.
 4. **Write**: for each episode whose stored hash differs (all of them when `full`), except
@@ -136,6 +137,12 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   correction drops it.
 - The chapter and status hashes also cover the text of an episode that has a `correction`,
   so a correction makes both outdated.
+- Deaths ([below](#prompts-srccorepromptsts)) are not part of the hash: each text records
+  the ids of those it was written with (`deaths`), and is outdated once its episode has one
+  it does not know; "Statut" likewise, for the dead who have spoken. Deaths that can no
+  longer be read or named, after a mod is removed for instance, so rewrite nothing. A text
+  corrected by the player stays as it is, and a restored version is taken to know them. The
+  chapter and status hashes cover the recorded ids.
 - The writing language is not part of the hash: changing it leaves existing texts in their
   language (each stored text records it) and only new or rewritten texts use the new one;
   "Tout régénérer" rewrites everything in it.
@@ -153,7 +160,7 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   A complete chapter is summed up in `{ title, summary }` (60 to 120 words) from its
   episodes and the earlier chapter summaries; that summary replaces its episodes in later
   prompts.
-- Character creation: the first episode, when it has no dialogue, gets an instruction to
+- Character creation: the first episode, when it has no dialogue and nobody died, gets an instruction to
   write one sentence (the adventure begins) and no quest changes, since the quests in the
   journal at that point are started by the game and its mods on their own.
 - Corrected episodes: their text is followed, wherever it is given as what came before, by a
@@ -184,6 +191,13 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   status prompt gives the ongoing ones, unless a quest journal already does. Their ids are part of `sourceHash` (only for games
   with progress, so other games' hashes are unchanged). For such games the system prompt
   names the progress as material and asks to retell official texts without quoting them.
+- Deaths (for Skyrim, [skyrim.md](skyrim.md#deaths)): `{ id, name, isByPlayer, hasSpoken }`
+  per save. The episode prompt lists those of the session and the status prompt those of the
+  characters who have spoken, who could be taken for waiting (`formatDeaths`); neither
+  prompt changes when there are none. The player's victims are to be told. The others are
+  given so that the text does not present them as waiting, with the instruction not to
+  reveal a death the player may not know of. They stay out of what a server's model sums up
+  first, so they always reach it whole.
 - Levels are optional (CONTROL Resonant, Crimson Desert and Galactic Racer have none):
   prompts and interface leave them out. A level lower than the one before (the next game
   of a series) starts the episode at its own first level. So is the playtime (Crimson Desert and Galactic
@@ -241,11 +255,12 @@ and the diagnostics show it. `message` must hold nothing personal.
 | File | Content |
 | --- | --- |
 | `%APPDATA%\dev.local.gamechronicle\config.json` | `enabledGames` and `seenGames`, `removedGames` and `hiddenInstalledGames`, `manualGames` (`name`, `path`), `lastCharacter` per game, `model` (Claude's), `service` and `servers` (`url`, `model`, `contextTokens`, `confirmedFor` per server; keys are in Windows' credential store), `gameSettings` (path overrides per game), `uiLanguage`, `writingLanguage`, `theme` (`system`, `light`, `dark`), `palette` (`gold`, `frost`, `forest`, `blood`), `textSize` (50, 75, 100, 115, 130, 150) |
-| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction? }` (`correction`: the player's `{ title, summary }`), `status` (same `language`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
+| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction?, deaths? }` (`correction`: the player's `{ title, summary }`; `deaths`: ids of those it was written with), `status` (same `language` and `deaths`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
 | `…\<gameId>\<characterId>\notes.json` | `{ [episodeId]: text }`, never written by the update |
 | `…\.window-state.json` | window size, position, maximized state (window-state plugin) |
 | `…\cache\skyrim-se-names.json` | resolved NPC, place and quest names, objective texts; rebuilt when the game's plugins change ([skyrim.md](skyrim.md#data-folder-and-cache)) |
 | `…\cache\skyrim-se-journals-<characterId>.json` | raw quest states per save read, never invalidated ([skyrim.md](skyrim.md#cache)) |
+| `…\cache\skyrim-se-deaths-<characterId>.json` | dead actors per save read, never invalidated ([skyrim.md](skyrim.md#deaths)) |
 | `…\cache\control-resonant-facts.json` | CONTROL Resonant fact names by key, harvested from the game's level bundles; rebuilt when its archives change ([control-resonant.md](control-resonant.md#world-facts)) |
 | `…\<gameId>\<characterId>\todos.json` | `{ items: [{ id, text, episodeId?, createdAt, doneAt? }] }`, never written by the update |
 | `…\import-backups\<gameId>\safety-<1-5>.json` | the game's data as it was before an import replaced or merged it, five slots overwritten in turn |

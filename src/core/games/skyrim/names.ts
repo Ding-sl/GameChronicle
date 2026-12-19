@@ -90,6 +90,7 @@ class NameReader {
   private plugins = new Map<string, Promise<Plugin | null>>();
   private strings = new Map<string, Promise<Map<number, string> | null>>();
   private translations = new Map<string, Promise<Map<string, string>>>();
+  private npcCounts = new Map<string, Promise<Map<string, number>>>();
 
   constructor(
     private io: Io,
@@ -117,6 +118,45 @@ class NameReader {
       return this.name(originOf(plugin, new DataView(template.buffer, template.byteOffset).getUint32(0, true)), depth + 1);
     }
     return null;
+  }
+
+  /**
+   * Name of an actor when no other NPC of the plugin that defines it has the same: a
+   * character's own ("Ralof"), not that of a kind ("Wolf"). null otherwise.
+   */
+  async properName(form: FormKey): Promise<string | null> {
+    const npc = await this.npcOf(form);
+    const name = npc && (await this.name(npc));
+    return name && (await this.npcNames(npc.plugin)).get(name) === 1 ? name : null;
+  }
+
+  /** The NPC_ record a placed actor is made from. */
+  private async npcOf(form: FormKey): Promise<FormKey | null> {
+    const plugin = await this.plugin(form.plugin);
+    const record = plugin && (await readRecord(plugin, form.objectId));
+    if (!plugin || !record) return null;
+    if (record.type === "NPC_") return form;
+    const base = record.type === "ACHR" ? record.subrecords.find((s) => s.type === "NAME")?.data : undefined;
+    return base ? this.npcOf(originOf(plugin, new DataView(base.buffer, base.byteOffset).getUint32(0, true))) : null;
+  }
+
+  /** How many NPCs a plugin defines under each name: a second or so for Skyrim.esm. */
+  private npcNames(pluginName: string): Promise<Map<string, number>> {
+    const key = pluginName.toLowerCase();
+    if (!this.npcCounts.has(key)) this.npcCounts.set(key, this.countNpcNames(pluginName));
+    return this.npcCounts.get(key)!;
+  }
+
+  private async countNpcNames(pluginName: string): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    const plugin = await this.plugin(pluginName);
+    if (!plugin) return counts;
+    for (const objectId of plugin.ownRecords.keys()) {
+      if (ownRecordType(plugin, objectId) !== "NPC_") continue;
+      const name = await this.name({ plugin: pluginName, objectId });
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
   }
 
   private plugin(name: string): Promise<Plugin | null> {
@@ -294,6 +334,11 @@ export class GameNames {
 
   name(form: FormKey): Promise<string | null> {
     return this.cached(keyOf(form), () => this.reader.name(form));
+  }
+
+  /** Name of an actor that is a character's own, shared by no other NPC; else null. */
+  properName(form: FormKey): Promise<string | null> {
+    return this.cached(`proper:${keyOf(form)}`, () => this.reader.properName(form));
   }
 
   objective(form: FormKey, index: number): Promise<string | null> {
