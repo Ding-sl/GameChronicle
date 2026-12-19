@@ -19,6 +19,10 @@
  *             and let it run (real Claude calls for the episodes to write), audit, print it
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
+ *   gamesettings  open Skyrim's settings from its hub tile: actions bar in view at the top and
+ *             the end of the page, scroll padding alone and with another bar kept hidden, audit,
+ *             the same in a narrow window, screenshot without the folders in the temp folder; a change left with
+ *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved)
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
@@ -742,6 +746,75 @@ const scenarios = {
       await app.waitFor(`!document.querySelector('.settings') && !!document.querySelector('.chronicle-header')`),
     );
     console.log("focus after save:", await app.evaluate("document.activeElement?.outerHTML.slice(0, 60)"));
+  },
+
+  async gamesettings(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    const open = async () => {
+      const opened = await app.evaluate(`(() => {
+        const b = document.querySelector('button[aria-label^="Paramètres"][aria-label*="Skyrim"]');
+        if (!b) return 'missing';
+        b.focus();
+        b.click();
+        return b.getAttribute('aria-label');
+      })()`);
+      await app.waitFor(`!!document.querySelector('.settings')`, 5_000);
+      return opened;
+    };
+    const layout = async (position) => {
+      await app.evaluate(`scrollTo(0, ${position === "end" ? "document.body.scrollHeight" : 0})`);
+      await wait(200);
+      return app.evaluate(`JSON.stringify((() => {
+        const bar = document.querySelector('.settings-actions').getBoundingClientRect();
+        const menu = document.querySelector('.bottom-nav').getBoundingClientRect();
+        const lastCard = [...document.querySelectorAll('.settings > .card')].at(-1).getBoundingClientRect();
+        return {
+          scrollY: Math.round(scrollY),
+          barAboveMenu: Math.round(menu.top - bar.bottom),
+          isLastCardClear: lastCard.bottom <= bar.top,
+          scrollPadding: getComputedStyle(document.documentElement).scrollPaddingBottom,
+          barAndMenu: Math.round(bar.height + menu.height) + 'px',
+        };
+      })())`);
+    };
+    const autoUpdate = `document.querySelector('.settings input[type=checkbox]')`;
+    const checkLayout = async (label) => {
+      console.log(`${label}, top:`, await layout("top"));
+      console.log(`${label}, end:`, await layout("end"));
+    };
+
+    console.log("open:", await open());
+    await checkLayout("wide");
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    // The app settings stay mounted, hidden, when the diagnostics lead here: a stand-in for
+    // their bar, removed right after, must not take the scroll padding away.
+    await app.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="smoke-hidden" hidden><div class="settings-actions"></div></div>')`);
+    console.log("with a hidden bar:", await app.evaluate(`getComputedStyle(document.documentElement).scrollPaddingBottom`));
+    await app.evaluate(`document.getElementById('smoke-hidden').remove()`);
+    await app.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 600, deviceScaleFactor: 1, mobile: false });
+    await wait(300);
+    await checkLayout("narrow");
+    await layout("top");
+    // The folders and their help name the Windows user: left out of the picture, not of the layout.
+    await app.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="smoke-redact">.settings .text-input, .settings .text-input ~ .muted { visibility: hidden }</style>')`);
+    const exposed = await app.evaluate(`[...document.querySelectorAll('.settings .text-input, .settings .text-input ~ .muted')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length`);
+    if (exposed !== 0) throw new Error("The folders are still shown: no screenshot taken.");
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    await app.evaluate(`document.getElementById('smoke-redact').remove()`);
+    const file = join(tmpdir(), "gamechronicle-game-settings.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    await app.send("Emulation.clearDeviceMetricsOverride");
+
+    const before = await app.evaluate(`${autoUpdate}.checked`);
+    await app.evaluate(`${autoUpdate}.click()`);
+    console.log("changed:", (await app.evaluate(`${autoUpdate}.checked`)) !== before);
+    console.log("cancel:", await app.click("Annuler"));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+    console.log("focus after cancel:", await app.evaluate(`document.activeElement?.getAttribute('aria-label')`));
+    await open();
+    console.log("change dropped:", (await app.evaluate(`${autoUpdate}.checked`)) === before);
+    await app.click("Annuler");
   },
 
   async diagnostics(app) {
