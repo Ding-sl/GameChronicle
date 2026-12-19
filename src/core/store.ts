@@ -142,6 +142,34 @@ export const loadDismissed = (io: Io, gameId: string, characterId: string): Prom
 export const saveDismissed = (io: Io, gameId: string, characterId: string, threads: DismissedThread[]) =>
   io.writeText(dismissedPath(io, gameId, characterId), JSON.stringify({ items: threads }, null, 2));
 
+/** The last change asked of each list, by path. */
+const dismissedChanges = new Map<string, Promise<unknown>>();
+
+/**
+ * Changes the stored list after the changes asked before it, and returns it: the player and
+ * an update both write it, and neither may start from a list the other is changing.
+ */
+export function changeDismissed(
+  io: Io,
+  gameId: string,
+  characterId: string,
+  change: (list: DismissedThread[]) => DismissedThread[],
+): Promise<DismissedThread[]> {
+  const path = dismissedPath(io, gameId, characterId);
+  const changed = (dismissedChanges.get(path) ?? Promise.resolve()).then(async () => {
+    const list = await loadDismissed(io, gameId, characterId);
+    const next = change(list);
+    if (next !== list) await saveDismissed(io, gameId, characterId, next);
+    return next;
+  });
+  dismissedChanges.set(path, changed.catch(() => {})); // told by the caller
+  return changed;
+}
+
+/** The stored list once the changes already asked are in it. */
+export const settledDismissed = (io: Io, gameId: string, characterId: string) =>
+  changeDismissed(io, gameId, characterId, (list) => list);
+
 export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");

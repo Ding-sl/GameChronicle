@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Io } from "../core/io";
-import { loadDismissed, saveDismissed } from "../core/store";
+import { changeDismissed, settledDismissed } from "../core/store";
 import { dismissThread, findDismissed, restoreThread, type DismissedThread, type Thread } from "../core/threads";
 
 export interface DismissedControls {
@@ -14,11 +14,9 @@ export interface DismissedControls {
   restore: (text: string) => void;
   /** Its task was reopened: puts back a thread that ticking it off had removed. */
   restoreByTask: (text: string) => void;
-  /** Resolves once every change is on disk. */
-  saved: () => Promise<void>;
 }
 
-/** Holds the threads removed from "Statut" and saves every change, one after the other. */
+/** Holds the threads removed from "Statut"; every change is made to the stored list too. */
 export function useDismissedThreads(
   io: Io,
   gameId: string,
@@ -27,20 +25,16 @@ export function useDismissedThreads(
 ): DismissedControls {
   const [list, setList] = useState<DismissedThread[]>([]);
   const current = useRef<DismissedThread[]>([]);
-  const saving = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback((next: DismissedThread[]) => {
     current.current = next;
     setList(next);
   }, []);
 
-  const saved = useCallback(() => saving.current, []);
-
   const reload = useCallback(async () => {
-    await saving.current;
     const before = current.current;
     try {
-      const stored = await loadDismissed(io, gameId, characterId);
+      const stored = await settledDismissed(io, gameId, characterId);
       // Changed while it was being read: what was read is already old.
       if (current.current === before) load(stored);
     } catch (error) {
@@ -49,11 +43,19 @@ export function useDismissedThreads(
   }, [io, gameId, characterId, load, onError]);
 
   const commit = useCallback(
-    (next: DismissedThread[]) => {
-      load(next);
-      saving.current = saving.current.then(() => saveDismissed(io, gameId, characterId, next)).catch(onError);
+    (change: (list: DismissedThread[]) => DismissedThread[]) => {
+      load(change(current.current));
+      changeDismissed(io, gameId, characterId, change).catch(onError);
     },
     [io, gameId, characterId, load, onError],
+  );
+
+  const restore = useCallback(
+    (text: string) => {
+      const now = new Date();
+      commit((stored) => restoreThread(stored, text, now));
+    },
+    [commit],
   );
 
   return useMemo(
@@ -61,13 +63,15 @@ export function useDismissedThreads(
       list,
       load,
       reload,
-      saved,
-      dismiss: (thread, isByTask) => commit(dismissThread(current.current, thread, isByTask)),
-      restore: (text) => commit(restoreThread(current.current, text)),
+      dismiss: (thread, isByTask) => {
+        const now = new Date();
+        commit((stored) => dismissThread(stored, thread, isByTask, now));
+      },
+      restore,
       restoreByTask: (text) => {
-        if (findDismissed(current.current, text)?.isByTask) commit(restoreThread(current.current, text));
+        if (findDismissed(current.current, text)?.isByTask) restore(text);
       },
     }),
-    [list, load, reload, saved, commit],
+    [list, load, reload, restore, commit],
   );
 }

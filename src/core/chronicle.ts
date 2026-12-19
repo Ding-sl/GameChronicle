@@ -28,18 +28,19 @@ import {
 } from "./prompts";
 import { isServer, type Writer } from "./services";
 import {
+  changeDismissed,
   loadChronicle,
   loadDismissed,
   loadNotes,
   loadTodos,
   saveChronicle,
-  saveDismissed,
+  settledDismissed,
   sha256,
   type Chronicle,
   type Notes,
   type StoredEpisode,
 } from "./store";
-import { dismissedThreads, settleThreads, type DismissedThread } from "./threads";
+import { dismissedThreads, keepThreads, restoreThreads, type DismissedThread } from "./threads";
 import type { Todo } from "./todos";
 import { buildEpisodes, type EpisodeSource } from "./timeline";
 import type { BackupReport, CharacterSummary, GameModule, ProgressItem } from "./types";
@@ -388,13 +389,18 @@ export async function updateChronicle(
     return view;
   }
   const snapshot = await loadChronicle(io, game.id, characterId);
+  let report: { written: number; wroteStatus: boolean };
   try {
-    return await writeChronicle(io, game, characterId, options, backup, startedAt);
+    report = await writeChronicle(io, game, characterId, options);
   } catch (error) {
     if (!options.signal?.aborted) throw error;
     await saveChronicle(io, game.id, characterId, snapshot);
     throw new UpdateCancelled();
   }
+  // Everything is written: from here on, Stop has nothing left to undo.
+  const view = await loadView(io, game, characterId, options.language);
+  options.onProgress({ step: "done", ...report, durationMs: Date.now() - startedAt, backup });
+  return view;
 }
 
 async function writeChronicle(
@@ -402,11 +408,9 @@ async function writeChronicle(
   game: GameModule,
   characterId: string,
   options: UpdateOptions,
-  backup: BackupReport | undefined,
-  startedAt: number,
-): Promise<ChronicleView> {
+): Promise<{ written: number; wroteStatus: boolean }> {
   const { signal, language, writer } = options;
-  let view = await loadView(io, game, characterId, language);
+  const view = await loadView(io, game, characterId, language);
   const { chronicle, notes, character } = view;
   const total = view.episodes.length;
   let written = 0;
@@ -501,7 +505,7 @@ async function writeChronicle(
     options.onProgress({ step: "status" });
     const last = view.episodes[total - 1];
     // Read now: the player may have removed some since the update started.
-    const removed = options.full ? [] : await loadDismissed(io, game.id, characterId);
+    const removed = options.full ? [] : await settledDismissed(io, game.id, characterId);
     const dismissed = dismissedThreads(removed);
     const status = (await writeText({
       jsonSchema: STATUS_SCHEMA,
@@ -511,23 +515,21 @@ async function writeChronicle(
     })) as StatusText;
     signal?.throwIfAborted();
     const writtenAt = new Date();
-    const settled = settleThreads(status.openThreads, removed, last, writtenAt);
+    // The model sometimes gives more than asked; the cap is a product rule.
+    const openThreads = keepThreads(status.openThreads, removed, last, maxOpenThreads(last));
     chronicle.status = {
       whereNow: status.whereNow,
-      // The model sometimes gives more than asked; the cap is a product rule.
-      openThreads: settled.openThreads.slice(0, maxOpenThreads(last)),
+      openThreads,
       sourceHash: hash,
       generatedAt: writtenAt.toISOString(),
       language,
     };
     await saveChronicle(io, game.id, characterId, chronicle);
-    // Last, as a stopped update changes nothing. A full one starts over: the list is empty.
-    if (options.full || settled.dismissed.some((d, i) => d !== removed[i])) {
-      await saveDismissed(io, game.id, characterId, settled.dismissed);
-    }
+    signal?.throwIfAborted();
+    // The very last write: Stop puts the chronicle back, not this list. A full update empties it.
+    await changeDismissed(io, game.id, characterId, (list) =>
+      options.full ? [] : restoreThreads(list, openThreads, writtenAt),
+    );
   }
-
-  view = await loadView(io, game, characterId, language);
-  options.onProgress({ step: "done", written, wroteStatus, durationMs: Date.now() - startedAt, backup });
-  return view;
+  return { written, wroteStatus };
 }

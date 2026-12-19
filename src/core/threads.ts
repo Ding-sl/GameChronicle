@@ -59,7 +59,7 @@ export const findDismissed = (list: DismissedThread[], text: string) =>
  * since it was written, which it no longer holds when it was rewritten in between.
  */
 export function visibleThreads({ openThreads, generatedAt, language }: StoredStatus, list: DismissedThread[]): Thread[] {
-  const written = openThreads.filter((text) => !findDismissed(list, text)).map((text) => ({ text, language }));
+  const written = openThreads.filter((text) => !findDismissed(list, text)).map((text) => ({ text: text.trim(), language }));
   const restored = list.filter(
     (d) => d.restoredAt && d.restoredAt > generatedAt && !written.some(({ text }) => isThread(d, text)),
   );
@@ -71,28 +71,29 @@ export function visibleThreads({ openThreads, generatedAt, language }: StoredSta
  * were removed knowing what it told.
  */
 export const mayComeBack = (thread: DismissedThread, last: EpisodeSource | undefined) =>
-  last !== undefined && Date.parse(thread.dismissedAt) < last.saves[0].realTimeMs;
+  last !== undefined && Date.parse(thread.dismissedAt) < last.startRealMs;
 
 /**
- * The threads just written without the removed ones the model gave all the same, and the
- * list where those the last session brought back no longer count as removed.
+ * What "Statut" keeps of the threads just written: at most `max`, without the removed ones
+ * the model gave all the same.
  */
-export function settleThreads(
+export function keepThreads(
   written: string[],
   list: DismissedThread[],
   last: EpisodeSource | undefined,
-  now: Date,
-): { openThreads: string[]; dismissed: DismissedThread[] } {
-  const openThreads = written.filter((text) => {
-    const removed = findDismissed(list, text);
-    return !removed || mayComeBack(removed, last);
-  });
-  const dismissed = openThreads.reduce(
-    (current, text) => (findDismissed(current, text) ? restoreThread(current, text, now) : current),
-    list,
-  );
-  return { openThreads, dismissed };
+  max: number,
+): string[] {
+  return written
+    .filter((text) => {
+      const removed = findDismissed(list, text);
+      return !removed || mayComeBack(removed, last);
+    })
+    .slice(0, max);
 }
+
+/** The list once these threads are back in "Statut"; the same one when none was removed. */
+export const restoreThreads = (list: DismissedThread[], texts: string[], now: Date): DismissedThread[] =>
+  texts.reduce((current, text) => (findDismissed(current, text) ? restoreThread(current, text, now) : current), list);
 
 /** Both lists, by text; for one thread in two states, the latest change wins. */
 export function mergeDismissed(current: DismissedThread[], imported: DismissedThread[]): DismissedThread[] {

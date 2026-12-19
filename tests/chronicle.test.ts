@@ -192,6 +192,22 @@ describe("updateChronicle", () => {
     expect((await loadView(io, game, "C")).dismissed).toEqual(removed);
   });
 
+  it("keeps the removed threads when stopped while the status is being saved", async () => {
+    const controller = new AbortController();
+    const io = memoryIo(async () => answer("v1"));
+    await saveDismissed(io, "test", "C", dismissThread([], { text: "Sell the claw" }));
+    const writeText = io.writeText;
+    io.writeText = async (path, text) => {
+      await writeText(path, text);
+      if (path.endsWith("chronicle.json") && text.includes('"status"')) controller.abort();
+    };
+    const stopped = updateChronicle(io, game, "C", { ...base, full: true, signal: controller.signal });
+    await expect(stopped).rejects.toBeInstanceOf(UpdateCancelled);
+    const view = await loadView(io, game, "C");
+    expect(view.dismissed).toHaveLength(1);
+    expect(view.chronicle.status).toBeUndefined();
+  });
+
   it("keeps at most 3 open threads when the quest journal is known", async () => {
     const withJournal: GameModule = {
       ...game,

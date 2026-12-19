@@ -167,8 +167,8 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
 - Removed threads: the status prompt lists the last 30 the player removed and asks not to
   give them again, even in other words. One removed before the last session began may come
   back if that session clearly brings it up (`mayComeBack`). Without any, the prompt is
-  unchanged. `settleThreads` then drops the others when the model gives them word for word,
-  and no longer counts as removed those that came back.
+  unchanged. `keepThreads` then drops the others when the model gives them word for word, and
+  `restoreThreads` no longer counts as removed those that came back.
 - Transcripts: player lines prefixed with `You:`, NPC headers with the in-game date, the
   place when it changes, the speaker name or form id, and a hint `[voice type · quest id]`
   derived from the voice file path. Names and places come from the game module (for
@@ -288,7 +288,9 @@ The open threads the player removed from "Statut", because they are done, not wo
 up or wrong. `visibleThreads` gives those the card, the Markdown export and the CLI show:
 the ones written, without the removed ones, then the ones put back since the last writing.
 Removing one calls nothing and is not part of the status hash: the next writing of "Statut"
-takes it into account. In the UI, `useDismissedThreads` holds the list and chains its saves.
+takes it into account. The player and an update both write the list, so every change goes
+through `changeDismissed` (`store.ts`), one after the other. An update changes it last: Stop
+puts back the chronicle, not this list. In the UI, `useDismissedThreads` holds it.
 Ticking off a task whose text is that of a shown thread removes the thread (`isByTask`),
 and reopening the task puts it back; removing a thread never changes the to-do list.
 

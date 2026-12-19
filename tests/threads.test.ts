@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { NO_PRIOR_STORY, statusPrompt } from "../src/core/prompts";
-import { loadDismissed, saveDismissed, type StoredStatus } from "../src/core/store";
+import { changeDismissed, loadDismissed, saveDismissed, settledDismissed, type StoredStatus } from "../src/core/store";
 import {
   dismissedThreads,
   dismissThread,
   findDismissed,
+  keepThreads,
   mergeDismissed,
   parseDismissed,
   restoreThread,
-  settleThreads,
+  restoreThreads,
   visibleThreads,
   type DismissedThread,
 } from "../src/core/threads";
@@ -25,7 +26,7 @@ const status = (openThreads: string[], day = 1): StoredStatus => ({
   generatedAt: at(day).toISOString(),
 });
 
-const last = { saves: [{ file: "A", realTimeMs: at(10).getTime() }], entries: [] } as unknown as EpisodeSource;
+const last = { saves: [{ file: "A", realTimeMs: at(12).getTime() }], startRealMs: at(10).getTime(), entries: [] } as unknown as EpisodeSource;
 
 describe("threads removed from the status", () => {
   it("hides a removed thread, and shows it again at its place once put back", () => {
@@ -67,10 +68,37 @@ describe("threads removed from the status", () => {
 
   it("lets the last session bring back only what was removed before it", () => {
     const list = remove(remove([], "Sell the claw", at(9)), "See Gerdur", at(11));
-    const { openThreads, dismissed } = settleThreads(["Sell the claw", "See Gerdur", "Find Lydia"], list, last, at(12));
+    // "See Gerdur" was removed during the session, before its first save.
+    const openThreads = keepThreads(["Sell the claw", "See Gerdur", "Find Lydia"], list, last, 6);
     expect(openThreads).toEqual(["Sell the claw", "Find Lydia"]);
+    const dismissed = restoreThreads(list, openThreads, at(12));
     expect(dismissedThreads(dismissed).map((d) => d.text)).toEqual(["See Gerdur"]);
     expect(shown(status(openThreads, 12), dismissed)).toEqual(openThreads);
+  });
+
+  it("leaves a thread among the removed ones when the cap leaves it out", () => {
+    const list = remove([], "Sell the claw", at(9));
+    const openThreads = keepThreads(["A", "B", "C", "Sell the claw"], list, last, 3);
+    expect(openThreads).toEqual(["A", "B", "C"]);
+    expect(restoreThreads(list, openThreads, at(12))).toBe(list);
+  });
+
+  it("recognizes a thread the model wrote with spaces around it", () => {
+    const written = status([" Sell the claw "]);
+    expect(shown(written, [])).toEqual(["Sell the claw"]);
+    expect(shown(written, remove([], "Sell the claw", at(2)))).toEqual([]);
+  });
+
+  it("makes changes asked together one after the other", async () => {
+    const io = filesIo({});
+    const first = changeDismissed(io, "game", "C", (list) => remove(list, "A", at(1)));
+    const failed = changeDismissed(io, "game", "C", () => {
+      throw new Error("no");
+    });
+    const second = changeDismissed(io, "game", "C", (list) => remove(list, "B", at(2)));
+    expect((await settledDismissed(io, "game", "C")).map((d) => d.text)).toEqual(["A", "B"]);
+    await expect(failed).rejects.toThrow("no");
+    await Promise.all([first, second]);
   });
 
   it("saves and loads the list, and refuses a malformed file", async () => {

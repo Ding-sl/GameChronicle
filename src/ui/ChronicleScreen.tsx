@@ -179,7 +179,7 @@ export function ChronicleScreen({
   const todos = useTodos(io, game.id, characterId, setAnnouncement, showError);
   const loadTodos = todos.load;
   const dismissed = useDismissedThreads(io, game.id, characterId, showError);
-  const { load: loadDismissed, reload: reloadDismissed, saved: dismissedSaved } = dismissed;
+  const { load: loadDismissed, reload: reloadDismissed } = dismissed;
 
   const hasUnreadable = view?.episodes.some((ep) => ep.isUnreadable) ?? false;
   /**
@@ -274,7 +274,6 @@ export function ChronicleScreen({
       try {
         // What it writes starts from the stored chronicle: a change being saved must be in it.
         await changingTexts.current;
-        await dismissedSaved();
         const isWaiting = mode === "auto" && (await mustWaitForGame());
         const next = await updateChronicle(io, game, characterId, {
           full,
@@ -317,7 +316,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed, dismissedSaved],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed],
   );
 
   // The game closing while the chronicle is open: write its last session right away, or
@@ -474,7 +473,7 @@ export function ChronicleScreen({
       todos.setDone(todo, isDone);
       if (!isDone) return dismissed.restoreByTask(todo.text);
       const shown = chronicle.status ? visibleThreads(chronicle.status, dismissed.list) : [];
-      const thread = shown.find(({ text }) => text.trim() === todo.text);
+      const thread = shown.find(({ text }) => text === todo.text);
       if (thread) dismissed.dismiss(thread, true);
     },
   };
