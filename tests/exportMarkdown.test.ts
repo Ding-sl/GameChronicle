@@ -31,12 +31,18 @@ const view = (episodes: EpisodeView[], extra: Partial<ChronicleView> = {}): Chro
   chronicle: { episodes: {}, status: { whereNow: "Tu es à Rivebois.", openThreads: ["Voir Gerdur"], sourceHash: "s", generatedAt: "x" } },
   notes: { S2: "Gerdur est la sœur de Ralof.\nÀ vérifier." },
   todos: [],
+  dismissed: [],
   orphanNotes: [],
   isStatusOutdated: false,
   ...extra,
 });
 
 describe("chronicleMarkdown", () => {
+  it("leaves out the threads removed from the status", () => {
+    const dismissed = [{ text: "Voir Gerdur", dismissedAt: "2026-12-19T10:00:00.000Z" }];
+    expect(chronicleMarkdown(view([], { dismissed }), "Skyrim", MESSAGES.fr, "fr")).not.toContain("Voir Gerdur");
+  });
+
   it("writes the status, then the episodes oldest first with the player's notes quoted", () => {
     const md = chronicleMarkdown(view([episode(1, "Le début"), episode(2, "Rivebois"), episode(3)]), "Skyrim", MESSAGES.fr, "fr");
     expect(md).toMatch(/^# Brynja — chronique \(Skyrim\)\n/);

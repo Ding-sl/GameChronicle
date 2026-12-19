@@ -3,7 +3,8 @@ import { correctEpisode, countEpisodesToWrite, isKeptCorrection, loadView, resto
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import { CHAPTER_SCHEMA, EPISODE_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
-import { loadChronicle, saveChronicle, saveNotes, saveTodos, sha256 } from "../src/core/store";
+import { loadChronicle, saveChronicle, saveDismissed, saveNotes, saveTodos, sha256 } from "../src/core/store";
+import { dismissThread } from "../src/core/threads";
 import type { CharacterData, GameModule } from "../src/core/types";
 
 const MIN = 60_000;
@@ -151,6 +152,60 @@ describe("updateChronicle", () => {
     const view = await updateChronicle(io, game, "C", { ...base, full: true });
     expect(view.todos).toEqual(todos);
     expect(await io.readText("D:\\test\\C\\todos.json")).toBe(before);
+  });
+
+  it("recalls the removed threads without rewriting for them, and forgets them on a full rewrite", async () => {
+    const prompts: string[] = [];
+    const io = memoryIo(async (request) => {
+      prompts.push(request.prompt);
+      return { title: "t", summary: "…", whereNow: "ici", openThreads: ["Sell the claw"] };
+    });
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    const removed = dismissThread([], { text: "Sell the claw" });
+    await saveDismissed(io, "test", "C", removed);
+    const count = prompts.length;
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    expect(prompts).toHaveLength(count);
+
+    await saveNotes(io, "test", "C", { A: "sold the claw" });
+    const updated = await updateChronicle(io, game, "C", { ...base, full: false });
+    expect(prompts.at(-1)).toContain("LEADS THE PLAYER REMOVED");
+    expect(updated.dismissed).toEqual(removed);
+    // Given again all the same, though nothing was played since.
+    expect(updated.chronicle.status?.openThreads).toEqual([]);
+
+    const rewritten = await updateChronicle(io, game, "C", { ...base, full: true });
+    expect(prompts.at(-1)).not.toContain("LEADS THE PLAYER REMOVED");
+    expect(rewritten.dismissed).toEqual([]);
+  });
+
+  it("keeps the removed threads when a full rewrite is stopped", async () => {
+    const controller = new AbortController();
+    const io = memoryIo(async () => {
+      controller.abort();
+      return answer("v1");
+    });
+    const removed = dismissThread([], { text: "Sell the claw" });
+    await saveDismissed(io, "test", "C", removed);
+    const stopped = updateChronicle(io, game, "C", { ...base, full: true, signal: controller.signal });
+    await expect(stopped).rejects.toBeInstanceOf(UpdateCancelled);
+    expect((await loadView(io, game, "C")).dismissed).toEqual(removed);
+  });
+
+  it("keeps the removed threads when stopped while the status is being saved", async () => {
+    const controller = new AbortController();
+    const io = memoryIo(async () => answer("v1"));
+    await saveDismissed(io, "test", "C", dismissThread([], { text: "Sell the claw" }));
+    const writeText = io.writeText;
+    io.writeText = async (path, text) => {
+      await writeText(path, text);
+      if (path.endsWith("chronicle.json") && text.includes('"status"')) controller.abort();
+    };
+    const stopped = updateChronicle(io, game, "C", { ...base, full: true, signal: controller.signal });
+    await expect(stopped).rejects.toBeInstanceOf(UpdateCancelled);
+    const view = await loadView(io, game, "C");
+    expect(view.dismissed).toHaveLength(1);
+    expect(view.chronicle.status).toBeUndefined();
   });
 
   it("keeps at most 3 open threads when the quest journal is known", async () => {

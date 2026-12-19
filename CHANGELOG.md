@@ -10,6 +10,10 @@ What changes for players, version by version. The numbers follow
   replaces it at once, the former one joins the earlier versions, and "Status" and the
   chapter's summary are rewritten to match. "Regenerate everything" keeps your text word for
   word; if you play the same session further, the episode is completed from it.
+- A task listed in "Status" can be removed when it is done, not worth picking up or wrong.
+  The next updates are told not to bring it back, unless a later session does; "Removed
+  tasks", on the same card, puts it back. Ticking off a task added to "To do" from "Status"
+  removes it there too.
 - While the app loads, reads the saves, looks for the installed games or writes a chronicle,
   a small book turns its pages above the message, in the colours of the palette. It stays
   still when Windows' animations are turned off.

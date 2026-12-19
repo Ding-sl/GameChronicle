@@ -1243,7 +1243,8 @@ textarea {
   margin: 0.5rem 0;
 }
 
-.todo-done summary {
+.todo-done summary,
+.threads-removed summary {
   margin-top: 0.875rem;
   color: var(--muted);
   cursor: pointer;
@@ -1263,6 +1264,14 @@ textarea {
 
 .where-now li {
   margin: 0.125rem 0;
+}
+
+.where-now .icon-button-wrap {
+  vertical-align: middle;
+}
+
+.threads-removed li {
+  color: var(--muted);
 }
 
 .written-at {
