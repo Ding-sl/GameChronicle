@@ -424,11 +424,11 @@ export function ChronicleScreen({
       .then(async () => {
         const ep = latestView.current?.episodes.find((e) => e.id === episodeId);
         if (!ep) return;
-        const noted = await withEpisodeNote(ep, text);
+        const { sourceHash, isMaterialNew } = await withEpisodeNote(ep, text);
         setView((current) => current && {
           ...current,
           episodes: current.episodes.map((e) =>
-            e.id === episodeId && !(e.isUnreadable && e.text) ? withText(noted, e.text) : e,
+            e.id === episodeId && !(e.isUnreadable && e.text) ? withText({ ...e, sourceHash, isMaterialNew }, e.text) : e,
           ),
         });
       })
