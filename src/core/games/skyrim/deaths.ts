@@ -107,11 +107,13 @@ export async function nameDeaths(
   for (const { refId, form, isCreated, isByPlayer } of raw) {
     if (!form) continue;
     if (speakers.has(refId)) {
+      const spokenName = speakers.get(refId);
       const recordName = await names.name(form);
-      // Mods may rename NPCs during play: the recorded name is the one the player saw.
-      const name = speakers.get(refId) ?? recordName;
       // The game gives the RefID of a removed actor to another: only a matching name tells.
-      if (!name || (isCreated && name !== recordName)) continue;
+      if (isCreated && spokenName !== recordName) continue;
+      // Mods may rename NPCs during play: the recorded name is the one the player saw.
+      const name = spokenName ?? recordName;
+      if (!name) continue;
       deaths.push({ id: isCreated ? `created|${refId}|${name}` : keyOf(form), name, isByPlayer, hasSpoken: true });
     } else if (isByPlayer && !isCreated) {
       const name = await names.properName(form);
@@ -122,14 +124,14 @@ export async function nameDeaths(
 }
 
 /**
- * The deaths of each save without the strangers who share a name: one record placed several
+ * The deaths of each save without the strangers who share a name with another victim: one record placed several
  * times is a kind of enemy, not somebody. Judged over every save at once, since an enemy that
  * comes back to life would leave another one alone under that name.
  */
 export function withoutKinds(deaths: Map<string, Death[]>): Map<string, Death[]> {
   const idsOfName = new Map<string, Set<string>>();
-  for (const { id, name, hasSpoken } of [...deaths.values()].flat()) {
-    if (!hasSpoken) idsOfName.set(name, (idsOfName.get(name) ?? new Set()).add(id));
+  for (const { id, name } of [...deaths.values()].flat()) {
+    idsOfName.set(name, (idsOfName.get(name) ?? new Set()).add(id));
   }
   const isSomebody = ({ name, hasSpoken }: Death) => hasSpoken || idsOfName.get(name)!.size === 1;
   return new Map([...deaths].map(([file, dead]) => [file, dead.filter(isSomebody)]));

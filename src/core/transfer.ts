@@ -101,6 +101,10 @@ function fail(detail: string): never {
   throw new AppError({ code: "invalidExport", detail });
 }
 
+function checkDeaths({ deaths }: Json, where: string): void {
+  if (deaths !== undefined && (!Array.isArray(deaths) || !deaths.every(isString))) fail(`${where}: malformed deaths`);
+}
+
 function checkText(v: unknown, where: string): void {
   if (!isObject(v) || !isString(v.title) || !isString(v.summary) || !isString(v.generatedAt)) {
     fail(`${where}: title, summary or date missing`);
@@ -110,10 +114,7 @@ function checkText(v: unknown, where: string): void {
   if (correction !== undefined && (!isObject(correction) || !isString(correction.title) || !isString(correction.summary))) {
     fail(`${where}: malformed correction`);
   }
-}
-
-function checkDeaths({ deaths }: Json, where: string): void {
-  if (deaths !== undefined && (!Array.isArray(deaths) || !deaths.every(isString))) fail(`${where}: malformed deaths`);
+  checkDeaths(v, where);
 }
 
 function checkStored(v: unknown, where: string): void {
@@ -121,7 +122,6 @@ function checkStored(v: unknown, where: string): void {
   if (!isString((v as Json).sourceHash)) fail(`${where}: source hash missing`);
   const { promptVersion } = v as Json;
   if (promptVersion !== undefined && typeof promptVersion !== "number") fail(`${where}: malformed prompt version`);
-  checkDeaths(v as Json, where);
 }
 
 function checkStatus(v: unknown, where: string): void {

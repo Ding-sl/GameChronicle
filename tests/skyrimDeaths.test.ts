@@ -136,7 +136,15 @@ describe("nameDeaths", () => {
       { id: "created|800ABC|Thief", name: "Thief", hasSpoken: true },
     ]);
     expect(await nameDeaths([created], names, new Map([["800ABC", "Courier"]]))).toEqual([]);
+    expect(await nameDeaths([created], names, new Map([["800ABC", undefined]]))).toEqual([]);
     expect(await nameDeaths([created], names, new Map())).toEqual([]);
+  });
+});
+
+describe("withoutKinds", () => {
+  it("counts those who have spoken, and keeps them", async () => {
+    const dead = await nameDeaths([raw(0x105), raw(0x106)], await openNames(), new Map([["400105", undefined]]));
+    expect(withoutKinds(new Map([["A", dead]])).get("A")).toMatchObject([{ id: "skyrim.esm|105", hasSpoken: true }]);
   });
 });
 

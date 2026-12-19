@@ -257,7 +257,7 @@ Which deaths are kept:
 - those of characters who have spoken, found by their RefID in the dialogue history of the
   same save, under the name recorded there if any;
 - the player's victims with a name of their own: no other NPC of the plugin that defines them
-  has it (a dungeon's boss, not a wolf), and no other victim in any save read either (one
+  has it (a dungeon's boss, not a wolf), and no other victim kept in any save read either (one
   record placed several times is a kind of enemy). Counting the names of Skyrim.esm takes a second or
   so, once: the answer for each actor goes in the names cache;
 - an actor created during play only if it has spoken under the name of its base: the game gives
@@ -279,6 +279,7 @@ is looked up; like the quests, they never need to be read again.
   changes are left out of the prompt, and so are the deaths of the session and of the next one.
 - Ordinary enemies have no name, or share it: the chronicle does not count them.
 - The boss of a dungeon may be missed when its name is also that of another NPC; conversely, an
-  ordinary enemy passes for somebody when no other NPC has its name.
+  ordinary enemy passes for somebody when no other NPC has its name. Removing a mod may leave
+  such a name to a single victim, whose episode is then written again once.
 - Exploration without dialogue (dungeons) leaves only locations, playtime and the victims
   with a name.
