@@ -6,6 +6,8 @@ What changes for players, version by version. The numbers follow
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-19
+
 - An episode can be corrected: "Edit", on its card, opens its title and story. Your text
   replaces it at once, the former one joins the earlier versions, and "Status" and the
   chapter's summary are rewritten to match. "Regenerate everything" keeps your text word for

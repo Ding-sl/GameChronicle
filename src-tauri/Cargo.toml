@@ -1,6 +1,6 @@
 [package]
 name = "gamechronicle"
-version = "0.2.0"
+version = "0.3.0"
 description = "Episodic recaps of game playthroughs"
 authors = []
 license = "GPL-3.0-or-later"
