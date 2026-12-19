@@ -454,14 +454,15 @@ fieldset.subgroup legend {
 }
 
 /* A field reached with Tab scrolls above what stays fixed at the bottom of the window: the
-   menu and, in the app settings, the bar of actions, error message included (their
-   heights measured by BottomNav.tsx and SettingsScreen.tsx). */
+   menu and, in the settings, the bar of actions, error message included (their heights
+   measured by BottomNav.tsx and SettingsActions.tsx). */
 html {
   scroll-padding-bottom: var(--bottom-nav-height, 4.5rem);
 }
 
-/* Not while the settings are kept, hidden, under the diagnostics. */
-html:has(.settings-actions):not(:has([hidden] .settings-actions)) {
+/* Only for a bar in view: the app settings may be kept, hidden, under the diagnostics or
+   under a game's settings opened from there. */
+html:has(.settings-actions:not([hidden] *)) {
   scroll-padding-bottom: calc(var(--bottom-nav-height, 4.5rem) + var(--settings-actions-height, 5rem));
 }
 
@@ -893,25 +894,118 @@ ul.tiles,
   margin: 0 0 0.75rem;
 }
 
-.wip-title::after {
-  content: "";
-  display: inline-block;
-  width: 1.2em;
-  text-align: left;
-  animation: wip-dots 1.5s steps(4, end) infinite;
+/* A wait that takes the place of a screen's content. */
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2rem 1rem;
+  text-align: center;
 }
 
-@keyframes wip-dots {
-  0% { content: ""; }
-  25% { content: "."; }
-  50% { content: ".."; }
-  75% { content: "..."; }
+.loading p {
+  margin: 0;
+}
+
+/*
+ * The open book of a wait (Loading.tsx). Two leaves take turns: one rests on the left,
+ * looking like the page under it, until the other covers it; it can then go back to the
+ * right unseen. Only transforms move, so a long writing costs the PC next to nothing.
+ */
+.book {
+  --book-turn: 3.2s;
+  --book-paper: var(--text);
+  display: inline-block;
+  width: 6rem;
+  perspective: 18rem;
+  /* A wait too short to be read shows no book. */
+  animation: book-appear 0.3s ease 0.2s backwards;
+}
+
+:root[data-theme="light"] .book {
+  --book-paper: var(--panel);
+}
+
+.book.is-large {
+  width: 10rem;
+  perspective: 30rem;
+  margin-bottom: 1rem;
+}
+
+.book-tilt {
+  display: block;
+  position: relative;
+  aspect-ratio: 10 / 7;
+  transform: rotateX(30deg);
+  transform-style: preserve-3d;
+}
+
+.book svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.book .book-leaf {
+  left: 50%;
+  width: 50%;
+  transform-origin: left center;
+  animation: book-turn var(--book-turn) ease-in-out infinite;
+}
+
+.book .book-leaf:last-child {
+  animation-delay: calc(var(--book-turn) / -2);
+}
+
+.book-cover {
+  fill: var(--accent);
+}
+
+.book-page {
+  fill: var(--book-paper);
+  stroke: var(--control-border);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.book-lines {
+  fill: none;
+  stroke: var(--control-border);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+@keyframes book-turn {
+  0% { transform: rotateY(0deg); }
+  60%, 100% { transform: rotateY(-180deg); }
+}
+
+@keyframes book-appear {
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wip-title::after {
+  .book,
+  .book .book-leaf {
     animation: none;
-    content: "…";
+  }
+}
+
+@media (forced-colors: active) {
+  .book-cover {
+    fill: CanvasText;
+  }
+
+  .book-page {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .book-lines {
+    stroke: CanvasText;
   }
 }
 
@@ -1039,6 +1133,13 @@ button.disclosure {
 
 .summary {
   margin: 0 0 0.625rem;
+  /* The player may have put line breaks in a text of their own. */
+  white-space: pre-line;
+}
+
+.episode-editor .field .muted {
+  margin: 0;
+  font-size: 0.85rem;
 }
 
 .note {
@@ -1142,7 +1243,8 @@ textarea {
   margin: 0.5rem 0;
 }
 
-.todo-done summary {
+.todo-done summary,
+.threads-removed summary {
   margin-top: 0.875rem;
   color: var(--muted);
   cursor: pointer;
@@ -1162,6 +1264,14 @@ textarea {
 
 .where-now li {
   margin: 0.125rem 0;
+}
+
+.where-now .icon-button-wrap {
+  vertical-align: middle;
+}
+
+.threads-removed li {
+  color: var(--muted);
 }
 
 .written-at {

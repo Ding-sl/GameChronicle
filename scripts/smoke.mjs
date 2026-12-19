@@ -19,6 +19,10 @@
  *             and let it run (real Claude calls for the episodes to write), audit, print it
  *   settings  open the app settings, save without changes, check the way back; then
  *             the same with the game settings from the chronicle
+ *   gamesettings  open Skyrim's settings from its hub tile: actions bar in view at the top and
+ *             the end of the page, scroll padding alone and with another bar kept hidden, audit,
+ *             the same in a narrow window, screenshot without the folders in the temp folder; a change left with
+ *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved)
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
@@ -33,10 +37,13 @@
  *   services  choose another writing service in the settings, against a fake server on this
  *             PC: key, models, connection test, confirmation for an outside address, audit;
  *             leaves without saving (the test key goes in and out of Windows' credentials)
- *   stop      start "Tout régénérer", press Stop, check the chronicle comes back
+ *   stop      start "Tout régénérer", audit the work screen, screenshot of it in the temp folder,
+ *             press Stop, check the chronicle comes back
  *             (writes nothing in the end, but launches one Claude call)
  *   todos     add a test task, audit it, edit, tick off and delete it (the list ends
  *             as it was; todos.json is rewritten)
+ *   threads   remove the first open thread of "Statut", audit, put it back (the card ends as
+ *             it was; dismissed.json is rewritten)
  *   language  switch the interface to English, audit, switch back (config.json is
  *             rewritten with both languages set explicitly)
  *   tray      tick "La croix cache l'application…" in the settings, close the window (a
@@ -175,7 +182,7 @@ const A11Y_AUDIT = `JSON.stringify((() => {
     if (!labelled) problems.push('field without label: ' + i.outerHTML.slice(0, 80));
   }
   for (const img of all('img')) if (!img.hasAttribute('alt')) problems.push('img without alt');
-  for (const svg of all('svg')) if (svg.getAttribute('aria-hidden') !== 'true' && !svg.getAttribute('role')) problems.push('svg exposed without role/name');
+  for (const svg of all('svg')) if (!svg.closest('[aria-hidden="true"]') && !svg.getAttribute('role')) problems.push('svg exposed without role/name');
   const levels = all('h1,h2,h3,h4').map((h) => Number(h.tagName[1]));
   if (levels.filter((l) => l === 1).length !== 1) problems.push('expected exactly one h1, got ' + levels.filter((l) => l === 1).length);
   levels.forEach((l, i) => { if (i > 0 && l > levels[i - 1] + 1) problems.push('heading level jumps from h' + levels[i - 1] + ' to h' + l); });
@@ -454,6 +461,28 @@ const scenarios = {
       report.regenerateDialog.closed = await app.evaluate(`!document.querySelector('dialog[open]')`);
       report.regenerateDialog.focusBack = await app.evaluate(`document.activeElement?.textContent`);
     }
+    // The form that corrects an episode: opened, audited and cancelled, nothing is saved.
+    const editorOpened = await app.evaluate(`(() => {
+      const b = [...document.querySelectorAll('.episode button[aria-label^="Modifier l\\'épisode"]')].find((b) => !b.closest('[hidden]'));
+      if (!b || b.disabled) return false;
+      b.focus();
+      b.click();
+      return true;
+    })()`);
+    if (editorOpened) {
+      await wait(200);
+      report.episodeEditor = {
+        focus: await app.evaluate(`document.activeElement?.labels?.[0]?.textContent`),
+        filled: await app.evaluate(`[...document.querySelectorAll('.episode-editor input, .episode-editor textarea')].every((f) => f.value.trim() !== '')`),
+        audit: JSON.parse(await app.evaluate(A11Y_AUDIT)),
+      };
+      await app.evaluate(`document.querySelector('.episode-editor button.ghost').click()`);
+      await wait(200);
+      report.episodeEditor.closed = await app.evaluate(`!document.querySelector('.episode-editor')`);
+      report.episodeEditor.focusBack = await app.evaluate(`document.activeElement?.getAttribute('aria-label')`);
+    } else {
+      report.episodeEditor = "no written episode open";
+    }
     // Earlier versions of an episode, when one has been rewritten: open, audit, close.
     const versionsOpened = await app.evaluate(`(() => {
       const b = [...document.querySelectorAll('.episode button[aria-haspopup=dialog]')].find((b) => !b.closest('[hidden]'));
@@ -719,6 +748,75 @@ const scenarios = {
     console.log("focus after save:", await app.evaluate("document.activeElement?.outerHTML.slice(0, 60)"));
   },
 
+  async gamesettings(app) {
+    await app.waitFor(HUB_READY, 60_000);
+    const open = async () => {
+      const opened = await app.evaluate(`(() => {
+        const b = document.querySelector('button[aria-label^="Paramètres"][aria-label*="Skyrim"]');
+        if (!b) return 'missing';
+        b.focus();
+        b.click();
+        return b.getAttribute('aria-label');
+      })()`);
+      await app.waitFor(`!!document.querySelector('.settings')`, 5_000);
+      return opened;
+    };
+    const layout = async (position) => {
+      await app.evaluate(`scrollTo(0, ${position === "end" ? "document.body.scrollHeight" : 0})`);
+      await wait(200);
+      return app.evaluate(`JSON.stringify((() => {
+        const bar = document.querySelector('.settings-actions').getBoundingClientRect();
+        const menu = document.querySelector('.bottom-nav').getBoundingClientRect();
+        const lastCard = [...document.querySelectorAll('.settings > .card')].at(-1).getBoundingClientRect();
+        return {
+          scrollY: Math.round(scrollY),
+          barAboveMenu: Math.round(menu.top - bar.bottom),
+          isLastCardClear: lastCard.bottom <= bar.top,
+          scrollPadding: getComputedStyle(document.documentElement).scrollPaddingBottom,
+          barAndMenu: Math.round(bar.height + menu.height) + 'px',
+        };
+      })())`);
+    };
+    const autoUpdate = `document.querySelector('.settings input[type=checkbox]')`;
+    const checkLayout = async (label) => {
+      console.log(`${label}, top:`, await layout("top"));
+      console.log(`${label}, end:`, await layout("end"));
+    };
+
+    console.log("open:", await open());
+    await checkLayout("wide");
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    // The app settings stay mounted, hidden, when the diagnostics lead here: a stand-in for
+    // their bar, removed right after, must not take the scroll padding away.
+    await app.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="smoke-hidden" hidden><div class="settings-actions"></div></div>')`);
+    console.log("with a hidden bar:", await app.evaluate(`getComputedStyle(document.documentElement).scrollPaddingBottom`));
+    await app.evaluate(`document.getElementById('smoke-hidden').remove()`);
+    await app.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 600, deviceScaleFactor: 1, mobile: false });
+    await wait(300);
+    await checkLayout("narrow");
+    await layout("top");
+    // The folders and their help name the Windows user: left out of the picture, not of the layout.
+    await app.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="smoke-redact">.settings .text-input, .settings .text-input ~ .muted { visibility: hidden }</style>')`);
+    const exposed = await app.evaluate(`[...document.querySelectorAll('.settings .text-input, .settings .text-input ~ .muted')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length`);
+    if (exposed !== 0) throw new Error("The folders are still shown: no screenshot taken.");
+    const shot = await app.send("Page.captureScreenshot", { format: "png" });
+    await app.evaluate(`document.getElementById('smoke-redact').remove()`);
+    const file = join(tmpdir(), "gamechronicle-game-settings.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    console.log("screenshot:", file);
+    await app.send("Emulation.clearDeviceMetricsOverride");
+
+    const before = await app.evaluate(`${autoUpdate}.checked`);
+    await app.evaluate(`${autoUpdate}.click()`);
+    console.log("changed:", (await app.evaluate(`${autoUpdate}.checked`)) !== before);
+    console.log("cancel:", await app.click("Annuler"));
+    await app.waitFor(`!document.querySelector('.settings')`, 5_000);
+    console.log("focus after cancel:", await app.evaluate(`document.activeElement?.getAttribute('aria-label')`));
+    await open();
+    console.log("change dropped:", (await app.evaluate(`${autoUpdate}.checked`)) === before);
+    await app.click("Annuler");
+  },
+
   async diagnostics(app) {
     console.log("ready:", await app.waitFor(HUB_READY, 60_000));
     await app.click("Paramètres");
@@ -794,6 +892,27 @@ const scenarios = {
     await wait(300);
     console.log("gone:", !(await app.evaluate(label(""))));
     console.log("focus after delete:", await focused());
+  },
+
+  async threads(app) {
+    const focused = () => app.evaluate("(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)?.split(':')[0]");
+    const state = () => app.evaluate(`JSON.stringify({
+      shown: document.querySelectorAll('.where-now > ul > li').length,
+      removed: document.querySelectorAll('.threads-removed li').length,
+    })`);
+    console.log("chronicle opened:", await openDefaultChronicle(app));
+    const first = await app.evaluate(`document.querySelector('.where-now > ul > li > span')?.textContent ?? null`);
+    if (first === null) return console.log("no open thread in this chronicle: nothing to test");
+    console.log("before:", await state());
+    console.log("remove:", await app.click(`Retirer du statut : ${first}`));
+    await wait(300);
+    console.log("after:", await state(), "focus:", await focused());
+    await app.evaluate(`document.querySelector('.threads-removed').open = true`);
+    console.log("audit with a removed thread:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    console.log("put back:", await app.click(`Remettre dans le statut : ${first}`));
+    await wait(300);
+    const now = await app.evaluate(`document.querySelector('.where-now > ul > li > span')?.textContent ?? null`);
+    console.log("after:", await state(), "focus:", await focused(), "same first thread:", now === first);
   },
 
   async language(app) {
@@ -1185,6 +1304,22 @@ const scenarios = {
     await wait(2_000);
     console.log("during:", await app.evaluate(BUTTON_STATE));
     console.log("focus during:", await app.evaluate("document.activeElement?.textContent"));
+    console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+    // The work screen alone: the header above it names the character. Without it, no
+    // capture at all: one without a clip would take the whole page.
+    const clip = await app.evaluate(`(() => {
+      const box = document.querySelector('.wip')?.getBoundingClientRect();
+      if (!box?.width || !box.height) return null;
+      return { x: box.x + scrollX, y: box.y + scrollY, width: box.width, height: box.height, scale: 1 };
+    })()`);
+    if (clip) {
+      const shot = await app.send("Page.captureScreenshot", { format: "png", clip });
+      const fileName = "gamechronicle-work-screen.png";
+      writeFileSync(join(tmpdir(), fileName), Buffer.from(shot.data, "base64"));
+      console.log("screenshot, in the temp folder:", fileName);
+    } else {
+      console.log("screenshot: none, the work screen is gone");
+    }
     console.log("stop:", await app.click("Stop"));
     console.log("restored:", await app.waitFor(`!document.querySelector('.wip') && document.body.innerText.includes('restaurée')`, 20_000));
     console.log("after:", await app.evaluate(BUTTON_STATE));

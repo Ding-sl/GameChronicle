@@ -71,6 +71,17 @@ export interface ProgressItem {
   isOngoing?: boolean;
 }
 
+/** A character dead in a save: one who has spoken, or a victim of the player worth naming. */
+export interface Death {
+  /** Stable across saves of a character: a death is new when its id was not there before. */
+  id: string;
+  name: string;
+  /** The save names the player as the killer; otherwise they may not even know of it. */
+  isByPlayer: boolean;
+  /** Has spoken in the recorded dialogue. */
+  hasSpoken: boolean;
+}
+
 export interface CharacterSummary {
   id: string;
   name: string;
@@ -174,4 +185,9 @@ export interface GameModule {
     saveFiles: string[],
     language: Language,
   ): Promise<Map<string, ProgressItem[]>>;
+  /**
+   * Characters dead in each of these saves; saves it cannot read are left out. Optional: for
+   * games that tell it neither in their progress nor in their journal.
+   */
+  readDeaths?(io: Io, characterId: string, saveFiles: string[]): Promise<Map<string, Death[]>>;
 }

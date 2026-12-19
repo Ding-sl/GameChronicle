@@ -34,7 +34,8 @@ interface (`src/core/io.ts`).
    each one when the module has `readJournals` (the last save of the previous episode and
    of this one; optional, a failure only drops it), the game progress that appeared during
    each one when it has `readProgress` (same saves, same rule; texts in the writing
-   language), reads the stored texts and notes, and computes for each episode a
+   language), the characters who died during each one and those dead at its end when it has
+   `readDeaths` (same saves; optional too), reads the stored texts and notes, and computes for each episode a
    `sourceHash`. An episode whose progress or dialogue could not be read is marked
    `isUnreadable`.
 4. **Write**: for each episode whose stored hash differs (all of them when `full`), except
@@ -43,7 +44,10 @@ interface (`src/core/io.ts`).
    the user's notes. Before the first episode of a chapter, the complete chapter before it
    gets its summary if it needs one. Save `chronicle.json` after each text.
 5. **Status**: if anything changed and the last episode is readable, write "Statut" (where the player is and the open
-   threads) from all summaries plus the last session's transcript.
+   threads) from all summaries plus the last session's transcript and the threads the
+   player removed. A full update leaves these out and, once "Statut" is written, forgets them.
+   An update that follows a correction (`isCorrectionOnly`) skips the backup and the episodes:
+   it writes the summaries that the corrected episodes' chapters already had, then "Statut".
 6. **Stop**: if the `AbortSignal` fires, the running Claude process is killed
    (`cancel_claude`) or the request to the server dropped (`cancel_server_chat`), the snapshot is written back, and `UpdateCancelled` is thrown.
 
@@ -122,6 +126,24 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   latter rewrites "Statut" alone (one Claude call).
 - A rewritten episode's previous text goes to its history (5 kept). Restoring one makes it
   current with the episode's current hash, so it stays until the material changes.
+- A text corrected by the player (`correctEpisode`, `withCorrection` in `history.ts`) is
+  stored with a copy in `correction`. While both are the same (`isPlayerText`) and no save,
+  dialogue or note changed (`isMaterialNew`), no update rewrites it, not even "Tout
+  régénérer" (`isKeptCorrection`) nor a new `PROMPT_VERSION`: each text records the
+  `promptVersion` of its hash, so the two kinds of change can be told apart. A correction
+  keeps the hash of the text the player started from: a session played before it and not told
+  yet, or told by an update while they were typing, still counts as new.
+- Once there is new material, the episode is written again from `correction`, given as
+  authoritative, and keeps it for the next rewrites. Restoring a version from before the
+  correction drops it.
+- The chapter and status hashes also cover the text of an episode that has a `correction`,
+  so a correction makes both outdated.
+- Deaths ([below](#prompts-srccorepromptsts)) are not part of the hash: each text records
+  the ids of those it was written with (`deaths`), and is outdated once its episode has one
+  it does not know; "Statut" likewise, for the dead who have spoken. Deaths that can no
+  longer be read or named, after a mod is removed for instance, so rewrite nothing. A text
+  corrected by the player stays as it is, and a restored version is taken to know them. The
+  chapter and status hashes cover the recorded ids.
 - The writing language is not part of the hash: changing it leaves existing texts in their
   language (each stored text records it) and only new or rewritten texts use the new one;
   "Tout régénérer" rewrites everything in it.
@@ -139,14 +161,21 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   A complete chapter is summed up in `{ title, summary }` (60 to 120 words) from its
   episodes and the earlier chapter summaries; that summary replaces its episodes in later
   prompts.
-- Character creation: the first episode, when it has no dialogue, gets an instruction to
+- Character creation: the first episode, when it has no dialogue and nobody died, gets an instruction to
   write one sentence (the adventure begins) and no quest changes, since the quests in the
   journal at that point are started by the game and its mods on their own.
+- Corrected episodes: their text is followed, wherever it is given as what came before, by a
+  line saying that its facts are authoritative. The other prompts are unchanged.
 - Places without a name are absent from `SaveInfo.location` and from the prompts.
 - Status output schema: `{ whereNow, openThreads[] }`. With a quest journal, at most 3
   threads, only leads from the dialogue that the journal does not cover (its quests are
   shown in the side panel); without one, at most 6 quests and leads. The core cuts the
   list to that maximum (`maxOpenThreads`).
+- Removed threads: the status prompt lists the last 30 the player removed and asks not to
+  give them again, even in other words. One removed before the last session began may come
+  back if that session clearly brings it up (`mayComeBack`). Without any, the prompt is
+  unchanged. `keepThreads` then drops the others when the model gives them word for word, and
+  `restoreThreads` no longer counts as removed those that came back.
 - Transcripts: player lines prefixed with `You:`, NPC headers with the in-game date, the
   place when it changes, the speaker name or form id, and a hint `[voice type · quest id]`
   derived from the voice file path. Names and places come from the game module (for
@@ -168,6 +197,13 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   status prompt gives the ongoing ones, unless a quest journal already does. Their ids are part of `sourceHash` (only for games
   with progress, so other games' hashes are unchanged). For such games the system prompt
   names the progress as material and asks to retell official texts without quoting them.
+- Deaths (for Skyrim, [skyrim.md](skyrim.md#deaths)): `{ id, name, isByPlayer, hasSpoken }`
+  per save. The episode prompt lists those of the session and the status prompt those of the
+  characters who have spoken, who could be taken for waiting (`formatDeaths`); neither
+  prompt changes when there are none. The player's victims are to be told. The others are
+  given so that the text does not present them as waiting, with the instruction not to
+  reveal a death the player may not know of. They stay out of what a server's model sums up
+  first, so they always reach it whole.
 - Levels are optional (CONTROL Resonant, Crimson Desert and Galactic Racer have none):
   prompts and interface leave them out. A level lower than the one before (the next game
   of a series) starts the episode at its own first level. So is the playtime (Crimson Desert and Galactic
@@ -225,16 +261,18 @@ and the diagnostics show it. `message` must hold nothing personal.
 | File | Content |
 | --- | --- |
 | `%APPDATA%\dev.local.gamechronicle\config.json` | `enabledGames` and `seenGames`, `removedGames` and `hiddenInstalledGames`, `manualGames` (`name`, `path`), `lastCharacter` per game, `model` (Claude's), `service` and `servers` (`url`, `model`, `contextTokens`, `confirmedFor` per server; keys are in Windows' credential store), `gameSettings` (path overrides per game), `uiLanguage`, `writingLanguage`, `theme` (`system`, `light`, `dark`), `palette` (`gold`, `frost`, `forest`, `blood`), `textSize` (50, 75, 100, 115, 130, 150) |
-| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model }`, `status` (same `language`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
+| `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction?, deaths? }` (`correction`: the player's `{ title, summary }`; `deaths`: ids of those it was written with), `status` (same `language` and `deaths`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
 | `…\<gameId>\<characterId>\notes.json` | `{ [episodeId]: text }`, never written by the update |
 | `…\.window-state.json` | window size, position, maximized state (window-state plugin) |
 | `…\cache\skyrim-se-names.json` | resolved NPC, place and quest names, objective texts; rebuilt when the game's plugins change ([skyrim.md](skyrim.md#data-folder-and-cache)) |
 | `…\cache\skyrim-se-journals-<characterId>.json` | raw quest states per save read, never invalidated ([skyrim.md](skyrim.md#cache)) |
+| `…\cache\skyrim-se-deaths-<characterId>.json` | dead actors per save read, never invalidated ([skyrim.md](skyrim.md#deaths)) |
 | `…\cache\control-resonant-facts.json` | CONTROL Resonant fact names by key, harvested from the game's level bundles; rebuilt when its archives change ([control-resonant.md](control-resonant.md#world-facts)) |
 | `…\<gameId>\<characterId>\todos.json` | `{ items: [{ id, text, episodeId?, createdAt, doneAt? }] }`, never written by the update |
+| `…\<gameId>\<characterId>\dismissed.json` | `{ items: [{ text, language?, dismissedAt, isByTask?, restoredAt? }] }`, the open threads removed from "Statut"; an update marks those a later session brought back, a full one empties the list |
 | `…\import-backups\<gameId>\safety-<1-5>.json` | the game's data as it was before an import replaced or merged it, five slots overwritten in turn |
 
-A game's data (chronicles, notes, tasks of all its characters) can be exported to one
+A game's data (chronicles, notes, tasks and removed threads of all its characters) can be exported to one
 JSON file and imported back from the game's settings screen (`src/core/transfer.ts`):
 import adds new characters and replaces, merges or skips the existing ones, after a
 safety copy. Saves and paths are never part of it.
@@ -247,7 +285,8 @@ settings and default character leave the config and it is listed as removed.
 Writes are atomic (temporary file then rename). Notes whose episode id no longer exists
 are shown under "Notes sans épisode", never deleted. A task whose episode no longer
 exists keeps its `episodeId` and shows "épisode introuvable" until the user links it
-again. A malformed `todos.json` stops the screen with an error instead of being replaced.
+again. A malformed `todos.json` or `dismissed.json` stops the screen with an error instead
+of being replaced.
 
 ## To-do list (src/core/todos.ts)
 
@@ -257,6 +296,18 @@ The player's own tasks for a character, optionally linked to an episode. Pure fu
 never part of a prompt or a hash, so editing tasks never rewrites an episode. In the UI,
 `useTodos` holds the list and chains saves so a quick series of changes always ends with
 the latest list on disk.
+
+## Removed threads (src/core/threads.ts)
+
+The open threads the player removed from "Statut", because they are done, not worth picking
+up or wrong. `visibleThreads` gives those the card, the Markdown export and the CLI show:
+the ones written, without the removed ones, then the ones put back since the last writing.
+Removing one calls nothing and is not part of the status hash: the next writing of "Statut"
+takes it into account. The player and an update both write the list, so every change goes
+through `changeDismissed` (`store.ts`), one after the other. An update changes it last: Stop
+puts back the chronicle, not this list. In the UI, `useDismissedThreads` holds it.
+Ticking off a task whose text is that of a shown thread removes the thread (`isByTask`),
+and reopening the task puts it back; removing a thread never changes the to-do list.
 
 ## Languages (src/core/language.ts, src/ui/i18n)
 
@@ -411,8 +462,14 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   confirmations.
 - `EpisodeVersions.tsx`: "Versions précédentes (N)" on an episode card, a dialog listing
   the earlier texts with "Remettre cette version" (`restoreEpisodeVersion`).
+- `EpisodeEditor.tsx`: the form that corrects an episode's title and story. What is typed is
+  kept by `ChronicleScreen`, since the work screen of an update takes the cards away. Once
+  saved, the screen runs an update of its own kind (`correction`), which waits its turn like
+  the others and goes first.
 - `EpisodeCard.tsx`: episode text, the date it was written, and its note (debounced
   autosave, 800 ms, and on blur), the tasks linked to the episode and a form to add one.
+- `StatusCard.tsx`: "Statut", its open threads with "Ajouter aux tâches" and "Retirer", and
+  the removed ones folded in a `details` with "Remettre".
 - `TodoSection.tsx`: "À faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the

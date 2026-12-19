@@ -23,6 +23,12 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   - when a task leaves the list that had focus (ticked off, deleted, linked to another
     episode), focus goes to the next task of that list, else to the field that adds one;
     closing a task form returns focus to the button that opened it;
+  - when a thread is removed from "Statut", focus goes to the "Retirer" button of the next
+    one, else to "Tâches retirées"; when one is put back, to the next "Remettre" button,
+    else to the button that removes the thread put back;
+  - opening the form that corrects an episode moves focus to its title; cancelling returns it
+    to "Modifier", saving moves it to the Stop button as any update does. Escape does not
+    close the form: a long text would be lost;
   - a task's "Épisode N" link opens that episode if it is collapsed and moves focus to
     its heading (`tabIndex={-1}`);
   - a quest of "Quêtes en cours" opens a native modal `<dialog>` (`aria-haspopup`,
@@ -63,6 +69,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
 - **Targets** 44 × 44 px for icon buttons at the normal text size (`2.75rem`), never
   under 24 × 24 px at the reduced sizes (`max(24px, 2.75rem)`).
 - **Motion** only decorative, and removed under `prefers-reduced-motion`.
+- **A wait that takes the place of a screen's content** uses `Loading` (`Loading.tsx`): the
+  animated book is `aria-hidden`, its text stays visible and is the `role="status"`.
 - **High contrast** (`forced-colors`): borders that carry meaning switch to system colours.
 - **Zoom and text size**: font sizes, widths, margins, paddings and gaps in `rem` (only
   borders, outlines and the visually-hidden box stay in `px`), layout wraps, breakpoints are
@@ -88,6 +96,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
    role `alertdialog`, named, described, `focus` = "Annuler", `focusBack` = "Tout
    régénérer", `versionsDialog` modal with focus on its `H2`, empty `audit` and focus back
    on "Versions précédentes de l'épisode N" (or "no earlier version yet"),
+   `episodeEditor` with focus on "Titre de l'épisode N", `filled` and `closed` true, empty
+   `audit` and focus back on "Modifier l'épisode N",
    `focusAfterOpen` and
    `gameFocusAfterOpen` on the screen's `h1`,
    `focusAfterClose` = "nav-settings", `gameFocusAfterClose` on the "Paramètres du jeu
@@ -129,6 +139,8 @@ Done:
   task or episode ("Supprimer la tâche : …", "Ajouter une tâche à l'épisode 3"), inline
   delete confirmation focused on open, changes announced in a second live region
   ("Tâche terminée : …"), Escape closes a task form. Checked by `npm run smoke -- todos`.
+- Threads of "Statut": the buttons that remove one or put it back are named after it, and
+  each change is announced. Checked by `npm run smoke -- threads`.
 - Bottom menu: a `nav` first in
   the page, two buttons with an icon and a visible label; the current entry has
   `aria-current="page"`, the accent colour and a bar (not colour alone). The page keeps a
@@ -180,9 +192,11 @@ Done:
 - App settings: a `nav` "Accès rapide" lists the sections as buttons; each one scrolls its
   section to the top of the window and moves the focus to it (the fieldset or region, so
   its name is read). Beside the sections from 50 rem of page width and kept in view, above
-  them otherwise. Save and Cancel stay in view above the bottom menu, and the page's scroll
-  padding keeps a field reached with Tab clear of both bars (WCAG 2.4.11). Checked by
-  `npm run smoke -- quickaccess` (wide and narrow window).
+  them otherwise. Checked by `npm run smoke -- quickaccess` (wide and narrow window).
+- App settings and game settings: Save and Cancel (`SettingsActions.tsx`) stay in view above
+  the bottom menu, last in the reading order, and the page's scroll padding keeps a field
+  reached with Tab clear of both bars (WCAG 2.4.11). Checked by
+  `npm run smoke -- quickaccess` and `npm run smoke -- gamesettings`.
 - Search in the app settings: the same field as the chronicle's (label, scope as
   description, Ctrl+F, Escape, count announced once typing pauses). Settings and
   sections left out are `hidden`, never unmounted, so their values stay; the quick

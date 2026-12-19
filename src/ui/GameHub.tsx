@@ -11,6 +11,7 @@ import { EntryActions } from "./EntryActions";
 import { GameArt } from "./GameArt";
 import { GameDetail } from "./GameDetail";
 import { GameView } from "./GameView";
+import { Loading } from "./Loading";
 import { RequestGameDialog } from "./RequestGameDialog";
 import {
   buildEntries,
@@ -376,7 +377,7 @@ function HubGrid(props: GridProps) {
   const empty: Record<Tab, string> = {
     enabled: t.games.noneEnabled,
     available: t.games.noneAvailable,
-    unsupported: scan ? t.games.noneUnsupported : t.games.scanning,
+    unsupported: t.games.noneUnsupported,
     removed: "",
   };
 
@@ -488,9 +489,12 @@ function HubGrid(props: GridProps) {
       >
         {current === "available" && lists.enabled.length === 0 && <p>{t.games.welcome}</p>}
         {help[current] && <p className="muted">{help[current]}</p>}
-        {list.length === 0 && (
-          <p className="muted" role={current === "unsupported" && !scan ? "status" : undefined}>{empty[current]}</p>
-        )}
+        {list.length === 0 &&
+          (current === "unsupported" && !scan ? (
+            <Loading text={t.games.scanning} />
+          ) : (
+            <p className="muted">{empty[current]}</p>
+          ))}
         {(list.length > 0 || addGame) && (
           <ul className={tileStyle === "table" ? "game-rows" : "tiles"}>
             {list.map(tileStyle === "table" ? row : tile)}

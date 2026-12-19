@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { countEpisodesToWrite, loadView, restoreEpisodeVersion, withEpisodeNote, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
+import { correctEpisode, countEpisodesToWrite, isKeptCorrection, loadView, restoreEpisodeVersion, withChronicle, withEpisodeNote, UpdateCancelled, updateChronicle, type Progress } from "../src/core/chronicle";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
-import { CHAPTER_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
-import { loadChronicle, saveNotes, saveTodos } from "../src/core/store";
-import type { CharacterData, GameModule } from "../src/core/types";
+import { CHAPTER_SCHEMA, EPISODE_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
+import { loadChronicle, saveChronicle, saveDismissed, saveNotes, saveTodos, sha256 } from "../src/core/store";
+import { dismissThread } from "../src/core/threads";
+import type { CharacterData, Death, GameModule } from "../src/core/types";
 
 const MIN = 60_000;
 
@@ -151,6 +152,60 @@ describe("updateChronicle", () => {
     const view = await updateChronicle(io, game, "C", { ...base, full: true });
     expect(view.todos).toEqual(todos);
     expect(await io.readText("D:\\test\\C\\todos.json")).toBe(before);
+  });
+
+  it("recalls the removed threads without rewriting for them, and forgets them on a full rewrite", async () => {
+    const prompts: string[] = [];
+    const io = memoryIo(async (request) => {
+      prompts.push(request.prompt);
+      return { title: "t", summary: "…", whereNow: "ici", openThreads: ["Sell the claw"] };
+    });
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    const removed = dismissThread([], { text: "Sell the claw" });
+    await saveDismissed(io, "test", "C", removed);
+    const count = prompts.length;
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    expect(prompts).toHaveLength(count);
+
+    await saveNotes(io, "test", "C", { A: "sold the claw" });
+    const updated = await updateChronicle(io, game, "C", { ...base, full: false });
+    expect(prompts.at(-1)).toContain("LEADS THE PLAYER REMOVED");
+    expect(updated.dismissed).toEqual(removed);
+    // Given again all the same, though nothing was played since.
+    expect(updated.chronicle.status?.openThreads).toEqual([]);
+
+    const rewritten = await updateChronicle(io, game, "C", { ...base, full: true });
+    expect(prompts.at(-1)).not.toContain("LEADS THE PLAYER REMOVED");
+    expect(rewritten.dismissed).toEqual([]);
+  });
+
+  it("keeps the removed threads when a full rewrite is stopped", async () => {
+    const controller = new AbortController();
+    const io = memoryIo(async () => {
+      controller.abort();
+      return answer("v1");
+    });
+    const removed = dismissThread([], { text: "Sell the claw" });
+    await saveDismissed(io, "test", "C", removed);
+    const stopped = updateChronicle(io, game, "C", { ...base, full: true, signal: controller.signal });
+    await expect(stopped).rejects.toBeInstanceOf(UpdateCancelled);
+    expect((await loadView(io, game, "C")).dismissed).toEqual(removed);
+  });
+
+  it("keeps the removed threads when stopped while the status is being saved", async () => {
+    const controller = new AbortController();
+    const io = memoryIo(async () => answer("v1"));
+    await saveDismissed(io, "test", "C", dismissThread([], { text: "Sell the claw" }));
+    const writeText = io.writeText;
+    io.writeText = async (path, text) => {
+      await writeText(path, text);
+      if (path.endsWith("chronicle.json") && text.includes('"status"')) controller.abort();
+    };
+    const stopped = updateChronicle(io, game, "C", { ...base, full: true, signal: controller.signal });
+    await expect(stopped).rejects.toBeInstanceOf(UpdateCancelled);
+    const view = await loadView(io, game, "C");
+    expect(view.dismissed).toHaveLength(1);
+    expect(view.chronicle.status).toBeUndefined();
   });
 
   it("keeps at most 3 open threads when the quest journal is known", async () => {
@@ -456,5 +511,305 @@ describe("unreadable material", () => {
     const view = await updateChronicle(io, talking, "C", updated);
     expect(prompts).toHaveLength(calls);
     expect(view.episodes.map((e) => e.isUnreadable)).toEqual([true, true]);
+  });
+});
+
+describe("corrections", () => {
+  const mine = { title: "Mine", summary: "You struck him down." };
+
+  /** A chronicle of `count` episodes, and every call made since. */
+  async function begun(count = 2) {
+    const calls: { schema: object; prompt: string }[] = [];
+    const io = memoryIo(async ({ jsonSchema, prompt }) => {
+      calls.push({ schema: jsonSchema, prompt });
+      return answer(`by the model ${calls.length}`);
+    });
+    const saves = Array.from({ length: count }, (_, i) => ({
+      file: `S${i}`, realTimeMs: i * 300 * MIN, playtimeSec: (i + 1) * 600, level: 1, location: "Here",
+    }));
+    const played: GameModule = { ...game, loadCharacter: async () => ({ ...data, saves: [...saves] }) };
+    const view = await updateChronicle(io, played, "C", { ...base, full: false });
+    calls.length = 0;
+    /** Corrects an episode, from the text it had at first. */
+    const correct = async (index: number, text = mine) => {
+      const { id, text: first } = view.episodes[index];
+      return correctEpisode(io, "test", "C", id, { ...text, source: first! });
+    };
+    const update = (options: { full?: boolean; isCorrectionOnly?: boolean; signal?: AbortSignal; onProgress?: (p: Progress) => void } = {}) =>
+      updateChronicle(io, played, "C", { ...base, full: false, ...options });
+    return { io, played, saves, view, calls, correct, update };
+  }
+
+  it("saves the player's text and keeps the one it replaces", async () => {
+    const { view, correct } = await begun();
+    const next = withChronicle(view, (await correct(1, { title: " Mine ", summary: "You struck him down.\n" }))!);
+    expect(next.episodes[1].text).toMatchObject({ ...mine, correction: mine });
+    expect(next.episodes[1].text?.model).toBeUndefined();
+    expect(next.episodes[1].isOutdated).toBe(false);
+    expect(next.chronicle.history?.[view.episodes[1].id]).toHaveLength(1);
+  });
+
+  it("changes nothing for the same text, and refuses an empty one", async () => {
+    const { view, correct } = await begun();
+    const { title, summary } = view.episodes[0].text!;
+    expect(await correct(0, { title, summary })).toBeNull();
+    await expect(correct(0, { title: "Mine", summary: "  " })).rejects.toThrow();
+  });
+
+  it("rewrites the status alone, from the corrected text, without copying the saves", async () => {
+    const { view, calls, correct, update } = await begun();
+    await correct(1);
+    const events: Progress[] = [];
+    const after = await update({ isCorrectionOnly: true, onProgress: (p) => events.push(p) });
+    expect(calls.map((c) => c.schema)).toEqual([STATUS_SCHEMA]);
+    expect(calls[0].prompt).toContain("You struck him down.\n(The player corrected this episode");
+    expect(events.map((p) => p.step)).toEqual(["status", "done"]);
+    expect(events.at(-1)).toMatchObject({ written: 0, wroteStatus: true, backup: undefined });
+    expect(after.episodes[0].text).toEqual(view.episodes[0].text);
+    calls.length = 0;
+    await update();
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the episodes waiting to be written alone", async () => {
+    const { calls, saves, correct, update } = await begun();
+    saves.push({ file: "new", realTimeMs: 900 * MIN, playtimeSec: 9000, level: 1, location: "Here" });
+    await correct(0);
+    const after = await update({ isCorrectionOnly: true });
+    expect(calls.map((c) => c.schema)).toEqual([STATUS_SCHEMA]);
+    expect(countEpisodesToWrite(after.episodes)).toBe(1);
+  });
+
+  it("rewrites the summary of the corrected episode's chapter, and no other", async () => {
+    const { calls, correct, update } = await begun(21);
+    await correct(3);
+    await update({ isCorrectionOnly: true });
+    expect(calls.map((c) => c.schema)).toEqual([CHAPTER_SCHEMA, STATUS_SCHEMA]);
+    expect(calls[0].prompt).toContain("CHAPTER 1 TO SUM UP");
+    expect(calls[0].prompt).toContain("You struck him down.");
+  });
+
+  it("keeps the correction when stopped", async () => {
+    const { io, played, correct, update } = await begun();
+    await correct(0);
+    const abort = new AbortController();
+    abort.abort();
+    await expect(update({ isCorrectionOnly: true, signal: abort.signal })).rejects.toBeInstanceOf(UpdateCancelled);
+    const view = await loadView(io, played, "C", "en");
+    expect(view.episodes[0].text).toMatchObject(mine);
+    expect(view.isStatusOutdated).toBe(true);
+  });
+
+  it("keeps the player's text word for word when everything is regenerated", async () => {
+    const { view, calls, correct, update } = await begun();
+    await correct(0);
+    const after = await update({ full: true });
+    expect(calls.filter((c) => c.schema === EPISODE_SCHEMA)).toHaveLength(1);
+    expect(after.episodes[0].text).toMatchObject(mine);
+    expect(isKeptCorrection(after.episodes[0])).toBe(true);
+    expect(after.episodes[1].text?.title).not.toBe(view.episodes[1].text?.title);
+  });
+
+  it("keeps it too when only the prompt version has changed", async () => {
+    const { io, played, view, calls, update } = await begun();
+    const chronicle = await loadChronicle(io, "test", "C");
+    // Both texts as an older version of the app would have left them.
+    for (const ep of view.episodes) {
+      const sourceHash = await sha256(JSON.stringify({ v: 5, saves: ep.saves.map((s) => s.file), entries: [], note: "" }));
+      chronicle.episodes[ep.id] = { ...chronicle.episodes[ep.id], sourceHash, promptVersion: 5 };
+    }
+    await saveChronicle(io, "test", "C", chronicle);
+    const { id } = view.episodes[0];
+    await correctEpisode(io, "test", "C", id, { ...mine, source: chronicle.episodes[id] });
+    expect((await loadView(io, played, "C", "en")).episodes.map((e) => e.isOutdated)).toEqual([false, true]);
+    expect((await update()).episodes[0].text).toMatchObject(mine);
+    expect(calls.filter((c) => c.schema === EPISODE_SCHEMA)).toHaveLength(1);
+  });
+
+  it("completes the episode from the player's text once it has been played further", async () => {
+    const { calls, saves, correct, update } = await begun();
+    await correct(1);
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const after = await update();
+    const written = calls.filter((c) => c.schema === EPISODE_SCHEMA);
+    expect(written).toHaveLength(1);
+    expect(written[0].prompt).toContain("Player's version: Mine\nYou struck him down.");
+    expect(after.episodes[1].text).toMatchObject({ title: "by the model 1", correction: mine });
+    expect(after.chronicle.history?.[after.episodes[1].id][0]).toMatchObject({ ...mine, correction: mine });
+    // Its facts hold for the texts written later too.
+    calls.length = 0;
+    await update({ full: true });
+    expect(calls.filter((c) => c.prompt.includes("Player's version: Mine"))).toHaveLength(1);
+  });
+
+  it("still tells a session played before the correction and not written yet", async () => {
+    const { saves, io, played, correct } = await begun();
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const before = await loadView(io, played, "C", "en");
+    expect(before.episodes[1].isOutdated).toBe(true);
+    const next = withChronicle(before, (await correct(1))!);
+    expect(next.episodes[1].isOutdated).toBe(true);
+  });
+
+  it("tells again a session that an update told while the player was typing", async () => {
+    const { calls, saves, correct, update } = await begun();
+    saves.push({ file: "later", realTimeMs: 305 * MIN, playtimeSec: 1500, level: 1, location: "Here" });
+    const updated = await update();
+    expect(updated.episodes[1].isOutdated).toBe(false);
+    // Typed from the text of before that update.
+    expect(withChronicle(updated, (await correct(1))!).episodes[1].isOutdated).toBe(true);
+    const corrected = await update({ isCorrectionOnly: true });
+    expect(countEpisodesToWrite(corrected.episodes)).toBe(1);
+    calls.length = 0;
+    expect((await update()).episodes[1].isOutdated).toBe(false);
+    expect(calls[0].prompt).toContain("Player's version: Mine");
+  });
+
+  it("stays in the language of the text corrected, whatever an update wrote since", async () => {
+    const { correct, io, played } = await begun();
+    await updateChronicle(io, played, "C", { ...base, full: true, language: "fr" });
+    expect((await correct(0))!.episodes).toMatchObject({ S0: { ...mine, language: "en" } });
+  });
+
+  it("rewrites it from the player's text when its note changes", async () => {
+    const { view, correct } = await begun();
+    const corrected = withChronicle(view, (await correct(0))!).episodes[0];
+    const noted = await withEpisodeNote(corrected, "he was a thief");
+    expect(noted.isOutdated).toBe(true);
+    expect((await withEpisodeNote(noted, "")).isOutdated).toBe(false);
+  });
+
+  it("drops the correction when a version from before it is put back", async () => {
+    const { io, played, view, correct } = await begun();
+    const corrected = withChronicle(view, (await correct(0))!).episodes[0];
+    await restoreEpisodeVersion(io, "test", "C", corrected, 0);
+    const restored = (await loadView(io, played, "C", "en")).episodes[0];
+    expect(restored.text?.title).toBe(view.episodes[0].text?.title);
+    expect(restored.text?.correction).toBeUndefined();
+    await restoreEpisodeVersion(io, "test", "C", restored, 0);
+    expect(isKeptCorrection((await loadView(io, played, "C", "en")).episodes[0])).toBe(true);
+  });
+});
+
+describe("deaths", () => {
+  const sigurd: Death = { id: "sigurd", name: "Sigurd", isByPlayer: true, hasSpoken: true };
+  const hrefna: Death = { id: "hrefna", name: "Hrefna", isByPlayer: false, hasSpoken: true };
+  const boss: Death = { id: "boss", name: "Ulfgrim", isByPlayer: true, hasSpoken: false };
+
+  /** A chronicle written before deaths were read; `dead` is then what each save records. */
+  async function begun(dead: Record<string, Death[]>) {
+    const calls: { prompt: string; jsonSchema: object }[] = [];
+    const io = memoryIo(async (request) => {
+      calls.push(request);
+      return answer(`v${calls.length}`);
+    });
+    await updateChronicle(io, game, "C", { ...base, full: false });
+    calls.length = 0;
+    const records = new Map(Object.entries(dead));
+    const played: GameModule = {
+      ...game,
+      readDeaths: async (_io, _id, files) =>
+        new Map(files.flatMap((f): [string, Death[]][] => (records.has(f) ? [[f, records.get(f)!]] : []))),
+    };
+    const view = () => loadView(io, played, "C");
+    const update = (options = {}) => updateChronicle(io, played, "C", { ...base, full: false, ...options });
+    const kinds = () => calls.map((c) => (c.jsonSchema === STATUS_SCHEMA ? "status" : "episode"));
+    return { io, records, calls, kinds, view, update };
+  }
+
+  it("rewrites the episode of a death it did not know, then the status, once", async () => {
+    const { calls, kinds, view, update } = await begun({ A: [], B: [sigurd, boss] });
+    expect((await view()).episodes.map((e) => e.isOutdated)).toEqual([false, true]);
+    const after = await update();
+    expect(kinds()).toEqual(["episode", "status"]);
+    expect(calls[0].prompt).toContain("- Killed by the player: Sigurd, Ulfgrim.");
+    // Only those who have spoken could be taken for someone waiting.
+    expect(calls[1].prompt).toContain("- Killed by the player: Sigurd.");
+    expect(after.episodes[1].text?.deaths).toEqual(["sigurd", "boss"]);
+    await update();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("changes no prompt and no text when nobody died", async () => {
+    const { calls, update } = await begun({ A: [], B: [] });
+    expect((await update()).episodes.map((e) => e.text?.title)).toEqual(["v1", "v2"]);
+    expect(calls).toHaveLength(0);
+    await update({ full: true });
+    for (const { prompt } of calls) expect(prompt).not.toMatch(/DEATHS|DEAD/);
+  });
+
+  it("gives a death to its episode alone, and the status every one", async () => {
+    const { calls, kinds, update } = await begun({ A: [sigurd], B: [sigurd, boss] });
+    await update();
+    expect(kinds()).toEqual(["episode", "episode", "status"]);
+    expect(calls[0].prompt).toContain("Killed by the player: Sigurd.");
+    expect(calls[1].prompt).toContain("Killed by the player: Ulfgrim.");
+    expect(calls[2].prompt).toContain("Killed by the player: Sigurd.");
+  });
+
+  it("asks not to reveal a death that is not the player's doing", async () => {
+    const { calls, update } = await begun({ A: [], B: [hrefna] });
+    await update();
+    for (const { prompt } of calls) {
+      expect(prompt).not.toContain("Killed by the player");
+      expect(prompt).toMatch(/not known to be by the player's hand: Hrefna\. The player may not know it/);
+    }
+  });
+
+  it("rewrites nothing once deaths can no longer be read or named", async () => {
+    const { calls, records, update, view } = await begun({ A: [], B: [sigurd, boss] });
+    await update();
+    calls.length = 0;
+    for (const left of [[sigurd], [], undefined]) {
+      if (left) records.set("B", left);
+      else records.clear();
+      expect((await view()).isStatusOutdated).toBe(false);
+      await update();
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not date a death when the save before the episode cannot be read", async () => {
+    const { kinds, view, update } = await begun({ B: [sigurd] });
+    expect((await view()).episodes.map((e) => e.deathsNew)).toEqual([undefined, undefined]);
+    await update();
+    expect(kinds()).toEqual(["status"]);
+  });
+
+  it("keeps the player's own text, and tells the status of the death", async () => {
+    const { io, calls, kinds, view, update } = await begun({ A: [], B: [sigurd] });
+    const { id, text } = (await view()).episodes[1];
+    const mine = { title: "Mine", summary: "You left him there." };
+    await correctEpisode(io, "test", "C", id, { ...mine, source: text! });
+    const after = await update();
+    expect(kinds()).toEqual(["status"]);
+    expect(after.episodes[1].text).toMatchObject(mine);
+    calls.length = 0;
+    await update();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps an earlier version put back, though written without the death", async () => {
+    const { io, view, update } = await begun({ A: [], B: [sigurd] });
+    await update();
+    await restoreEpisodeVersion(io, "test", "C", (await view()).episodes[1], 0);
+    const after = await update();
+    expect(after.episodes[1]).toMatchObject({ isOutdated: false, text: { title: "v2" } });
+  });
+
+  it("remembers, in a version put back, a death whose name cannot be read for now", async () => {
+    const { io, records, view, update } = await begun({ A: [], B: [sigurd, boss] });
+    await update();
+    records.set("B", [sigurd]);
+    await restoreEpisodeVersion(io, "test", "C", (await view()).episodes[1], 0);
+    records.set("B", [sigurd, boss]);
+    expect((await view()).episodes[1]).toMatchObject({ isOutdated: false, text: { title: "v2" } });
+  });
+
+  it("does without them when the reading fails", async () => {
+    const io = memoryIo(async () => answer("v1"));
+    const failing: GameModule = { ...game, readDeaths: async () => Promise.reject(new Error("unreadable")) };
+    const view = await updateChronicle(io, failing, "C", { ...base, full: false });
+    expect(view.episodes.map((e) => e.text?.title)).toEqual(["v1", "v1"]);
   });
 });

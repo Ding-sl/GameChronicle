@@ -29,7 +29,7 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 
 | Game | What the story is told from | Needs |
 | --- | --- | --- |
-| Skyrim Special Edition | dialogue, quests, places | the [Dialogue History](https://www.nexusmods.com/skyrimspecialedition/mods/114238) mod |
+| Skyrim Special Edition | dialogue, quests, places, deaths | the [Dialogue History](https://www.nexusmods.com/skyrimspecialedition/mods/114238) mod |
 | CONTROL Resonant | quests, choices, Resonants | |
 | Crimson Desert | missions, quests, what Kliff learned | |
 | Star Wars Galactic Racer | conversations, acts, planets, runs | |
