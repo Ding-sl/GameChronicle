@@ -15,9 +15,15 @@ What changes for players, version by version. The numbers follow
   their place in the story. Somebody killed by another hand is not announced: you may not have
   found out yet. At the next update, the episodes where you killed a named character and the
   ones where somebody you talked to died are written again, except those you corrected.
+- A task listed in "Status" can be removed when it is done, not worth picking up or wrong.
+  The next updates are told not to bring it back, unless a later session does; "Removed
+  tasks", on the same card, puts it back. Ticking off a task added to "To do" from "Status"
+  removes it there too.
 - While the app loads, reads the saves, looks for the installed games or writes a chronicle,
   a small book turns its pages above the message, in the colours of the palette. It stays
   still when Windows' animations are turned off.
+- In a game's settings, "Save" and "Cancel" now stay at the bottom of the window, as in the
+  app's settings.
 
 ## 0.2.0 - 2026-12-16
 

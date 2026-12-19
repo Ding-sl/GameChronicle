@@ -4,6 +4,7 @@ import type { GameModule } from "../core/types";
 import { GameDataTransfer } from "./GameDataTransfer";
 import { errorText } from "./i18n";
 import { useI18n } from "./i18n/context";
+import { SettingsActions } from "./SettingsActions";
 
 interface Props {
   io: Io;
@@ -88,13 +89,9 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
         })}
       </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button onClick={save} disabled={isSaving}>{t.common.save}</button>
-        <button className="ghost" onClick={onClose} disabled={isSaving}>{t.common.cancel}</button>
-      </div>
-
       <GameDataTransfer io={io} game={game} isBusy={isBusy} onImporting={onImporting} />
+
+      <SettingsActions error={error} isSaving={isSaving} onSave={save} onCancel={onClose} />
     </section>
   );
 }

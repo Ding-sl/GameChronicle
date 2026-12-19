@@ -44,7 +44,8 @@ interface (`src/core/io.ts`).
    the user's notes. Before the first episode of a chapter, the complete chapter before it
    gets its summary if it needs one. Save `chronicle.json` after each text.
 5. **Status**: if anything changed and the last episode is readable, write "Statut" (where the player is and the open
-   threads) from all summaries plus the last session's transcript.
+   threads) from all summaries plus the last session's transcript and the threads the
+   player removed. A full update leaves these out and, once "Statut" is written, forgets them.
    An update that follows a correction (`isCorrectionOnly`) skips the backup and the episodes:
    it writes the summaries that the corrected episodes' chapters already had, then "Statut".
 6. **Stop**: if the `AbortSignal` fires, the running Claude process is killed
@@ -170,6 +171,11 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   threads, only leads from the dialogue that the journal does not cover (its quests are
   shown in the side panel); without one, at most 6 quests and leads. The core cuts the
   list to that maximum (`maxOpenThreads`).
+- Removed threads: the status prompt lists the last 30 the player removed and asks not to
+  give them again, even in other words. One removed before the last session began may come
+  back if that session clearly brings it up (`mayComeBack`). Without any, the prompt is
+  unchanged. `keepThreads` then drops the others when the model gives them word for word, and
+  `restoreThreads` no longer counts as removed those that came back.
 - Transcripts: player lines prefixed with `You:`, NPC headers with the in-game date, the
   place when it changes, the speaker name or form id, and a hint `[voice type · quest id]`
   derived from the voice file path. Names and places come from the game module (for
@@ -263,9 +269,10 @@ and the diagnostics show it. `message` must hold nothing personal.
 | `…\cache\skyrim-se-deaths-<characterId>.json` | dead actors per save read, never invalidated ([skyrim.md](skyrim.md#deaths)) |
 | `…\cache\control-resonant-facts.json` | CONTROL Resonant fact names by key, harvested from the game's level bundles; rebuilt when its archives change ([control-resonant.md](control-resonant.md#world-facts)) |
 | `…\<gameId>\<characterId>\todos.json` | `{ items: [{ id, text, episodeId?, createdAt, doneAt? }] }`, never written by the update |
+| `…\<gameId>\<characterId>\dismissed.json` | `{ items: [{ text, language?, dismissedAt, isByTask?, restoredAt? }] }`, the open threads removed from "Statut"; an update marks those a later session brought back, a full one empties the list |
 | `…\import-backups\<gameId>\safety-<1-5>.json` | the game's data as it was before an import replaced or merged it, five slots overwritten in turn |
 
-A game's data (chronicles, notes, tasks of all its characters) can be exported to one
+A game's data (chronicles, notes, tasks and removed threads of all its characters) can be exported to one
 JSON file and imported back from the game's settings screen (`src/core/transfer.ts`):
 import adds new characters and replaces, merges or skips the existing ones, after a
 safety copy. Saves and paths are never part of it.
@@ -278,7 +285,8 @@ settings and default character leave the config and it is listed as removed.
 Writes are atomic (temporary file then rename). Notes whose episode id no longer exists
 are shown under "Notes sans épisode", never deleted. A task whose episode no longer
 exists keeps its `episodeId` and shows "épisode introuvable" until the user links it
-again. A malformed `todos.json` stops the screen with an error instead of being replaced.
+again. A malformed `todos.json` or `dismissed.json` stops the screen with an error instead
+of being replaced.
 
 ## To-do list (src/core/todos.ts)
 
@@ -288,6 +296,18 @@ The player's own tasks for a character, optionally linked to an episode. Pure fu
 never part of a prompt or a hash, so editing tasks never rewrites an episode. In the UI,
 `useTodos` holds the list and chains saves so a quick series of changes always ends with
 the latest list on disk.
+
+## Removed threads (src/core/threads.ts)
+
+The open threads the player removed from "Statut", because they are done, not worth picking
+up or wrong. `visibleThreads` gives those the card, the Markdown export and the CLI show:
+the ones written, without the removed ones, then the ones put back since the last writing.
+Removing one calls nothing and is not part of the status hash: the next writing of "Statut"
+takes it into account. The player and an update both write the list, so every change goes
+through `changeDismissed` (`store.ts`), one after the other. An update changes it last: Stop
+puts back the chronicle, not this list. In the UI, `useDismissedThreads` holds it.
+Ticking off a task whose text is that of a shown thread removes the thread (`isByTask`),
+and reopening the task puts it back; removing a thread never changes the to-do list.
 
 ## Languages (src/core/language.ts, src/ui/i18n)
 
@@ -448,6 +468,8 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   the others and goes first.
 - `EpisodeCard.tsx`: episode text, the date it was written, and its note (debounced
   autosave, 800 ms, and on blur), the tasks linked to the episode and a form to add one.
+- `StatusCard.tsx`: "Statut", its open threads with "Ajouter aux tâches" and "Retirer", and
+  the removed ones folded in a `details` with "Remettre".
 - `TodoSection.tsx`: "À faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the

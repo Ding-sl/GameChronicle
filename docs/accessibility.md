@@ -23,6 +23,9 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   - when a task leaves the list that had focus (ticked off, deleted, linked to another
     episode), focus goes to the next task of that list, else to the field that adds one;
     closing a task form returns focus to the button that opened it;
+  - when a thread is removed from "Statut", focus goes to the "Retirer" button of the next
+    one, else to "Tâches retirées"; when one is put back, to the next "Remettre" button,
+    else to the button that removes the thread put back;
   - opening the form that corrects an episode moves focus to its title; cancelling returns it
     to "Modifier", saving moves it to the Stop button as any update does. Escape does not
     close the form: a long text would be lost;
@@ -136,6 +139,8 @@ Done:
   task or episode ("Supprimer la tâche : …", "Ajouter une tâche à l'épisode 3"), inline
   delete confirmation focused on open, changes announced in a second live region
   ("Tâche terminée : …"), Escape closes a task form. Checked by `npm run smoke -- todos`.
+- Threads of "Statut": the buttons that remove one or put it back are named after it, and
+  each change is announced. Checked by `npm run smoke -- threads`.
 - Bottom menu: a `nav` first in
   the page, two buttons with an icon and a visible label; the current entry has
   `aria-current="page"`, the accent colour and a bar (not colour alone). The page keeps a
@@ -187,9 +192,11 @@ Done:
 - App settings: a `nav` "Accès rapide" lists the sections as buttons; each one scrolls its
   section to the top of the window and moves the focus to it (the fieldset or region, so
   its name is read). Beside the sections from 50 rem of page width and kept in view, above
-  them otherwise. Save and Cancel stay in view above the bottom menu, and the page's scroll
-  padding keeps a field reached with Tab clear of both bars (WCAG 2.4.11). Checked by
-  `npm run smoke -- quickaccess` (wide and narrow window).
+  them otherwise. Checked by `npm run smoke -- quickaccess` (wide and narrow window).
+- App settings and game settings: Save and Cancel (`SettingsActions.tsx`) stay in view above
+  the bottom menu, last in the reading order, and the page's scroll padding keeps a field
+  reached with Tab clear of both bars (WCAG 2.4.11). Checked by
+  `npm run smoke -- quickaccess` and `npm run smoke -- gamesettings`.
 - Search in the app settings: the same field as the chronicle's (label, scope as
   description, Ctrl+F, Escape, count announced once typing pauses). Settings and
   sections left out are `hidden`, never unmounted, so their values stay; the quick

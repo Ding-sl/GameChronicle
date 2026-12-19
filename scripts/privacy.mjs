@@ -26,7 +26,7 @@ const TERMS_FILE = "privacy-terms.local.txt";
 const PLACEHOLDER_USERS = new Set(["me", "name", "user", "username", "public", "default"]);
 const MIN_AUTO_TERM_LENGTH = 3;
 const APP_DATA = join(process.env.APPDATA ?? "", "dev.local.gamechronicle");
-const PRIVATE_TEXT_FILES = new Set(["chronicle.json", "notes.json", "todos.json"]);
+const PRIVATE_TEXT_FILES = new Set(["chronicle.json", "notes.json", "todos.json", "dismissed.json"]);
 /** Shorter runs of words are found in any text. */
 const PRIVATE_RUN_WORDS = 6;
 

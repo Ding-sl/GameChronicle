@@ -1,6 +1,7 @@
 import { groupChapters } from "../core/chapters";
 import type { ChronicleView, EpisodeView } from "../core/chronicle";
 import type { Language } from "../core/language";
+import { visibleThreads } from "../core/threads";
 import { formatDate, formatDateTime, formatDuration, type Messages } from "./i18n";
 
 /** Quotes a note line by line, so a note on several lines stays in its block. */
@@ -38,9 +39,8 @@ export function chronicleMarkdown(view: ChronicleView, gameName: string, t: Mess
   ];
   if (chronicle.status) {
     parts.push(`## ${t.chronicle.whereNow}`, chronicle.status.whereNow);
-    if (chronicle.status.openThreads.length > 0) {
-      parts.push(chronicle.status.openThreads.map((thread) => `- ${thread}`).join("\n"));
-    }
+    const threads = visibleThreads(chronicle.status, view.dismissed);
+    if (threads.length > 0) parts.push(threads.map(({ text }) => `- ${text}`).join("\n"));
   }
   const chapters = groupChapters(view.episodes);
   if (chapters.length > 1) {

@@ -1,6 +1,7 @@
 /**
  * Export and import of the app's own data for one game: every character's chronicle
- * (episodes, status, chapters, earlier versions), notes and tasks. Saves, dialogue
+ * (episodes, status, chapters, earlier versions), notes, tasks and the threads removed from
+ * "Statut". Saves, dialogue
  * histories and machine paths are never part of it: they belong to the user's game, not to
  * the app.
  */
@@ -9,9 +10,11 @@ import { isSameText, MAX_PREVIOUS_VERSIONS, versionOf, type EpisodeVersion } fro
 import { joinPath, type Io } from "./io";
 import {
   loadChronicle,
+  loadDismissed,
   loadNotes,
   loadTodos,
   saveChronicle,
+  saveDismissed,
   saveNotes,
   saveTodos,
   type Chronicle,
@@ -19,6 +22,7 @@ import {
   type StoredEpisode,
   type StoredStatus,
 } from "./store";
+import { mergeDismissed, parseDismissed, type DismissedThread } from "./threads";
 import { parseTodos, type Todo } from "./todos";
 
 export const EXPORT_FORMAT = "game-chronicle/game-data";
@@ -26,12 +30,14 @@ export const EXPORT_VERSION = 1;
 /** Safety copies kept per game before an import changes existing data. */
 export const MAX_SAFETY_COPIES = 5;
 
-const CHARACTER_FILES = ["chronicle.json", "notes.json", "todos.json"];
+const CHARACTER_FILES = ["chronicle.json", "notes.json", "todos.json", "dismissed.json"];
 
 export interface CharacterRecords {
   chronicle: Chronicle;
   notes: Notes;
   todos: Todo[];
+  /** Absent from files exported before threads could be removed. */
+  dismissed?: DismissedThread[];
 }
 
 export interface GameExport {
@@ -47,7 +53,7 @@ export type ImportMode = "replace" | "skip" | "merge";
 
 // --- Reading what the app holds -------------------------------------------------------
 
-/** Characters of a game that have data in the app (any of their three files). */
+/** Characters of a game that have data in the app (any of their files). */
 export async function storedCharacterIds(io: Io, gameId: string): Promise<string[]> {
   const dir = joinPath(io.dataDir, gameId);
   if (!(await io.exists(dir))) return [];
@@ -69,6 +75,7 @@ async function loadRecords(io: Io, gameId: string, characterId: string): Promise
     chronicle: await loadChronicle(io, gameId, characterId),
     notes: await loadNotes(io, gameId, characterId),
     todos: await loadTodos(io, gameId, characterId),
+    dismissed: await loadDismissed(io, gameId, characterId),
   };
 }
 
@@ -76,6 +83,7 @@ async function saveRecords(io: Io, gameId: string, characterId: string, records:
   await saveChronicle(io, gameId, characterId, records.chronicle);
   await saveNotes(io, gameId, characterId, records.notes);
   await saveTodos(io, gameId, characterId, records.todos);
+  await saveDismissed(io, gameId, characterId, records.dismissed ?? []);
 }
 
 export async function exportGame(io: Io, gameId: string, now = new Date()): Promise<GameExport> {
@@ -174,6 +182,11 @@ export function parseGameExport(text: string, gameId: string): GameExport {
     } catch (error) {
       fail(`character ${id} tasks: ${errorDetail(error)}`);
     }
+    try {
+      if (records.dismissed !== undefined) parseDismissed({ items: records.dismissed });
+    } catch (error) {
+      fail(`character ${id} removed threads: ${errorDetail(error)}`);
+    }
   }
   return data as unknown as GameExport;
 }
@@ -259,6 +272,7 @@ export function mergeCharacter(current: CharacterRecords, imported: CharacterRec
     chronicle: mergeChronicles(current.chronicle, imported.chronicle),
     notes: mergeNotes(current.notes, imported.notes, noteMarker),
     todos: mergeTodos(current.todos, imported.todos),
+    dismissed: mergeDismissed(current.dismissed ?? [], imported.dismissed ?? []),
   };
 }
 

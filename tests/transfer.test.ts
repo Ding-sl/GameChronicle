@@ -78,6 +78,7 @@ describe("parseGameExport", () => {
     expect(bad({ chronicle: { episodes: { e1: { title: "x" } } } })).toBe("invalidExport");
     expect(bad({ notes: { e1: 3 } })).toBe("invalidExport");
     expect(bad({ todos: [{ id: "t" }] })).toBe("invalidExport");
+    expect(bad({ dismissed: [{ text: "t" }] })).toBe("invalidExport");
     const corrected = { ...episode("Helgen", "2026-12-01T10:00:00Z"), correction: { title: "Helgen" } };
     expect(bad({ chronicle: { episodes: { e1: corrected } } })).toBe("invalidExport");
     const deaths = { ...episode("Helgen", "2026-12-01T10:00:00Z"), deaths: {} };
@@ -122,6 +123,12 @@ describe("mergeCharacter", () => {
     const extra = { id: "t2", text: "Find Lydia", createdAt: "2026-12-03T10:00:00Z" };
     const merged = mergeCharacter(records(), records({ todos: [done, extra] }), MARKER);
     expect(merged.todos).toEqual([done, extra]);
+  });
+
+  it("joins the threads removed from the status, which older files lack", () => {
+    const dismissed = [{ text: "See Gerdur", dismissedAt: "2026-12-02T10:00:00Z" }];
+    expect(mergeCharacter(records(), records({ dismissed }), MARKER).dismissed).toEqual(dismissed);
+    expect(mergeCharacter(records({ dismissed }), records(), MARKER).dismissed).toEqual(dismissed);
   });
 
   it("is stable when the same file is merged twice", () => {
