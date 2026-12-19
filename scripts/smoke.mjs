@@ -33,7 +33,7 @@
  *   services  choose another writing service in the settings, against a fake server on this
  *             PC: key, models, connection test, confirmation for an outside address, audit;
  *             leaves without saving (the test key goes in and out of Windows' credentials)
- *   stop      start "Tout régénérer", audit the work screen, screenshot in the temp folder,
+ *   stop      start "Tout régénérer", audit the work screen, screenshot of it in the temp folder,
  *             press Stop, check the chronicle comes back
  *             (writes nothing in the end, but launches one Claude call)
  *   todos     add a test task, audit it, edit, tick off and delete it (the list ends
@@ -1187,10 +1187,15 @@ const scenarios = {
     console.log("during:", await app.evaluate(BUTTON_STATE));
     console.log("focus during:", await app.evaluate("document.activeElement?.textContent"));
     console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
-    const shot = await app.send("Page.captureScreenshot", { format: "png" });
-    const file = join(tmpdir(), "gamechronicle-work-screen.png");
-    writeFileSync(file, Buffer.from(shot.data, "base64"));
-    console.log("screenshot:", file);
+    // The work screen alone: the header above it names the character.
+    const clip = await app.evaluate(`(() => {
+      const { x, y, width, height } = document.querySelector('.wip').getBoundingClientRect();
+      return { x: x + scrollX, y: y + scrollY, width, height, scale: 1 };
+    })()`);
+    const shot = await app.send("Page.captureScreenshot", { format: "png", clip });
+    const fileName = "gamechronicle-work-screen.png";
+    writeFileSync(join(tmpdir(), fileName), Buffer.from(shot.data, "base64"));
+    console.log("screenshot, in the temp folder:", fileName);
     console.log("stop:", await app.click("Stop"));
     console.log("restored:", await app.waitFor(`!document.querySelector('.wip') && document.body.innerText.includes('restaurée')`, 20_000));
     console.log("after:", await app.evaluate(BUTTON_STATE));
