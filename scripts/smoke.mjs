@@ -1187,15 +1187,21 @@ const scenarios = {
     console.log("during:", await app.evaluate(BUTTON_STATE));
     console.log("focus during:", await app.evaluate("document.activeElement?.textContent"));
     console.log("audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
-    // The work screen alone: the header above it names the character.
+    // The work screen alone: the header above it names the character. Without it, no
+    // capture at all: one without a clip would take the whole page.
     const clip = await app.evaluate(`(() => {
-      const { x, y, width, height } = document.querySelector('.wip').getBoundingClientRect();
-      return { x: x + scrollX, y: y + scrollY, width, height, scale: 1 };
+      const box = document.querySelector('.wip')?.getBoundingClientRect();
+      if (!box?.width || !box.height) return null;
+      return { x: box.x + scrollX, y: box.y + scrollY, width: box.width, height: box.height, scale: 1 };
     })()`);
-    const shot = await app.send("Page.captureScreenshot", { format: "png", clip });
-    const fileName = "gamechronicle-work-screen.png";
-    writeFileSync(join(tmpdir(), fileName), Buffer.from(shot.data, "base64"));
-    console.log("screenshot, in the temp folder:", fileName);
+    if (clip) {
+      const shot = await app.send("Page.captureScreenshot", { format: "png", clip });
+      const fileName = "gamechronicle-work-screen.png";
+      writeFileSync(join(tmpdir(), fileName), Buffer.from(shot.data, "base64"));
+      console.log("screenshot, in the temp folder:", fileName);
+    } else {
+      console.log("screenshot: none, the work screen is gone");
+    }
     console.log("stop:", await app.click("Stop"));
     console.log("restored:", await app.waitFor(`!document.querySelector('.wip') && document.body.innerText.includes('restaurée')`, 20_000));
     console.log("after:", await app.evaluate(BUTTON_STATE));
