@@ -1270,6 +1270,14 @@ textarea {
   vertical-align: middle;
 }
 
+/* The two actions go to the next line together; they part only where a line of their own is
+   too narrow for both. */
+.thread-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .threads-removed li {
   color: var(--muted);
 }

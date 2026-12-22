@@ -79,24 +79,26 @@ export function StatusCard({ status, dismissed, isInTodos, onAddTodo, announce }
             return (
               <li key={text}>
                 <span lang={languageOf(thread)}>{text}</span>{" "}
-                {/* aria-disabled rather than disabled: the focused button must not lose focus. */}
-                <button
-                  className="link thread-add"
-                  aria-disabled={isAdded}
-                  aria-label={isAdded ? t.chronicle.threadAddedAria(text) : t.chronicle.addThreadAria(text)}
-                  onClick={() => {
-                    if (!isAdded) onAddTodo(text);
-                  }}
-                >
-                  {isAdded ? t.chronicle.threadAdded : t.chronicle.addThread}
-                </button>{" "}
-                <IconButton
-                  id={removeId(i)}
-                  icon={X}
-                  label={t.chronicle.removeThread}
-                  name={t.chronicle.removeThreadAria(text)}
-                  onClick={() => remove(thread, i)}
-                />
+                <span className="thread-actions">
+                  {/* aria-disabled rather than disabled: the focused button must not lose focus. */}
+                  <button
+                    className="link thread-add"
+                    aria-disabled={isAdded}
+                    aria-label={isAdded ? t.chronicle.threadAddedAria(text) : t.chronicle.addThreadAria(text)}
+                    onClick={() => {
+                      if (!isAdded) onAddTodo(text);
+                    }}
+                  >
+                    {isAdded ? t.chronicle.threadAdded : t.chronicle.addThread}
+                  </button>
+                  <IconButton
+                    id={removeId(i)}
+                    icon={X}
+                    label={t.chronicle.removeThread}
+                    name={t.chronicle.removeThreadAria(text)}
+                    onClick={() => remove(thread, i)}
+                  />
+                </span>
               </li>
             );
           })}
