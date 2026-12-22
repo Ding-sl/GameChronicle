@@ -34,7 +34,8 @@ interface PlayedSequence {
 /**
  * The dialogue entry of each sequence played in one of these saves, by key; sequences that
  * are not conversations, or whose lines have no text, are missing. A save only knows when a
- * sequence was played last: its time is the earliest one found. `trees`: oldest save first.
+ * sequence was played last: its time is the earliest one found. `trees`: oldest save first,
+ * without those of abandoned branches, where things came in another order.
  */
 export async function dialogueEntries(files: GameFiles, trees: QuestTree[]): Promise<Map<string, DialogueEntry>> {
   const played = new Map<string, PlayedSequence>();
@@ -161,13 +162,28 @@ function byObjective(logs: ReceivedLog[]): Map<string, ReceivedLog[]> {
   return entries;
 }
 
+/** The journal entries of several saves, with their texts: looked up at once, as each search reads the whole table. */
+async function journals(
+  files: GameFiles,
+  trees: Map<string, QuestTree>,
+): Promise<{ logs: Map<string, ReceivedLog[]>; texts: Map<string, string> }> {
+  const logs = new Map<string, ReceivedLog[]>();
+  for (const [id, tree] of trees) logs.set(id, await receivedLogs(files.scripts, tree));
+  const textIds = [...logs.values()].flat().flatMap((l) => [l.textId ?? "", l.objectiveNameId, l.quest.nameId]);
+  return { logs, texts: await files.texts.find("text_ui_quest.xml", textIds) };
+}
+
+/** The journal entries received up to each save, by the save's id. */
+export async function progressBySave(files: GameFiles, trees: Map<string, QuestTree>): Promise<Map<string, ProgressItem[]>> {
+  const { logs, texts } = await journals(files, trees);
+  return new Map([...logs].map(([id, received]) => [id, progressItems(received, texts)]));
+}
+
 /**
- * The journal entries received, with the hero's own words. What an objective asked for is
- * left out once it is over: its last entry says it again, in the past.
+ * The entries in the hero's own words. What an objective asked for is left out once it is
+ * over: its last entry says it again, in the past.
  */
-export async function progressItems(files: GameFiles, tree: QuestTree): Promise<ProgressItem[]> {
-  const received = await receivedLogs(files.scripts, tree);
-  const texts = await files.texts.find("text_ui_quest.xml", received.flatMap((l) => [l.textId ?? "", l.objectiveNameId, l.quest.nameId]));
+function progressItems(received: ReceivedLog[], texts: Map<string, string>): ProgressItem[] {
   const told = received.filter((log) => texts.has(log.textId ?? ""));
   const objectives = byObjective(told);
   return told.flatMap((log) => {
@@ -185,25 +201,27 @@ export async function progressItems(files: GameFiles, tree: QuestTree): Promise<
 const openObjectives = (logs: ReceivedLog[]): string[] =>
   [...byObjective(logs).values()].flatMap((entries) => (isOver(entries) ? [] : [entries[0].objectiveNameId]));
 
-/** The quests the journal has entries for, in the order they came. */
-export async function journal(
+/** The quests at each save, by the save's id. */
+export async function questsBySave(
   files: GameFiles,
-  tree: QuestTree,
-  outcomes: QuestOutcomes,
+  saves: Map<string, { tree: QuestTree; outcomes: QuestOutcomes }>,
   language: Language,
-): Promise<Quest[]> {
+): Promise<Map<string, Quest[]>> {
+  const { logs, texts } = await journals(files, new Map([...saves].map(([id, { tree }]) => [id, tree])));
+  return new Map([...saves].map(([id, { outcomes }]) => [id, quests(logs.get(id) ?? [], texts, outcomes, language)]));
+}
+
+/** The quests the journal has entries for, in the order they came. */
+function quests(received: ReceivedLog[], texts: Map<string, string>, outcomes: QuestOutcomes, language: Language): Quest[] {
   const byQuest = new Map<string, ReceivedLog[]>();
-  for (const log of await receivedLogs(files.scripts, tree)) byQuest.set(log.quest.id, [...(byQuest.get(log.quest.id) ?? []), log]);
-  const objectives = new Map([...byQuest].map(([id, logs]) => [id, openObjectives(logs)]));
-  const nameIds = [...byQuest.values()].map((logs) => logs[0].quest.nameId);
-  const texts = await files.texts.find("text_ui_quest.xml", [...nameIds, ...[...objectives.values()].flat()]);
+  for (const log of received) byQuest.set(log.quest.id, [...(byQuest.get(log.quest.id) ?? []), log]);
   const completed = new Set(outcomes.completed);
   const failed = new Set(outcomes.failed);
   return [...byQuest].flatMap(([id, logs]) => {
     const name = texts.get(logs[0].quest.nameId);
     if (!name) return [];
     const status: QuestStatus = completed.has(id) ? "completed" : failed.has(id) ? "ended" : "active";
-    const open = status === "active" ? (objectives.get(id) ?? []).flatMap((o) => texts.get(o) ?? []) : [];
+    const open = status === "active" ? openObjectives(logs).flatMap((o) => texts.get(o) ?? []) : [];
     return [{ id, name, status, objectives: [...new Set(open)], language }];
   });
 }

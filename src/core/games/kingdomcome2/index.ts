@@ -6,6 +6,7 @@
 import { AppError } from "../../errors";
 import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
+import { canonicalChain, splitSessions } from "../../timeline";
 import type {
   BackupReport,
   CharacterData,
@@ -31,7 +32,7 @@ import {
 } from "./saveFile";
 import { QuestScripts } from "./scripts";
 import { defaultSettings, KINGDOM_COME_2_ID, settingFields, type KingdomCome2Settings } from "./settings";
-import { dialogueEntries, journal, progressItems, type GameFiles } from "./story";
+import { dialogueEntries, progressBySave, questsBySave, type GameFiles } from "./story";
 import { GameTexts, openArchive } from "./texts";
 
 export { KINGDOM_COME_2_ID };
@@ -45,7 +46,9 @@ const HERO = "Henry";
 const SETTLE_MS = 15_000;
 const PLAYLINE_DIR = /^playline(\d+)$/;
 const LIVE_SAVE = /^([\w-]+)\.whs$/i;
-const BACKUP_SAVE = /^([\w-]+)_(\d+)\.whs$/;
+const BACKUP_SAVE = /^([\w-]+)_(\d+)(\.unknown)?\.whs$/;
+/** Ends the name of a copy whose description was not understood: its time is only that of the file. */
+const NOT_UNDERSTOOD = ".unknown";
 /** Places have a name; the open country only has a kind (`ui_countryside`). */
 const PLACE_KEY = /^location_/;
 
@@ -59,12 +62,28 @@ interface FoundSave {
   path: string;
   size: number;
   realTimeMs: number;
-  /** Missing for a copy that could not be read this time: its name still gives its time. */
+  /** Missing for a copy that cannot be read, or no longer: its name still gives its time. */
   header?: SaveHeader;
 }
 
 /** The file could not be read, which says nothing of what it holds: the next try may work. */
 class SaveNotReadError extends Error {}
+
+/**
+ * Hours played of a save without its description, from the nearest save in time: unknown,
+ * they would cut its session in two, and the first part would be told again by itself.
+ */
+function estimatedPlaytime(save: FoundSave, saves: FoundSave[]): number | undefined {
+  const at = saves.indexOf(save);
+  const before = saves.slice(0, at).reverse().find((s) => s.header);
+  const after = saves.slice(at + 1).find((s) => s.header);
+  const sinceSec = before ? (save.realTimeMs - before.realTimeMs) / 1000 : Number.POSITIVE_INFINITY;
+  const untilSec = after ? (after.realTimeMs - save.realTimeMs) / 1000 : Number.POSITIVE_INFINITY;
+  const least = before?.header?.playtimeSec ?? 0;
+  const most = after?.header?.playtimeSec ?? Number.POSITIVE_INFINITY;
+  if (!before && !after) return undefined;
+  return Math.min(most, sinceSec <= untilSec ? least + sinceSec : Math.max(least, most - untilSec));
+}
 
 const saveId = (name: string, realTimeMs: number) => `${name}_${Math.floor(realTimeMs / 1000)}`;
 const baseName = (fileName: string) => fileName.replace(/\.whs$/i, "");
@@ -167,16 +186,16 @@ export function createKingdomCome2Module(
 
   async function findSave(io: Io, dir: string, entry: DirEntry): Promise<FoundSave | null> {
     const path = joinPath(dir, entry.name);
-    const [, copyName, copySeconds] = BACKUP_SAVE.exec(entry.name) ?? [];
+    const [, copyName, copySeconds, notUnderstood] = BACKUP_SAVE.exec(entry.name) ?? [];
     try {
       const header = await headerOf(io, path, entry);
       const { realTimeMs } = header;
       return { id: saveId(copyName ?? baseName(entry.name), realTimeMs), path, size: entry.size, realTimeMs, header };
     } catch (error) {
       warn("saves", "Kingdom Come save not read", error, path);
-      // Left out, it would change the episode it belongs to.
-      if (!copyName || !(error instanceof SaveNotReadError)) return null;
-      return { id: baseName(entry.name), path, size: entry.size, realTimeMs: Number(copySeconds) * 1000 };
+      // Left out, it would change the episode it belongs to; one never understood is in none.
+      if (!copyName || notUnderstood) return null;
+      return { id: saveId(copyName, Number(copySeconds) * 1000), path, size: entry.size, realTimeMs: Number(copySeconds) * 1000 };
     }
   }
 
@@ -189,15 +208,15 @@ export function createKingdomCome2Module(
   }
 
   /** Name of a live save's copy. One not understood is copied too, under the time of its file: the game will delete it. */
-  async function copyNameOf(entry: DirEntry, header: Promise<SaveHeader>): Promise<string> {
-    const time = await header.then(
-      ({ realTimeMs }) => realTimeMs,
+  function copyNameOf(entry: DirEntry, header: Promise<SaveHeader>): Promise<string> {
+    const name = baseName(entry.name);
+    return header.then(
+      ({ realTimeMs }) => `${saveId(name, realTimeMs)}.whs`,
       (error: unknown) => {
         if (error instanceof SaveNotReadError) throw error;
-        return entry.mtimeMs;
+        return `${saveId(name, entry.mtimeMs)}${NOT_UNDERSTOOD}.whs`;
       },
     );
-    return `${saveId(baseName(entry.name), time)}.whs`;
   }
 
   /** Name of the copy to make of a live save; null when there is one, or when the file cannot be read now. */
@@ -293,6 +312,22 @@ export function createKingdomCome2Module(
     };
   }
 
+  /**
+   * What the core needs of each save. While one of a session cannot be read, all of them are
+   * marked: it may be the one that orders the dialogue of the episode.
+   */
+  function saveInfos(found: FoundSave[], places: Map<string, string>, retry: Set<string>): SaveInfo[] {
+    const saves = found.map((save): SaveInfo => ({
+      file: save.id,
+      realTimeMs: save.realTimeMs,
+      playtimeSec: save.header?.playtimeSec ?? estimatedPlaytime(save, found),
+      location: places.get(save.header?.locationKey ?? ""),
+    }));
+    const waiting = splitSessions(canonicalChain(saves)).filter((session) => session.some((s) => retry.has(s.file)));
+    const isWaiting = new Set(waiting.flat());
+    return saves.map((save) => (isWaiting.has(save) ? { ...save, isDialogueUnreadable: true } : save));
+  }
+
   /** The dialogue played up to each save; null when the game's files cannot be read. */
   async function histories(
     io: Io,
@@ -378,27 +413,21 @@ export function createKingdomCome2Module(
       const found = await allSaves(io, characterId);
       if (found.length === 0) throw new AppError({ code: "noSaves", characterId });
       const { results, retry } = await readEach(io, characterId, found.map((s) => s.id), (save) => questTree(io, characterId, save));
-      const historyBySave = (await histories(io, results, language)) ?? new Map<string, DialogueEntry[]>();
-      const places = await placeNames(io, found, language);
-      const saves: SaveInfo[] = found.map(({ id, realTimeMs, header }) => ({
-        file: id,
-        realTimeMs,
-        // Without its playtime, the core leaves the whole episode alone: the save may be the
-        // one that orders its dialogue.
-        playtimeSec: retry.has(id) ? undefined : header?.playtimeSec,
-        location: places.get(header?.locationKey ?? ""),
-        ...(historyBySave.has(id) ? {} : { isDialogueUnreadable: true }),
-      }));
-      return { character: await summary(io, characterId, found), saves, historyBySave };
+      const saves = saveInfos(found, await placeNames(io, found, language), retry);
+      // The core leaves the other saves out: their branch was abandoned.
+      const chain = new Set(canonicalChain(saves).map((s) => s.file));
+      const told = new Map([...results].filter(([id]) => chain.has(id)));
+      const historyBySave = (await histories(io, told, language)) ?? new Map<string, DialogueEntry[]>();
+      return {
+        character: await summary(io, characterId, found),
+        saves: saves.map((s) => (historyBySave.has(s.file) ? s : { ...s, isDialogueUnreadable: true })),
+        historyBySave,
+      };
     },
 
     async readProgress(io, characterId, saveFiles, language): Promise<Map<string, ProgressItem[]>> {
       const { results } = await readEach(io, characterId, saveFiles, (save) => questTree(io, characterId, save));
-      return withGameFiles(io, language, async (files) => {
-        const progress = new Map<string, ProgressItem[]>();
-        for (const [id, tree] of results) progress.set(id, await progressItems(files, tree));
-        return progress;
-      });
+      return withGameFiles(io, language, (files) => progressBySave(files, results));
     },
 
     async readJournals(io, characterId, saveFiles, language): Promise<Map<string, Quest[]>> {
@@ -406,11 +435,7 @@ export function createKingdomCome2Module(
         tree: await questTree(io, characterId, save),
         outcomes: readOutcomes(await readState(await readSave(io, save))),
       }));
-      return withGameFiles(io, language, async (files) => {
-        const journals = new Map<string, Quest[]>();
-        for (const [id, { tree, outcomes }] of results) journals.set(id, await journal(files, tree, outcomes, language));
-        return journals;
-      });
+      return withGameFiles(io, language, (files) => questsBySave(files, results, language));
     },
   };
 }

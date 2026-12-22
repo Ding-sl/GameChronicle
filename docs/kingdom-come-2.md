@@ -55,8 +55,10 @@ Only the start of a file is read for the tree; the finished quests need all of i
 The backup keeps every save as `<backupRoot>\playline<n>\<save>_<seconds>.whs`, so the history
 survives the game deleting or reusing its files. A save written in the last 15 seconds waits
 for the next run. A copy of another size than its save is made again. A save whose description
-is not understood is copied under the time of its file, for a later version to read. A copy that
-cannot be opened leaves its whole episode as it is.
+is not understood is copied under the time of its file, as `<save>_<seconds>.unknown.whs`, for a
+later version to read. A copy that cannot be opened leaves its whole episode as it is; without
+its description, its hours played are estimated from the nearest save, which keeps the session
+in one piece.
 
 ## Scripts
 
@@ -112,7 +114,8 @@ and the two quests played as him from end to end say it in their journal entries
 ## Episodes
 
 - **Dialogue** (`story.ts`): one entry per sequence played, whose key is its path. Its time is
-  the earliest one found in all the saves, since a save only knows the last. The quest is named
+  the earliest one found in the saves, since a save only knows the last; those of a branch
+  abandoned by loading an older save do not count. The quest is named
   when it changes, and again for each save, as an episode may start at any of them.
 - **Progress**: the journal entries, in the hero's own words, with their quest and objective.
   The entry that opens an objective is left out once the last one closes it: that one says it

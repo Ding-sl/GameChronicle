@@ -187,20 +187,17 @@ export class QuestScripts {
     return entered;
   }
 
-  /** From the innermost scope out; files named after the definition first, to read fewer. */
+  /** From the innermost scope out; in each, files named after the definition first, to read fewer. */
   private async lookUp(name: string, scopes: ScriptDef[]): Promise<ScriptDef | null> {
-    const inner = [...scopes].reverse();
     let failure: unknown;
-    for (const isNamedAfter of [true, false]) {
-      for (const scope of inner) {
-        for (const file of scope.definitionFiles) {
-          if (isNamedAfter !== (baseName(file) === name)) continue;
-          try {
-            const def = await this.definition(file);
-            if (def?.name === name) return def;
-          } catch (error) {
-            failure = error; // another file may hold it
-          }
+    for (const { definitionFiles } of [...scopes].reverse()) {
+      const isNamedAfter = (file: string) => baseName(file) === name;
+      for (const file of [...definitionFiles.filter(isNamedAfter), ...definitionFiles.filter((f) => !isNamedAfter(f))]) {
+        try {
+          const def = await this.definition(file);
+          if (def?.name === name) return def;
+        } catch (error) {
+          failure = error; // another file may hold it
         }
       }
     }

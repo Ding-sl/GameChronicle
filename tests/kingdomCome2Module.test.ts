@@ -192,7 +192,7 @@ describe("Kingdom Come: Deliverance II", () => {
   it("copies a save it does not understand, under the time of its file", async () => {
     const { io, game } = setUp({ [path("save009")]: new Uint8Array(50).fill(7), ...gameFiles() });
     expect(await game.backup(io, "playline0")).toMatchObject({ copied: 1 });
-    expect(io.files.has(`${BACKUPS}\\playline0\\save009_0.whs`)).toBe(true);
+    expect(io.files.has(`${BACKUPS}\\playline0\\save009_0.unknown.whs`)).toBe(true);
     expect(await game.backup(io, "playline0")).toMatchObject({ copied: 0, skipped: 1 });
     expect(await game.listCharacters(io)).toEqual([]);
   });
@@ -217,6 +217,66 @@ describe("Kingdom Come: Deliverance II", () => {
     }
     const { episodes } = await loadView(io, game, "playline0");
     expect(episodes.map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, undefined]]);
+  });
+
+  it("keeps a session whole while a save in the middle of it cannot be read", async () => {
+    const session = [1, 2, 3].map((hour) => save({ ...first, time: T0 + hour * 3600, hours: hour }));
+    const files = Object.fromEntries(session.map((file, i) => [`${BACKUPS}\\playline0\\save00${i}_${T0 + (i + 1) * 3600}.whs`, file]));
+    const { io } = setUp({ ...files, ...gameFiles() });
+    const isMiddle = (p: string) => p.includes("save001");
+    for (const known of [false, true]) {
+      const { game } = setUp();
+      if (known) await game.listCharacters(io);
+      const { episodes } = await loadView(without(io, isMiddle), game, "playline0");
+      expect(episodes.map((e) => [e.id, e.saves.length, e.isUnreadable])).toEqual([[`save000_${T0 + 3600}`, 3, true]]);
+    }
+  });
+
+  it("keeps the episode of a copy that got damaged, once the game has deleted the save", async () => {
+    const { io, game } = setUp();
+    await game.backup(io, "playline0");
+    io.files.delete(path("autosave001"));
+    const before = await loadView(io, game, "playline0");
+    io.files.set(`${BACKUPS}\\playline0\\${ID1}.whs`, save(first).subarray(0, 40));
+    const after = await loadView(io, setUp().game, "playline0");
+    expect(after.episodes.map((e) => e.id)).toEqual(before.episodes.map((e) => e.id));
+  });
+
+  it("orders the dialogue without the saves of an abandoned branch", async () => {
+    const played = (times: Record<string, number>, time: number, hours: number) => save({ time, hours, played: { [TALK]: times } });
+    const { io, game } = setUp({
+      [path("save001")]: played({ seq1: 100, seq2: 200 }, T0, 3),
+      [path("save002")]: played({ seq2: 150, seq1: 250 }, T0 + 600, 2),
+      ...gameFiles(),
+    });
+    const { episodes } = await loadView(io, game, "playline0");
+    expect(episodes.map((e) => e.entries.map((x) => x.key))).toEqual([[`${TALK}/seq2`, `${TALK}/seq1`]]);
+  });
+
+  it("finds a dialogue in the innermost definitions, whatever the name of its file", async () => {
+    const outer = SCRIPTS["Quests/Final/Barbora/valley/bell/talkToBrynja.xml"].replaceAll("talkToBrynja", "talkToSmith");
+    const scripts = {
+      ...SCRIPTS,
+      "Quests/Final/Barbora/valley/bell.xml": SCRIPTS["Quests/Final/Barbora/valley/bell.xml"].replace(
+        "<Definitions>",
+        '<Definitions><Definition File="bell\\talkToSmith.xml" />',
+      ),
+      "Quests/Final/Barbora/valley/bell/talkToSmith.xml": outer,
+    };
+    const { io, game } = setUp({ ...saves(), ...gameFiles(), [`${GAME}\\Data\\Scripts.pak`]: zip(scripts) });
+    const { historyBySave } = await game.loadCharacter(io, "playline0", "en");
+    expect(historyBySave.get(ID2)![2].lines[0].text).toBe("I can mend it.");
+  });
+
+  it("looks the journal's texts up once for all the saves", async () => {
+    const { io, game } = setUp();
+    let reads = 0;
+    const counting: Io = { ...io, readBytes: (file, ...range) => ((reads += file.includes("Localization") ? 1 : 0), io.readBytes(file, ...range)) };
+    await game.readProgress!(counting, "playline0", [ID1], "en");
+    const forOne = reads;
+    reads = 0;
+    await setUp().game.readProgress!(counting, "playline0", [ID1, ID2], "en");
+    expect(reads).toBe(forOne);
   });
 
   it("opens the game's archives again after an update", async () => {
