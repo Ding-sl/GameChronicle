@@ -181,16 +181,18 @@ export async function progressBySave(files: GameFiles, trees: Map<string, QuestT
 
 /**
  * The entries in the hero's own words. What an objective asked for is left out once it is
- * over: its last entry says it again, in the past.
+ * over: its last entry says it again, in the past. Without a text for that one, it stays, as over.
  */
 function progressItems(received: ReceivedLog[], texts: Map<string, string>): ProgressItem[] {
   const told = received.filter((log) => texts.has(log.textId ?? ""));
   const objectives = byObjective(told);
+  const allObjectives = byObjective(received);
   return told.flatMap((log) => {
     if (log.kind === "started" && isOver(objectives.get(log.objectivePath) ?? [])) return [];
     const detail = texts.get(log.textId ?? "");
     if (!detail) return [];
-    const label = LOG_LABEL[log.kind];
+    const isClosedSince = log.kind === "started" && isOver(allObjectives.get(log.objectivePath) ?? []);
+    const label = isClosedSince ? "objective given, over since" : LOG_LABEL[log.kind];
     const objective = label && texts.get(log.objectiveNameId);
     const about = `${GODWIN_QUESTS.has(log.quest.id) ? " (played as Father Godwin, not Henry)" : ""}${objective ? `, ${label} "${objective}"` : ""}`;
     return [{ id: log.id, text: `Journal entry, quest "${texts.get(log.quest.nameId) ?? log.quest.id}"${about}`, detail }];

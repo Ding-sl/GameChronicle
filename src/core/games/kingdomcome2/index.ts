@@ -44,6 +44,8 @@ const PROBE = ["Data", "Scripts.pak"];
 const HERO = "Henry";
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
+/** Longer than this after the last save read, the next one is taken for another session. */
+const MAX_SAVE_GAP_SEC = 2 * 3600;
 const PLAYLINE_DIR = /^playline(\d+)$/;
 const LIVE_SAVE = /^([\w-]+)\.whs$/i;
 const BACKUP_SAVE = /^([\w-]+)_(\d+)(\.unknown)?\.whs$/;
@@ -82,6 +84,8 @@ function estimatedPlaytime(save: FoundSave, saves: FoundSave[]): number | undefi
   const least = before?.header?.playtimeSec ?? 0;
   const most = after?.header?.playtimeSec ?? Number.POSITIVE_INFINITY;
   if (!before && !after) return undefined;
+  // Nothing after it tells how much of a long time was played: none of it.
+  if (!after && sinceSec > MAX_SAVE_GAP_SEC) return least;
   return Math.min(most, sinceSec <= untilSec ? least + sinceSec : Math.max(least, most - untilSec));
 }
 
@@ -130,9 +134,26 @@ export function createKingdomCome2Module(
     return dir;
   }
 
-  // Read once per module; a failure is tried again.
+  // What is read of the game's archives is kept as long as they stay the same: the app may be
+  // left open while the game is updated. A failure is tried again.
+  let world: Promise<Omit<GameFiles, "texts">> | null = null;
   const textsByLanguage = new Map<Language, Promise<GameTexts>>();
-  function texts(io: Io, language: Language): Promise<GameTexts> {
+  function forgetArchives(): void {
+    world = null;
+    textsByLanguage.clear();
+  }
+
+  let archives = "";
+  async function forgetOldArchives(io: Io): Promise<void> {
+    const dir = await requiredGameDir(io);
+    const files = [...(await listDirSafe(io, joinPath(dir, "Data"))), ...(await listDirSafe(io, joinPath(dir, "Localization")))];
+    const found = files.map((f) => `${f.name}|${f.mtimeMs}|${f.size}`).join("\n");
+    if (found !== archives) forgetArchives();
+    archives = found;
+  }
+
+  async function texts(io: Io, language: Language): Promise<GameTexts> {
+    await forgetOldArchives(io);
     let opened = textsByLanguage.get(language);
     if (!opened) {
       opened = requiredGameDir(io).then((dir) => GameTexts.open(io, dir, language));
@@ -142,7 +163,6 @@ export function createKingdomCome2Module(
     return opened;
   }
 
-  let world: Promise<Omit<GameFiles, "texts">> | null = null;
   async function openWorld(io: Io): Promise<Omit<GameFiles, "texts">> {
     const dataDir = joinPath(await requiredGameDir(io), "Data");
     const scripts = new QuestScripts(await openArchive(io, dataDir, "Scripts.pak"));
@@ -157,6 +177,7 @@ export function createKingdomCome2Module(
   }
 
   async function gameFiles(io: Io, language: Language): Promise<GameFiles> {
+    await forgetOldArchives(io);
     if (!world) {
       world = openWorld(io);
       world.catch(() => (world = null));
@@ -164,13 +185,12 @@ export function createKingdomCome2Module(
     return { ...(await world), texts: await texts(io, language) };
   }
 
-  /** Runs `use` on the game's files; after a failure they are opened again: the game may have been updated. */
+  /** Runs `use` on the game's files; after a failure they are opened again. */
   async function withGameFiles<T>(io: Io, language: Language, use: (files: GameFiles) => Promise<T>): Promise<T> {
     try {
       return await use(await gameFiles(io, language));
     } catch (error) {
-      world = null;
-      textsByLanguage.clear();
+      forgetArchives();
       throw error;
     }
   }

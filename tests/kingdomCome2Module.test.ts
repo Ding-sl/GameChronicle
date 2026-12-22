@@ -242,6 +242,38 @@ describe("Kingdom Come: Deliverance II", () => {
     expect(after.episodes.map((e) => e.id)).toEqual(before.episodes.map((e) => e.id));
   });
 
+  it("does not join a last save it cannot read to a session of another day", async () => {
+    const DAY = 25 * 3600;
+    const copies = {
+      [`${BACKUPS}\\playline0\\save001_${T0}.whs`]: save(first),
+      [`${BACKUPS}\\playline0\\save002_${T0 + DAY}.whs`]: save({ ...second, time: T0 + DAY }).subarray(0, 40),
+    };
+    const { io, game } = setUp({ ...copies, ...gameFiles() });
+    const { episodes } = await loadView(io, game, "playline0");
+    expect(episodes.map((e) => [e.id, e.isUnreadable])).toEqual([[`save001_${T0}`, undefined], [`save002_${T0 + DAY}`, true]]);
+  });
+
+  it("says that an objective is over when its last entry has no text", async () => {
+    const dropped = save({ time: T0, hours: 1, logs: { [HANG]: { Started: 1900, Canceled: 2500 } } });
+    const { io, game } = setUp({ [path("save001")]: dropped, ...gameFiles() });
+    const progress = await game.readProgress!(io, "playline0", [`save001_${T0}`], "en");
+    expect(progress.get(`save001_${T0}`)!.map((item) => item.text)).toEqual([
+      'Journal entry, quest "The Lost Bell", objective given, over since "Hang the bell"',
+    ]);
+  });
+
+  it("reads the archives again once the game has been updated, even without a failure", async () => {
+    const { io, game } = setUp({ ...saves(), ...gameFiles() });
+    const scripts = `${GAME}\\Data\\Scripts.pak`;
+    const updated = io.files.get(scripts)!;
+    const talk = "Quests/Final/Barbora/valley/bell/talkToBrynja.xml";
+    io.files.set(scripts, zip({ ...SCRIPTS, [talk]: SCRIPTS[talk].replace('Name="seq2"', 'Name="later"') }));
+    const keys = async () => (await game.loadCharacter(io, "playline0", "en")).historyBySave.get(ID2)!.map((e) => e.key);
+    expect(await keys()).not.toContain(`${TALK}/seq2`);
+    io.files.set(scripts, updated);
+    expect(await keys()).toContain(`${TALK}/seq2`);
+  });
+
   it("orders the dialogue without the saves of an abandoned branch", async () => {
     const played = (times: Record<string, number>, time: number, hours: number) => save({ time, hours, played: { [TALK]: times } });
     const { io, game } = setUp({

@@ -58,7 +58,8 @@ for the next run. A copy of another size than its save is made again. A save who
 is not understood is copied under the time of its file, as `<save>_<seconds>.unknown.whs`, for a
 later version to read. A copy that cannot be opened leaves its whole episode as it is; without
 its description, its hours played are estimated from the nearest save, which keeps the session
-in one piece.
+in one piece. A damaged copy in the middle of a session does not hold its episode back: the saves
+after it hold the same dialogue.
 
 ## Scripts
 
@@ -94,7 +95,8 @@ archive's language, which falls back on the English one. A text that is only `<â
 `<laughs>` is a note for the actors: whether there is one is told from the English text, so
 that an episode holds the same in every language.
 
-The tables are large: only the texts asked for are kept in memory.
+The tables are large: only the texts asked for are kept in memory. What was read of the archives
+is dropped when one of them changes, as after an update of the game.
 
 ## Characters
 
