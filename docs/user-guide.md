@@ -27,6 +27,10 @@ application data" stays unticked if the old version's uninstaller opens.
 - Mass Effect Legendary Edition: no dialogue in the saves, so the recap tells the main
   missions, with the games' own texts, the choices, the squad and the romances. One playthrough
   per Shepard, followed from one game to the next.
+- Kingdom Come: Deliverance II (Steam version): the recap tells the conversations held, with
+  the game's own lines, the quests and Henry's journal. Lines called out in passing,
+  greetings, trade and fights are left out, and the saves do not tell who died. One
+  playthrough per folder the game makes (`playline0`, `playline1`…).
 
 ## Use
 
@@ -37,7 +41,8 @@ actions appearing over the image on hover or focus, or as a table (a setting), s
 by name or by last played. Choosing a game opens its page beside the list of the games
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
-Desert, Shade in Galactic Racer, a Shepard in Mass Effect), the last one chosen
+Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
+Kingdom Come), the last one chosen
 being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -167,6 +172,7 @@ never in the files below.
 | Crimson Desert backups | `%APPDATA%\dev.local.gamechronicle\backups\crimson-desert\kliff\` (default; see `backupRoot`) |
 | Galactic Racer backups | `%APPDATA%\dev.local.gamechronicle\backups\star-wars-galactic-racer\shade\` (default; see `backupRoot`) |
 | Mass Effect backups | `%APPDATA%\dev.local.gamechronicle\backups\mass-effect-legendary-edition\ME<n>-<career>\` (default; see `backupRoot`) |
+| Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -198,6 +204,11 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\Documents\\BioWare\\Mass Effect Legendary Edition\\Save",
       "gameDir": "D:\\Games\\Mass Effect Legendary Edition",
       "backupRoot": "D:\\Backups\\Mass Effect"
+    },
+    "kingdom-come-2": {
+      "saveDir": "C:\\Users\\me\\Saved Games\\kingdomcome2\\saves",
+      "gameDir": "D:\\Games\\KingdomComeDeliverance2",
+      "backupRoot": "D:\\Backups\\Kingdom Come"
     }
   }
 }
@@ -214,4 +225,6 @@ For Star Wars Galactic Racer, `saveDir` defaults to
 `%LOCALAPPDATA%\StarWarsGalacticRacer\Saved\SaveGames` and `gameDir` (the folder holding
 `SWGR.exe`) is found in Windows' list of installed programs. For Mass Effect Legendary
 Edition, `saveDir` defaults to the folder above and `gameDir` (the folder holding `Game`) is
-found through Steam or Windows.
+found through Steam or Windows. For Kingdom Come: Deliverance II, `saveDir` defaults to
+`%USERPROFILE%\Saved Games\kingdomcome2\saves` and `gameDir` (the folder holding `Data` and
+`Localization`) is found through Steam.

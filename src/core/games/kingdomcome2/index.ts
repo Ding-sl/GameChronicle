@@ -1,0 +1,416 @@
+/**
+ * Kingdom Come: Deliverance II (Warhorse Studios, 2025). Saves remember every line of
+ * dialogue played and every journal entry received; the game's archives give their texts.
+ * One partie per playthrough folder (`playline0`…). See docs/kingdom-come-2.md.
+ */
+import { AppError } from "../../errors";
+import { joinPath, type DirEntry, type Io } from "../../io";
+import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
+import type {
+  BackupReport,
+  CharacterData,
+  CharacterSummary,
+  DialogueEntry,
+  GameModule,
+  ProgressItem,
+  Quest,
+  SaveInfo,
+} from "../../types";
+import { warn } from "../../warnings";
+import { findSteamGame } from "../steam";
+import { Characters } from "./characters";
+import {
+  createIntern,
+  HEADER_BYTES,
+  parseHeader,
+  readOutcomes,
+  readQuestTree,
+  readState,
+  type QuestTree,
+  type SaveHeader,
+} from "./saveFile";
+import { QuestScripts } from "./scripts";
+import { defaultSettings, KINGDOM_COME_2_ID, settingFields, type KingdomCome2Settings } from "./settings";
+import { dialogueEntries, journal, progressItems, type GameFiles } from "./story";
+import { GameTexts, openArchive } from "./texts";
+
+export { KINGDOM_COME_2_ID };
+
+const STEAM_APP_ID = "1771300";
+const STEAM_FOLDER = "KingdomComeDeliverance2";
+const EXE = "KingdomCome.exe";
+const PROBE = ["Data", "Scripts.pak"];
+const HERO = "Henry";
+/** Files touched more recently than this may still be written by the game. */
+const SETTLE_MS = 15_000;
+const PLAYLINE_DIR = /^playline(\d+)$/;
+const LIVE_SAVE = /^([\w-]+)\.whs$/i;
+const BACKUP_SAVE = /^([\w-]+)_(\d+)\.whs$/;
+/** Places have a name; the open country only has a kind (`ui_countryside`). */
+const PLACE_KEY = /^location_/;
+
+/** "Henry — partie 1": the word for a playthrough, in the interface language. */
+const PLAYTHROUGH_WORD: Localized = { fr: "partie", en: "game", "zh-CN": "存档", ru: "игра", es: "partida", "pt-BR": "jogo" };
+
+/** One save, live or backed up. */
+interface FoundSave {
+  /** `autosave012_1760000000`: the save and its time, unique even once the game reuses the name. */
+  id: string;
+  path: string;
+  size: number;
+  realTimeMs: number;
+  /** Missing for a copy that could not be read this time: its name still gives its time. */
+  header?: SaveHeader;
+}
+
+/** The file could not be read, which says nothing of what it holds: the next try may work. */
+class SaveNotReadError extends Error {}
+
+const saveId = (name: string, realTimeMs: number) => `${name}_${Math.floor(realTimeMs / 1000)}`;
+const baseName = (fileName: string) => fileName.replace(/\.whs$/i, "");
+
+async function readStart(io: Io, path: string, length?: number): Promise<Uint8Array> {
+  try {
+    return await io.readBytes(path, length);
+  } catch (error) {
+    throw new SaveNotReadError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** The bytes of a save, or an error when the game has put another in its place since it was found. */
+async function readSave(io: Io, save: FoundSave, length?: number): Promise<Uint8Array> {
+  const bytes = await readStart(io, save.path, length);
+  if (parseHeader(bytes).realTimeMs !== save.realTimeMs) throw new SaveNotReadError("Save replaced meanwhile");
+  return bytes;
+}
+
+async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
+  return (await io.exists(path)) ? io.listDir(path) : [];
+}
+
+const playlineOf = (characterId: string) => Number(PLAYLINE_DIR.exec(characterId)?.[1] ?? Number.NaN);
+
+/** `overrides` come from the user's config; `uiLanguage` names the parties and places. */
+export function createKingdomCome2Module(
+  paths: Pick<Io, "dataDir" | "homeDir">,
+  overrides: Record<string, string> = {},
+  uiLanguage: Language = FALLBACK_LANGUAGE,
+): GameModule {
+  const defaults = defaultSettings(paths);
+  const settings: KingdomCome2Settings = {
+    saveDir: overrides.saveDir?.trim() || defaults.saveDir,
+    gameDir: overrides.gameDir?.trim() || defaults.gameDir,
+    backupRoot: overrides.backupRoot?.trim() || defaults.backupRoot,
+  };
+
+  const gameDir = async (io: Io) => settings.gameDir || (await findSteamGame(io, STEAM_FOLDER, PROBE));
+
+  async function requiredGameDir(io: Io): Promise<string> {
+    const dir = await gameDir(io);
+    if (!dir) throw new Error("Kingdom Come: Deliverance II install folder not found");
+    return dir;
+  }
+
+  // Read once per module; a failure is tried again.
+  const textsByLanguage = new Map<Language, Promise<GameTexts>>();
+  function texts(io: Io, language: Language): Promise<GameTexts> {
+    let opened = textsByLanguage.get(language);
+    if (!opened) {
+      opened = requiredGameDir(io).then((dir) => GameTexts.open(io, dir, language));
+      opened.catch(() => textsByLanguage.delete(language));
+      textsByLanguage.set(language, opened);
+    }
+    return opened;
+  }
+
+  let world: Promise<Omit<GameFiles, "texts">> | null = null;
+  async function openWorld(io: Io): Promise<Omit<GameFiles, "texts">> {
+    const dataDir = joinPath(await requiredGameDir(io), "Data");
+    const scripts = new QuestScripts(await openArchive(io, dataDir, "Scripts.pak"));
+    // Without its rules, fewer roles have a name: nothing that stops a chronicle.
+    const rules = await openArchive(io, dataDir, "IPL_GameData.pak").catch((error: unknown) => {
+      warn("names", "Kingdom Come role rules not read", error);
+      return null;
+    });
+    const characters = await Characters.read(await openArchive(io, dataDir, "Tables.pak"), rules);
+    if (!rules) world = null; // tried again next time
+    return { scripts, characters };
+  }
+
+  async function gameFiles(io: Io, language: Language): Promise<GameFiles> {
+    if (!world) {
+      world = openWorld(io);
+      world.catch(() => (world = null));
+    }
+    return { ...(await world), texts: await texts(io, language) };
+  }
+
+  /** Runs `use` on the game's files; after a failure they are opened again: the game may have been updated. */
+  async function withGameFiles<T>(io: Io, language: Language, use: (files: GameFiles) => Promise<T>): Promise<T> {
+    try {
+      return await use(await gameFiles(io, language));
+    } catch (error) {
+      world = null;
+      textsByLanguage.clear();
+      throw error;
+    }
+  }
+
+  // A save never changes under the same path and time.
+  const headers = new Map<string, SaveHeader>();
+  async function headerOf(io: Io, path: string, entry: DirEntry): Promise<SaveHeader> {
+    const key = `${path}|${entry.mtimeMs}|${entry.size}`;
+    let header = headers.get(key);
+    if (!header) headers.set(key, (header = parseHeader(await readStart(io, path, HEADER_BYTES))));
+    return header;
+  }
+
+  async function findSave(io: Io, dir: string, entry: DirEntry): Promise<FoundSave | null> {
+    const path = joinPath(dir, entry.name);
+    const [, copyName, copySeconds] = BACKUP_SAVE.exec(entry.name) ?? [];
+    try {
+      const header = await headerOf(io, path, entry);
+      const { realTimeMs } = header;
+      return { id: saveId(copyName ?? baseName(entry.name), realTimeMs), path, size: entry.size, realTimeMs, header };
+    } catch (error) {
+      warn("saves", "Kingdom Come save not read", error, path);
+      // Left out, it would change the episode it belongs to.
+      if (!copyName || !(error instanceof SaveNotReadError)) return null;
+      return { id: baseName(entry.name), path, size: entry.size, realTimeMs: Number(copySeconds) * 1000 };
+    }
+  }
+
+  const saveEntries = async (io: Io, dir: string, pattern: RegExp) =>
+    (await listDirSafe(io, dir)).filter((e) => !e.isDir && pattern.test(e.name));
+
+  async function savesIn(io: Io, dir: string, pattern: RegExp): Promise<FoundSave[]> {
+    const found = await Promise.all((await saveEntries(io, dir, pattern)).map((entry) => findSave(io, dir, entry)));
+    return found.filter((save) => save !== null);
+  }
+
+  /** Name of a live save's copy. One not understood is copied too, under the time of its file: the game will delete it. */
+  async function copyNameOf(entry: DirEntry, header: Promise<SaveHeader>): Promise<string> {
+    const time = await header.then(
+      ({ realTimeMs }) => realTimeMs,
+      (error: unknown) => {
+        if (error instanceof SaveNotReadError) throw error;
+        return entry.mtimeMs;
+      },
+    );
+    return `${saveId(baseName(entry.name), time)}.whs`;
+  }
+
+  /** Name of the copy to make of a live save; null when there is one, or when the file cannot be read now. */
+  async function missingCopy(io: Io, path: string, entry: DirEntry, existing: Map<string, number>): Promise<string | null> {
+    try {
+      if (existing.get(await copyNameOf(entry, headerOf(io, path, entry))) === entry.size) return null;
+      // Read again: the game may have put another save under this name since the listing.
+      return await copyNameOf(entry, readStart(io, path, HEADER_BYTES).then(parseHeader));
+    } catch (error) {
+      warn("saves", "Kingdom Come save not read", error, path);
+      return null;
+    }
+  }
+
+  const liveDirOf = (playline: string) => joinPath(settings.saveDir, playline);
+  const backupDirOf = (playline: string) => joinPath(settings.backupRoot, playline);
+
+  async function playlines(io: Io, root: string): Promise<string[]> {
+    return (await listDirSafe(io, root)).filter((e) => e.isDir && PLAYLINE_DIR.test(e.name)).map((e) => e.name);
+  }
+
+  /** Every save of a playthrough, backed up or still live, oldest first. */
+  async function allSaves(io: Io, playline: string): Promise<FoundSave[]> {
+    if (!PLAYLINE_DIR.test(playline)) return [];
+    const found = new Map<string, FoundSave>();
+    for (const save of await savesIn(io, backupDirOf(playline), BACKUP_SAVE)) found.set(save.id, save);
+    for (const save of await savesIn(io, liveDirOf(playline), LIVE_SAVE)) {
+      const copy = found.get(save.id);
+      // A copy of another size was cut short.
+      if (!copy?.header || copy.size !== save.size) found.set(save.id, save);
+    }
+    return [...found.values()].sort((a, b) => a.realTimeMs - b.realTimeMs);
+  }
+
+  const intern = createIntern();
+  const trees = new Map<string, Promise<QuestTree>>();
+  function questTree(io: Io, playline: string, save: FoundSave): Promise<QuestTree> {
+    const key = `${playline}/${save.id}`;
+    let tree = trees.get(key);
+    if (!tree) {
+      tree = readQuestTree((length) => readSave(io, save, length), intern);
+      tree.catch(() => trees.delete(key));
+      trees.set(key, tree);
+    }
+    return tree;
+  }
+
+  /**
+   * Runs `read` on each of the wanted saves; those it cannot read are left out, with a
+   * warning. `retry` has those whose file could not be read this time.
+   */
+  async function readEach<T>(
+    io: Io,
+    characterId: string,
+    saveFiles: string[],
+    read: (save: FoundSave) => Promise<T>,
+  ): Promise<{ results: Map<string, T>; retry: Set<string> }> {
+    const wanted = new Set(saveFiles);
+    const results = new Map<string, T>();
+    const retry = new Set<string>();
+    for (const save of (await allSaves(io, characterId)).filter((s) => wanted.has(s.id))) {
+      try {
+        results.set(save.id, await read(save));
+      } catch (error) {
+        warn("saves", "Kingdom Come save not read", error, save.path);
+        if (error instanceof SaveNotReadError) retry.add(save.id);
+      }
+    }
+    return { results, retry };
+  }
+
+  /** Names of the places of these saves. Optional: without the game's texts, none. */
+  async function placeNames(io: Io, saves: FoundSave[], language: Language): Promise<Map<string, string>> {
+    const keys = saves.flatMap(({ header }) => (PLACE_KEY.test(header?.locationKey ?? "") ? (header?.locationKey ?? []) : []));
+    try {
+      return await (await texts(io, language)).find("text_ui_quest.xml", keys);
+    } catch (error) {
+      warn("names", "Kingdom Come place names not read", error);
+      textsByLanguage.delete(language);
+      return new Map();
+    }
+  }
+
+  async function summary(io: Io, playline: string, saves: FoundSave[]): Promise<CharacterSummary> {
+    const { header, realTimeMs } = saves[saves.length - 1];
+    const places = await placeNames(io, saves.slice(-1), uiLanguage);
+    return {
+      id: playline,
+      name: `${HERO} — ${PLAYTHROUGH_WORD[uiLanguage]} ${playlineOf(playline) + 1}`,
+      location: places.get(header?.locationKey ?? ""),
+      lastPlayedMs: realTimeMs,
+      saveCount: saves.length,
+    };
+  }
+
+  /** The dialogue played up to each save; null when the game's files cannot be read. */
+  async function histories(
+    io: Io,
+    read: Map<string, QuestTree>,
+    language: Language,
+  ): Promise<Map<string, DialogueEntry[]> | null> {
+    try {
+      const entries = await withGameFiles(io, language, (files) => dialogueEntries(files, [...read.values()]));
+      const historyOf = (tree: QuestTree) =>
+        tree.sequences.flatMap(({ dialog, name }) => entries.get(`${dialog}/${name}`) ?? []);
+      return new Map([...read].map(([file, tree]) => [file, historyOf(tree)]));
+    } catch (error) {
+      warn("texts", "Kingdom Come game files not read: no dialogue", error);
+      return null;
+    }
+  }
+
+  return {
+    id: KINGDOM_COME_2_ID,
+    name: "Kingdom Come: Deliverance II",
+    tagline: {
+      fr: "Les conversations, les quêtes et le journal de Henry",
+      en: "Henry's conversations, quests and journal",
+      "zh-CN": "亨利的对话、任务与日志",
+      ru: "Разговоры, задания и журнал Индржиха",
+      es: "Las conversaciones, las misiones y el diario de Henry",
+      "pt-BR": "As conversas, as missões e o diário de Henry",
+    },
+    settingFields: settingFields(defaults),
+    async resolveFolders(io) {
+      return { ...settings, gameDir: await gameDir(io) };
+    },
+    processNames: [EXE],
+    steamAppIds: [STEAM_APP_ID],
+    async installDir(io) {
+      const dir = await gameDir(io);
+      if (!dir) return null;
+      // The folder of the executable is named after the build, which differs between stores.
+      for (const build of await listDirSafe(io, joinPath(dir, "Bin"))) {
+        const exeDir = joinPath(dir, "Bin", build.name);
+        if (build.isDir && (await io.exists(joinPath(exeDir, EXE)))) return exeDir;
+      }
+      return dir;
+    },
+
+    async detect(io) {
+      return (await playlines(io, settings.saveDir)).length > 0 || (await gameDir(io)) !== null;
+    },
+
+    async backupFolders(io) {
+      return (await playlines(io, settings.backupRoot)).map(backupDirOf);
+    },
+
+    async listCharacters(io) {
+      const found = new Set([...(await playlines(io, settings.backupRoot)), ...(await playlines(io, settings.saveDir))]);
+      const characters: CharacterSummary[] = [];
+      for (const playline of found) {
+        const saves = await allSaves(io, playline);
+        if (saves.length > 0) characters.push(await summary(io, playline, saves));
+      }
+      return characters.sort((a, b) => b.lastPlayedMs - a.lastPlayedMs);
+    },
+
+    async backup(io, characterId): Promise<BackupReport> {
+      const backupDir = backupDirOf(characterId);
+      const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
+      const now = Date.now();
+      let copied = 0;
+      let skipped = 0;
+      const liveDir = liveDirOf(characterId);
+      for (const entry of await saveEntries(io, liveDir, LIVE_SAVE)) {
+        const path = joinPath(liveDir, entry.name);
+        const copy = now - entry.mtimeMs > SETTLE_MS && (await missingCopy(io, path, entry, existing));
+        if (copy) {
+          await io.copyFile(path, joinPath(backupDir, copy));
+          copied++;
+        } else skipped++;
+      }
+      return { copied, skipped, backupDir };
+    },
+
+    async loadCharacter(io, characterId, language = FALLBACK_LANGUAGE): Promise<CharacterData> {
+      const found = await allSaves(io, characterId);
+      if (found.length === 0) throw new AppError({ code: "noSaves", characterId });
+      const { results, retry } = await readEach(io, characterId, found.map((s) => s.id), (save) => questTree(io, characterId, save));
+      const historyBySave = (await histories(io, results, language)) ?? new Map<string, DialogueEntry[]>();
+      const places = await placeNames(io, found, language);
+      const saves: SaveInfo[] = found.map(({ id, realTimeMs, header }) => ({
+        file: id,
+        realTimeMs,
+        // Without its playtime, the core leaves the whole episode alone: the save may be the
+        // one that orders its dialogue.
+        playtimeSec: retry.has(id) ? undefined : header?.playtimeSec,
+        location: places.get(header?.locationKey ?? ""),
+        ...(historyBySave.has(id) ? {} : { isDialogueUnreadable: true }),
+      }));
+      return { character: await summary(io, characterId, found), saves, historyBySave };
+    },
+
+    async readProgress(io, characterId, saveFiles, language): Promise<Map<string, ProgressItem[]>> {
+      const { results } = await readEach(io, characterId, saveFiles, (save) => questTree(io, characterId, save));
+      return withGameFiles(io, language, async (files) => {
+        const progress = new Map<string, ProgressItem[]>();
+        for (const [id, tree] of results) progress.set(id, await progressItems(files, tree));
+        return progress;
+      });
+    },
+
+    async readJournals(io, characterId, saveFiles, language): Promise<Map<string, Quest[]>> {
+      const { results } = await readEach(io, characterId, saveFiles, async (save) => ({
+        tree: await questTree(io, characterId, save),
+        outcomes: readOutcomes(await readState(await readSave(io, save))),
+      }));
+      return withGameFiles(io, language, async (files) => {
+        const journals = new Map<string, Quest[]>();
+        for (const [id, { tree, outcomes }] of results) journals.set(id, await journal(files, tree, outcomes, language));
+        return journals;
+      });
+    },
+  };
+}

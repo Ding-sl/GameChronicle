@@ -5,6 +5,7 @@ import type { GameModule } from "../types";
 import { CONTROL_ID, createControlModule } from "./control";
 import { createCrimsonModule, CRIMSON_ID } from "./crimson";
 import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
+import { createKingdomCome2Module, KINGDOM_COME_2_ID } from "./kingdomcome2";
 import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
 import { createSkyrimModule } from "./skyrim";
 
@@ -19,5 +20,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createCrimsonModule(io, config.gameSettings[CRIMSON_ID]),
     createGalacticRacerModule(io, config.gameSettings[GALACTIC_RACER_ID]),
     createMassEffectModule(io, config.gameSettings[MASS_EFFECT_ID], uiLanguage),
+    createKingdomCome2Module(io, config.gameSettings[KINGDOM_COME_2_ID], uiLanguage),
   ];
 }
