@@ -10,6 +10,8 @@ What changes for players, version by version. The numbers follow
   held, with the game's own lines, the quests, what Henry wrote in his journal and the places;
   the quests under way show in their panel. One playthrough per folder of saves. The game
   deletes its oldest automatic saves: the app copies those that are left, and tells them all.
+- In "Status", the cross that removes a task no longer ends up alone on the next line: it stays
+  beside "Add to tasks".
 
 ## 0.3.0 - 2026-12-19
 
