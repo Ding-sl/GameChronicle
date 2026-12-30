@@ -34,6 +34,7 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 | Crimson Desert | missions, quests, what Kliff learned | |
 | Star Wars Galactic Racer | conversations, acts, planets, runs | |
 | Mass Effect Legendary Edition | main missions, choices, squad, romances | |
+| Kingdom Come: Deliverance II | conversations, quests, Henry's journal, places | |
 
 What each game's saves leave out is in the [user guide](docs/user-guide.md#games). Yours is
 not listed? [Ask for it](../../issues/new/choose), or
