@@ -132,7 +132,7 @@ A session without a completed quest leaves no date: it is told with the next one
 ## Known gaps
 
 - What the player wears and carries is not told.
-- The save does not say how often a boss beat the player.
+- No count of the player's deaths was found in the save.
 - A scene stopped before its end is told up to its end.
 - A few speakers have no name in the game's texts: their lines are given to an unknown voice.
 - From the command line, there is no Oodle decompression: the episodes are marked as unreadable.
