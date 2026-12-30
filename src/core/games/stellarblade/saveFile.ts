@@ -1,0 +1,201 @@
+/**
+ * Stellar Blade's save (`StellarBladeSave00.sav`): quests with their dates, scenes played,
+ * achievements, camps, playtime, and the end of the run before a New Game+. See
+ * docs/stellar-blade.md.
+ */
+import { readGvas, type GvasProps, type GvasValue } from "../unreal/gvas";
+import { entryOf, isProps, listOf, optional, stringsOf, ticksToMs } from "../unreal/values";
+
+export const SAVE_CLASS = "/Script/SB.SBSaveGame";
+/** `EVAS` and a number, before the engine's own save. */
+const HEADER_SIZE = 8;
+const HEADER_MAGIC = "EVAS";
+const NO_NAME = "None";
+const IN_PROGRESS = /_Progress$/;
+/** Dates of the endings, one property for each; 0 for one that was not reached. */
+const ENDING = /^EndingTimeStamp_(.+)$/;
+const DOCUMENT = /^Ach_Album_Unlock_Item_/;
+
+export type QuestState = "active" | "completed" | "ended";
+
+export interface SavedQuest {
+  /** Internal name (`Quest_Sub_018`). */
+  id: string;
+  state: QuestState;
+  updatedAtMs: number;
+  /** Text keys of what is under way, for an active quest: its tasks, or the stage without them. */
+  objectives: string[];
+}
+
+/** What a run holds at one moment. */
+export interface RunState {
+  quests: SavedQuest[];
+  /** Scenes played for the first time in this run, in order. */
+  scenes: string[];
+  /** Achievements of the game's own workings (area entered, boss killed, document found), in order. */
+  milestones: string[];
+  /** Internal names of the camps found (`DED10_Camp_01`); when is not known. */
+  camps: string[];
+  /** Camp of the last rest. */
+  lastCamp?: string;
+  ending?: { id: string; atMs: number };
+}
+
+export interface StellarBladeSave {
+  savedAtMs: number;
+  /** Time played, New Game+ after New Game+. */
+  playtimeSec: number;
+  /** 0 for the first run, then the number of the New Game+. */
+  cycle: number;
+  /** When this run began: in seconds by the clock of the PC, whatever its time zone. */
+  run: number;
+  startedAtMs: number;
+  state: RunState;
+  /** The run before, as it ended; only in a New Game+. */
+  before?: RunState;
+}
+
+/** The game writes some dates in local time: `ms` is one, read as if it were UTC. */
+function localToUtcMs(ms: number): number {
+  const d = new Date(ms);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime();
+}
+
+function propsOf(props: GvasProps, name: string): GvasProps {
+  const value = optional(props, name);
+  if (!isProps(value)) throw new Error(`Stellar Blade save without ${name}`);
+  return value;
+}
+
+/** What the save files under its only player, in a map with one entry. */
+function ofPlayer(props: GvasProps, name: string): GvasProps {
+  const [entry] = listOf(props, name);
+  const value = Array.isArray(entry) ? entry[1] : undefined;
+  if (!isProps(value)) throw new Error(`Stellar Blade save without ${name}`);
+  return value;
+}
+
+/** Tasks under way of a stage under way; the stage itself when it lists none. */
+function objectivesOf(quest: GvasProps): string[] {
+  return listOf(quest, "QuestTaskGroupList")
+    .filter(isProps)
+    .filter((stage) => IN_PROGRESS.test(String(stage.TaskGroupState)))
+    .flatMap((stage) => {
+      const tasks = listOf(stage, "TaskInfoList")
+        .filter(isProps)
+        .flatMap((info) => listOf(info, "TaskList").filter(isProps))
+        .filter((task) => IN_PROGRESS.test(String(task.TaskState)))
+        .map((task) => String(task.TaskAlias));
+      return tasks.length > 0 ? tasks : [String(stage.TaskGroupAlias)];
+    });
+}
+
+function questsOf(data: GvasProps): SavedQuest[] {
+  const read = (list: string, state: QuestState) =>
+    listOf(data, list)
+      .filter(isProps)
+      .map((quest): SavedQuest => {
+        const updatedAt = optional(quest, "LastUpdateTimestamp");
+        return {
+          id: String(quest.QuestAlias),
+          state,
+          updatedAtMs: typeof updatedAt === "bigint" ? ticksToMs(updatedAt) : 0,
+          objectives: state === "active" ? objectivesOf(quest) : [],
+        };
+      });
+  return [...read("CompleteQuestList", "completed"), ...read("FailedQuestList", "ended"), ...read("ProgressQuestList", "active")];
+}
+
+function milestonesOf(data: GvasProps): string[] {
+  const done = listOf(data, "AchievementList")
+    .filter(isProps)
+    .filter((a) => a.bCompleted === true)
+    .map((a) => String(a.AchievementAlias));
+  return [...new Set(done)];
+}
+
+const CAMP = /^[A-Za-z]+\d+_Camp_/;
+const campsOf = (data: GvasProps) => [
+  ...new Set(
+    listOf(data, "RedDotArray")
+      .filter(isProps)
+      .map((dot) => String(dot.DotAlias))
+      .filter((name) => CAMP.test(name)),
+  ),
+];
+
+function endingOf(dates: [string, GvasValue][]): RunState["ending"] {
+  const reached = dates.flatMap(([name, at]) => {
+    const id = ENDING.exec(name)?.[1];
+    return id && typeof at === "bigint" && at > 0n ? [{ id, atMs: localToUtcMs(ticksToMs(at)) }] : [];
+  });
+  return reached.sort((a, b) => b.atMs - a.atMs)[0];
+}
+
+function lastCampOf(player: GvasProps): string | undefined {
+  const camp = optional(player, "SoundEventAlias");
+  return typeof camp === "string" && camp !== NO_NAME && camp !== "" ? camp : undefined;
+}
+
+/** The state of the run before, which the game keeps in a New Game+ under other names. */
+function stateBefore(base: GvasProps): RunState {
+  return {
+    quests: questsOf(propsOf(base, "QuestData")),
+    scenes: stringsOf(propsOf(base, "TheaterData"), "LevelSeqPlayingSet"),
+    milestones: milestonesOf(propsOf(base, "AchievementSaveData")),
+    camps: campsOf(propsOf(base, "UISaveData")),
+    lastCamp: lastCampOf(propsOf(base, "ActorSaveData")),
+    ending: endingOf(Object.entries(base)),
+  };
+}
+
+/**
+ * What a run did itself. A New Game+ keeps the scenes and the documents of the run before;
+ * quests, camps, areas and bosses start over.
+ */
+export function withoutCarried(state: RunState, before: RunState | undefined): RunState {
+  if (!before) return state;
+  const scenes = new Set(before.scenes);
+  const milestones = new Set(before.milestones);
+  const isSameEnding = state.ending?.id === before.ending?.id && state.ending?.atMs === before.ending?.atMs;
+  return {
+    ...state,
+    scenes: state.scenes.filter((scene) => !scenes.has(scene)),
+    milestones: state.milestones.filter((m) => !DOCUMENT.test(m) || !milestones.has(m)),
+    ending: isSameEnding ? undefined : state.ending,
+  };
+}
+
+export function readSave(bytes: Uint8Array): StellarBladeSave {
+  if (new TextDecoder("latin1").decode(bytes.subarray(0, HEADER_MAGIC.length)) !== HEADER_MAGIC) throw new Error("Not a Stellar Blade save");
+  const { className, props } = readGvas(bytes.subarray(HEADER_SIZE));
+  if (className !== SAVE_CLASS) throw new Error(`Not a Stellar Blade save: ${className}`);
+  const numbers = optional(props, "DataMap_int32");
+  const dates = listOf(props, "DataMap_int64").filter((e): e is [string, GvasValue] => Array.isArray(e) && typeof e[0] === "string");
+  const savedAt = entryOf(dates, "DateTime");
+  const playtimeSec = entryOf(numbers, "PlayTime");
+  const startedAt = optional(props, "NewGameCreateTime");
+  if (typeof savedAt !== "bigint" || typeof playtimeSec !== "number" || typeof startedAt !== "bigint") {
+    throw new Error("Stellar Blade save without its dates or playtime");
+  }
+  const cycle = Number(entryOf(numbers, "NewGamePlusPlayCount") ?? 0);
+  const before = cycle > 0 ? stateBefore(propsOf(props, "NewGamePlusBaseData")) : undefined;
+  const state: RunState = {
+    quests: questsOf(ofPlayer(props, "DataMap_SBQuest")),
+    scenes: stringsOf(propsOf(props, "TheaterStorage"), "LevelSeqPlayingSet"),
+    milestones: milestonesOf(propsOf(props, "SBAchievement")),
+    camps: campsOf(propsOf(props, "UIStorage")),
+    lastCamp: lastCampOf(ofPlayer(props, "DataMap_SBActor")),
+    ending: endingOf(dates),
+  };
+  const startedAtLocalMs = ticksToMs(startedAt);
+  return {
+    savedAtMs: ticksToMs(savedAt),
+    playtimeSec,
+    cycle,
+    run: Math.floor(startedAtLocalMs / 1000),
+    startedAtMs: localToUtcMs(startedAtLocalMs),
+    state: withoutCarried(state, before),
+    before,
+  };
+}

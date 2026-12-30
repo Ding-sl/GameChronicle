@@ -26,7 +26,7 @@ by name or by last played. Choosing a game opens its page beside the list of the
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
-Kingdom Come, a save slot or its New Game+ in Mortal Shell II), the last one chosen
+Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade), the last one chosen
 being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -158,6 +158,7 @@ never in the files below.
 | Mass Effect backups | `%APPDATA%\dev.local.gamechronicle\backups\mass-effect-legendary-edition\ME<n>-<career>\` (default; see `backupRoot`) |
 | Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
 | Mortal Shell II backups | `%APPDATA%\dev.local.gamechronicle\backups\mortal-shell-2\slot-<n>\` (default; see `backupRoot`) |
+| Stellar Blade backups | `%APPDATA%\dev.local.gamechronicle\backups\stellar-blade\run-<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -199,6 +200,11 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\AppData\\Local\\MortalShell2\\Saved\\SaveGames",
       "gameDir": "D:\\Games\\Mortal Shell II",
       "backupRoot": "D:\\Backups\\Mortal Shell II"
+    },
+    "stellar-blade": {
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\SB\\Saved\\SaveGames",
+      "gameDir": "D:\\Games\\StellarBlade",
+      "backupRoot": "D:\\Backups\\Stellar Blade"
     }
   }
 }
@@ -219,4 +225,6 @@ found through Steam or Windows. For Kingdom Come: Deliverance II, `saveDir` defa
 `%USERPROFILE%\Saved Games\kingdomcome2\saves` and `gameDir` (the folder holding `Data` and
 `Localization`) is found through Steam. For Mortal Shell II, `saveDir` defaults to
 `%LOCALAPPDATA%\MortalShell2\Saved\SaveGames` and `gameDir` (the folder holding
-`MortalShell2.exe`) is found through Steam or Windows.
+`MortalShell2.exe`) is found through Steam or Windows. For Stellar Blade, `saveDir` defaults to
+`%LOCALAPPDATA%\SB\Saved\SaveGames` and `gameDir` (the folder holding `SB.exe`) is found
+through Steam or Windows.

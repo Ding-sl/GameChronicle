@@ -1,0 +1,140 @@
+# Stellar Blade
+
+What the module in `src/core/games/stellarblade/` reads, and how. Formats were worked out in
+December 2026 from the game's own files (Unreal Engine 4.26); no code from other tools was
+used.
+
+## Sources
+
+| Source | Content | Used for |
+| --- | --- | --- |
+| Save `StellarBladeSave00.sav` | quests with their dates, scenes played, achievements, camps, playtime | everything |
+| Scene assets (IoStore archives) | the lines of each scene, who says them and when | dialogue |
+| `Game.locres` (`.pak` archive) | the game's texts in each language | everything above, in the writing language |
+
+The game overwrites its save as the player goes and keeps the state before it in `Backup`. Further
+back, the save itself tells a lot: see
+[Sessions before the first copy](#sessions-before-the-first-copy).
+
+## Saves
+
+`%LOCALAPPDATA%\SB\Saved\SaveGames\<account>\` holds `StellarBladeSave00.sav` and
+`Backup\StellarBladeSave00_Old.sav`; `StellarBladeSetting.sav` is not read. A save is `EVAS`, a
+number (u32), then a GVAS file of class `/Script/SB.SBSaveGame`, read as described in
+[unreal-engine.md](unreal-engine.md#saves).
+
+| Property | Content |
+| --- | --- |
+| `DataMap_int64`, `DateTime` | when the save was made (UTC) |
+| `DataMap_int64`, `EndingTimeStamp_<ending>` | when each ending was reached (local time), 0 for the others |
+| `DataMap_int32`, `PlayTime` | playtime in seconds, New Game+ included |
+| `DataMap_int32`, `NewGamePlusPlayCount` | number of the New Game+; 0 in the first run |
+| `NewGameCreateTime` | when the run began (local time): what tells one run from another |
+| `DataMap_SBQuest` | quests completed, failed and under way, with the date of their last change; stages and tasks with their state |
+| `TheaterStorage`, `LevelSeqPlayingSet` | internal names of the scenes played, in the order of the first time |
+| `SBAchievement`, `AchievementList` | what the game counts, in the order it happened |
+| `UIStorage`, `RedDotArray` | among other things, the camps found (`DED10_Camp_01`) |
+| `DataMap_SBActor`, `SoundEventAlias` | the camp of the last rest: the place of the episode |
+| `NewGamePlusBaseData` | in a New Game+, the end of the run before, under other names |
+
+In the achievement list:
+
+- `Complete_Quest_<quest>`: a main or side quest completed;
+- `Kill_Character_<zone>_M_<enemy>`, sometimes with a number: the first of a kind of enemy killed there;
+- `<region>_<area>_EnterZoneTrigger` or `_EnterZone`: an area entered;
+- `Ach_Album_Unlock_Item_<document>`: a document found.
+
+A property that is absent has its default value. One that is there and cannot be read makes the
+whole save unreadable, rather than counting less.
+
+## Scenes
+
+`SB\Content\Paks` holds `.pak` archives for the texts and IoStore archives for the assets
+([unreal-engine.md](unreal-engine.md#archives)). They are neither encrypted nor signed. A scene of
+the save is the asset of that name under `GameDesign`; there may be several, one of which
+refers to the other.
+
+In an asset (`scenes.ts`), each line is a text key (`Seq_…`, after its length), closely preceded
+by the key of the speaker's name (`Seq_Actor_…`) and followed by its start and its end: a byte 1
+and an i32, then a byte 0 or 1 and an i32, in ticks of 1/24,000 of a second. Neither the
+order of the file nor the number in the key is the order of the scene: the start is.
+
+- A scene also has the lines of the scenes its asset refers to, but for the transitions shared by many
+  (`Common`).
+- Scenes named `TS_*` and `*_QTE_Fail` or `*_QTE_Success` are the ways a scene can go on. They are
+  told only when the save lists them: so are the player's choices.
+
+The lines are read once from the archives, then kept in `cache/stellar-blade-scenes.json` of the
+app's data, until an archive changes.
+
+### Which scenes are told
+
+The story and the quests: films, conversations, talks at the camps, what is said during a quest. Left
+out (`story.ts`):
+
+- spawns, gestures, turns of a fight, the greetings and set phrases of shops and passers-by;
+- a scene of a single line outside films, conversations and quests: called out in passing.
+
+A line that several scenes share is told once, with the first. EVE's lines are marked
+`(the player's character)`; only those of a choice are given as the player's own words.
+
+## Episodes
+
+`story.ts` turns a state into progress items:
+
+- each quest completed, or ended without being completed, with the game's own summary. One
+  main quest has a summary but no title;
+- each boss defeated: an enemy whose name the game files as a boss's (`Char_M_<enemy>_Name`).
+  A boss met again in another area is said so;
+- each area entered that has a name (`StringTable_Activity`), and the city. The places a boss waits
+  in are left out: they have its name;
+- each camp found, when it was found after the oldest save known;
+- each document found, by its title. Door codes, filed with them, are left out;
+- the ending chosen, with the game's own text.
+
+The quests with a title make the quest journal, with the tasks under way.
+
+## Sessions before the first copy
+
+The save dates its quests and keeps its scenes and its achievements in order, so what was played
+before the oldest save known is not one prologue: `pastSessions.ts` cuts it into sessions.
+
+1. The completed quests are sorted by date. Three hours without one start another session.
+2. Each quest is found in the list of scenes, by the scene that ends it for the main quests and by its
+   name in the scenes for the others, and in the achievements by `Complete_Quest_<quest>`.
+3. Each session takes both lists up to the last of its quests. What comes between two sessions goes to
+   the later one. A scene of a quest seen long after it does not count: the largest set of
+   quests that follow the order of the sessions is kept, and the others are placed by
+   their scenes before the later sessions.
+
+These states are saves worked out from the real one. Their playtime is not known, nor that of the
+session the oldest save was made in: these episodes have none, and only the order counts. When
+the camps were found is not known either: those of the oldest save are in no episode.
+
+A session without a completed quest leaves no date: it is told with the next one.
+
+## Runs
+
+- A partie is a run: `run-<seconds>`, from the time it began. A New Game+ replaces the run before in the
+  same file and is another partie (`runs.ts`).
+- A New Game+ keeps the scenes and the documents of the run before, which are taken off: only scenes
+  never seen before are told. Its quests, bosses, areas and camps start over.
+- The end of the run before is in the save of the New Game+: it is added after the last save known of
+  that run, with the ending.
+- When no save of the first run is left, it is read from there as a whole, as
+  `run-<seconds of the New Game+>-before`. Of a later run, what the ones before it did
+  could not be told apart: it is left out.
+- Playtime is counted from the last save known of the run before, or from the beginning of the run when
+  its first save was made in the hours that followed. Without either, it is not given.
+- The app's copies are `<backupRoot>\<partie>\<seconds>-StellarBladeSave.sav`, `<seconds>` being the
+  time written in the save.
+
+## Known gaps
+
+- What the player wears and carries is not told.
+- The save does not say how often a boss beat the player.
+- A scene stopped before its end is told up to its end.
+- A few speakers have no name in the game's texts: their lines are given to an unknown voice.
+- From the command line, there is no Oodle decompression: the episodes are marked as unreadable.
+- A game update may change the save or archive formats; the readers then fail, and the episodes
+  wait until the module is fixed.
