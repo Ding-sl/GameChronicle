@@ -3,7 +3,7 @@ import { readGvas } from "../src/core/games/unreal/gvas";
 import { readLocres } from "../src/core/games/unreal/locres";
 import { readPakFile, readPakIndex } from "../src/core/games/unreal/pak";
 import { filesIo } from "./skyrimFixtures";
-import { copyBlocks, gvasFile, int, locresFile, pakFile, props, structs, tag, Writer } from "./unrealFixtures";
+import { binaryStruct, copyBlocks, gvasFile, int, locresFile, pakFile, props, structs, tag, Writer } from "./unrealFixtures";
 
 describe("Unreal Engine files", () => {
   it("reads the properties of a save, nested ones included", () => {
@@ -12,8 +12,10 @@ describe("Unreal Engine files", () => {
       tag("Name", ["StrProperty"], new Writer().fstring("Brynja").done()),
       structs("Trackers", "Tracker", [props(int("Count", 3)), props(int("Count", 5))]),
     );
-    expect(readGvas(gvasFile("/Script/Test.TestSave", body))).toEqual({
+    const file = gvasFile("/Script/Test.TestSave", body);
+    expect(readGvas(new Writer().bytes(file).zeros(5).done())).toEqual({
       className: "/Script/Test.TestSave",
+      end: file.length,
       props: { Level: 12, Name: "Brynja", Trackers: [{ Count: 3 }, { Count: 5 }] },
     });
   });
@@ -21,6 +23,21 @@ describe("Unreal Engine files", () => {
   it("skips a property of a type it does not know, and keeps the ones after it", () => {
     const body = props(tag("Odd", ["OddProperty"], new Writer().zeros(7).done()), int("Level", 12));
     expect(readGvas(gvasFile("/Script/Test.TestSave", body)).props).toEqual({ Odd: undefined, Level: 12 });
+  });
+
+  it("reads dates and tag lists, and skips the other binary structs", () => {
+    const body = props(
+      binaryStruct("SavedAt", "DateTime", new Writer().u64(638_000_000_000_000_000).done()),
+      binaryStruct("Tags", "GameplayTagContainer", new Writer().i32(2).fstring("Quest.One").fstring("Quest.Two").done()),
+      binaryStruct("Where", "Vector", new Writer().zeros(24).done()),
+      int("Level", 12),
+    );
+    expect(readGvas(gvasFile("/Script/Test.TestSave", body)).props).toEqual({
+      SavedAt: 638_000_000_000_000_000n,
+      Tags: ["Quest.One", "Quest.Two"],
+      Where: undefined,
+      Level: 12,
+    });
   });
 
   it("refuses a file that is not a save", () => {

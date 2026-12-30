@@ -65,6 +65,13 @@ export function tag(name: string, type: TypeName, value: Uint8Array): Uint8Array
   return w.i32(value.length).u8(0).bytes(value).done();
 }
 
+/** A property holding a struct in the engine's own binary form (flag 0x08). */
+export function binaryStruct(name: string, struct: string, value: Uint8Array): Uint8Array {
+  const w = new Writer().fstring(name);
+  writeType(w, ["StructProperty", [struct]]);
+  return w.i32(value.length).u8(0x08).bytes(value).done();
+}
+
 export const props = (...tags: Uint8Array[]) => {
   const w = new Writer();
   for (const t of tags) w.bytes(t);

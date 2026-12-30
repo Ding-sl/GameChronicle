@@ -3,7 +3,10 @@
  * type names (UE 5.4 and later). Only reads. See docs/unreal-engine.md.
  */
 
-/** Byte arrays stay raw (`Uint8Array`): the game nests whole structures in them. */
+/**
+ * Byte arrays stay raw (`Uint8Array`): the game nests whole structures in them. Dates are
+ * ticks of 100 ns since the year 1.
+ */
 export type GvasValue = number | bigint | boolean | string | Uint8Array | GvasValue[] | GvasProps | undefined;
 export interface GvasProps {
   [name: string]: GvasValue;
@@ -19,7 +22,6 @@ const MAGIC = "GVAS";
 /** Native structs serialized as fixed-size binary, by size. */
 const NATIVE_STRUCTS: Record<string, number> = {
   Guid: 16,
-  DateTime: 8,
   Timespan: 8,
   Vector: 24,
   Rotator: 24,
@@ -98,6 +100,8 @@ export class Reader {
 export interface GvasFile {
   className: string;
   props: GvasProps;
+  /** Where the properties end: a game may write data of its own after them. */
+  end: number;
 }
 
 export function readGvas(bytes: Uint8Array): GvasFile {
@@ -114,7 +118,8 @@ export function readGvas(bytes: Uint8Array): GvasFile {
   r.take(customVersions * 20);
   const className = r.fstring();
   r.u8(); // flag written after the class name since UE 5.5
-  return { className, props: readProps(r) };
+  const props = readProps(r);
+  return { className, props, end: r.pos };
 }
 
 /** Tagged properties up to `None`. */
@@ -134,10 +139,10 @@ export function readProps(r: Reader): GvasProps {
     if (size < 0 || start + size > r.bytes.length) throw new Error(`GVAS property of a wrong size at ${start}`);
     const key = index ? `${name}[${index}]` : name;
     if (type.name === "BoolProperty") props[key] = (flags & FLAG_BOOL_TRUE) !== 0;
-    else if (flags & FLAG_BINARY && type.name === "StructProperty") props[key] = undefined;
     else {
       try {
-        props[key] = readValue(r, type);
+        props[key] =
+          flags & FLAG_BINARY && type.name === "StructProperty" ? readBinaryStruct(r, type) : readValue(r, type);
       } catch {
         // A type this reader does not know, or a malformed value: the size given by the tag
         // skips it. The property is there without a value, for who needs it to tell.
@@ -145,6 +150,22 @@ export function readProps(r: Reader): GvasProps {
       }
     }
     r.pos = start + size;
+  }
+}
+
+/** A struct the engine writes in its own way; undefined for those no module needs. */
+function readBinaryStruct(r: Reader, type: TypeName): GvasValue {
+  switch (type.params[0]?.name) {
+    case "DateTime":
+      return r.i64();
+    case "GameplayTagContainer": {
+      const count = r.count();
+      const tags: string[] = [];
+      for (let i = 0; i < count; i++) tags.push(r.fstring());
+      return tags;
+    }
+    default:
+      return undefined;
   }
 }
 
@@ -187,6 +208,7 @@ function readValue(r: Reader, type: TypeName): GvasValue {
     }
     case "StructProperty": {
       const struct = type.params[0]?.name ?? "";
+      if (struct === "DateTime") return r.i64();
       if (struct in NATIVE_STRUCTS) {
         r.take(NATIVE_STRUCTS[struct]);
         return undefined;
