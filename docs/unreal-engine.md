@@ -17,7 +17,8 @@ and gameplay tag containers (a count, then the tags) are read.
 
 A game can write data of its own after the properties, or nest whole structures in byte
 arrays: `readGvas` says where the properties end, and `Reader` and `readProps` are there for
-the module to read the rest.
+the module to read the rest. `values.ts` gets at the values read: a missing one has its default
+value, one that could not be read, or is of another type than expected, is an error.
 
 Unreal Engine 4 writes save version 2: no UE5 package version, and no byte after the class name.
 Its tags are shorter: name, type, value size (i32), array index (i32), then what the type
