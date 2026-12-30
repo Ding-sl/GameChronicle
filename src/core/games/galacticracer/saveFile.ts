@@ -2,7 +2,7 @@
  * Star Wars Galactic Racer's profile save (`GriffinSave.<n>.sav`): the conversations played,
  * the act reached, the runs and the planets raced on. See docs/galactic-racer.md.
  */
-import { Reader, readGvas, readProps, type GvasProps, type GvasValue } from "./gvas";
+import { Reader, readGvas, readProps, type GvasProps, type GvasValue } from "../unreal/gvas";
 
 export const PROFILE_CLASS = "/Script/Griffin.CampaignMetaSaveData";
 

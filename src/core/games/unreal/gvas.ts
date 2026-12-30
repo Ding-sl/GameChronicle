@@ -1,10 +1,12 @@
 /**
- * Reader for Unreal Engine 5 save files (GVAS) as Star Wars Galactic Racer writes them:
- * save version 3, property tags with complete type names (UE 5.4 and later). Only reads.
- * See docs/galactic-racer.md.
+ * Reader for Unreal Engine 5 save files (GVAS): save version 3, property tags with complete
+ * type names (UE 5.4 and later). Only reads. See docs/unreal-engine.md.
  */
 
-/** Byte arrays stay raw (`Uint8Array`): the game nests whole structures in them. */
+/**
+ * Byte arrays stay raw (`Uint8Array`): the game nests whole structures in them. Dates are
+ * ticks of 100 ns since the year 1.
+ */
 export type GvasValue = number | bigint | boolean | string | Uint8Array | GvasValue[] | GvasProps | undefined;
 export interface GvasProps {
   [name: string]: GvasValue;
@@ -20,7 +22,6 @@ const MAGIC = "GVAS";
 /** Native structs serialized as fixed-size binary, by size. */
 const NATIVE_STRUCTS: Record<string, number> = {
   Guid: 16,
-  DateTime: 8,
   Timespan: 8,
   Vector: 24,
   Rotator: 24,
@@ -40,17 +41,19 @@ const FLAG_BINARY = 0x08;
 const FLAG_BOOL_TRUE = 0x10;
 const EXTENSION_OVERRIDE = 0x02;
 
+/** Reads forward from `pos`, never past `end`. */
 export class Reader {
   private readonly view: DataView;
   constructor(
     readonly bytes: Uint8Array,
     public pos = 0,
+    readonly end = bytes.length,
   ) {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
   private need(n: number): number {
-    if (n < 0 || this.pos + n > this.bytes.length) throw new Error(`GVAS read past the end at ${this.pos}`);
+    if (n < 0 || this.pos + n > this.end) throw new Error(`GVAS read past the end at ${this.pos}`);
     const at = this.pos;
     this.pos += n;
     return at;
@@ -99,6 +102,8 @@ export class Reader {
 export interface GvasFile {
   className: string;
   props: GvasProps;
+  /** Where the properties end: a game may write data of its own after them. */
+  end: number;
 }
 
 export function readGvas(bytes: Uint8Array): GvasFile {
@@ -115,7 +120,8 @@ export function readGvas(bytes: Uint8Array): GvasFile {
   r.take(customVersions * 20);
   const className = r.fstring();
   r.u8(); // flag written after the class name since UE 5.5
-  return { className, props: readProps(r) };
+  const props = readProps(r);
+  return { className, props, end: r.pos };
 }
 
 /** Tagged properties up to `None`. */
@@ -132,13 +138,15 @@ export function readProps(r: Reader): GvasProps {
     if (flags & FLAG_EXTENSIONS && r.u8() & EXTENSION_OVERRIDE) r.take(2);
     const start = r.pos;
     // A negative size would send the reader back, for ever.
-    if (size < 0 || start + size > r.bytes.length) throw new Error(`GVAS property of a wrong size at ${start}`);
+    if (size < 0 || start + size > r.end) throw new Error(`GVAS property of a wrong size at ${start}`);
     const key = index ? `${name}[${index}]` : name;
     if (type.name === "BoolProperty") props[key] = (flags & FLAG_BOOL_TRUE) !== 0;
-    else if (flags & FLAG_BINARY && type.name === "StructProperty") props[key] = undefined;
     else {
+      // A value cut short must fail, not go on with the bytes of the next property.
+      const value = new Reader(r.bytes, start, start + size);
       try {
-        props[key] = readValue(r, type);
+        props[key] =
+          flags & FLAG_BINARY && type.name === "StructProperty" ? readBinaryStruct(value, type) : readValue(value, type);
       } catch {
         // A type this reader does not know, or a malformed value: the size given by the tag
         // skips it. The property is there without a value, for who needs it to tell.
@@ -146,6 +154,22 @@ export function readProps(r: Reader): GvasProps {
       }
     }
     r.pos = start + size;
+  }
+}
+
+/** A struct the engine writes in its own way; undefined for those no module needs. */
+function readBinaryStruct(r: Reader, type: TypeName): GvasValue {
+  switch (type.params[0]?.name) {
+    case "DateTime":
+      return r.i64();
+    case "GameplayTagContainer": {
+      const count = r.count();
+      const tags: string[] = [];
+      for (let i = 0; i < count; i++) tags.push(r.fstring());
+      return tags;
+    }
+    default:
+      return undefined;
   }
 }
 
@@ -188,6 +212,7 @@ function readValue(r: Reader, type: TypeName): GvasValue {
     }
     case "StructProperty": {
       const struct = type.params[0]?.name ?? "";
+      if (struct === "DateTime") return r.i64();
       if (struct in NATIVE_STRUCTS) {
         r.take(NATIVE_STRUCTS[struct]);
         return undefined;

@@ -1,7 +1,7 @@
 /**
- * Reader for Unreal Engine `.pak` archives (versions 11 and 12, index not encrypted), as
- * Star Wars Galactic Racer ships them. Only the files asked for are read; Oodle blocks are
- * decompressed by `Io.decompressOodle`. See docs/galactic-racer.md.
+ * Reader for Unreal Engine `.pak` archives (versions 11 and 12, index not encrypted). Only
+ * the files asked for are read; Oodle blocks are decompressed by `Io.decompressOodle`. See
+ * docs/unreal-engine.md.
  */
 import type { Io, OodleBlock } from "../../io";
 import { Reader } from "./gvas";
