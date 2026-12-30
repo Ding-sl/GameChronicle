@@ -1,7 +1,6 @@
 /**
- * Reader for Unreal Engine 5 save files (GVAS) as Star Wars Galactic Racer writes them:
- * save version 3, property tags with complete type names (UE 5.4 and later). Only reads.
- * See docs/galactic-racer.md.
+ * Reader for Unreal Engine 5 save files (GVAS): save version 3, property tags with complete
+ * type names (UE 5.4 and later). Only reads. See docs/unreal-engine.md.
  */
 
 /** Byte arrays stay raw (`Uint8Array`): the game nests whole structures in them. */

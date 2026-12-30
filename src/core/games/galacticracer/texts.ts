@@ -4,8 +4,8 @@
  */
 import { joinPath, type Io } from "../../io";
 import type { Language } from "../../language";
-import { readLocres, type LocresTexts } from "./locres";
-import { readPakFile, readPakIndex } from "./pak";
+import { readLocres, type LocresTexts } from "../unreal/locres";
+import { readPakFile, readPakIndex } from "../unreal/pak";
 
 /** The game's folder for each writing language; it has no Russian texts, English stands in. */
 export const GAME_LOCALE: Record<Language, string> = {

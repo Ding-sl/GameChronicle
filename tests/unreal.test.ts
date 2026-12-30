@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { readGvas } from "../src/core/games/unreal/gvas";
+import { readLocres } from "../src/core/games/unreal/locres";
+import { readPakFile, readPakIndex } from "../src/core/games/unreal/pak";
+import { filesIo } from "./skyrimFixtures";
+import { copyBlocks, gvasFile, int, locresFile, pakFile, props, structs, tag, Writer } from "./unrealFixtures";
+
+describe("Unreal Engine files", () => {
+  it("reads the properties of a save, nested ones included", () => {
+    const body = props(
+      int("Level", 12),
+      tag("Name", ["StrProperty"], new Writer().fstring("Brynja").done()),
+      structs("Trackers", "Tracker", [props(int("Count", 3)), props(int("Count", 5))]),
+    );
+    expect(readGvas(gvasFile("/Script/Test.TestSave", body))).toEqual({
+      className: "/Script/Test.TestSave",
+      props: { Level: 12, Name: "Brynja", Trackers: [{ Count: 3 }, { Count: 5 }] },
+    });
+  });
+
+  it("skips a property of a type it does not know, and keeps the ones after it", () => {
+    const body = props(tag("Odd", ["OddProperty"], new Writer().zeros(7).done()), int("Level", 12));
+    expect(readGvas(gvasFile("/Script/Test.TestSave", body)).props).toEqual({ Odd: undefined, Level: 12 });
+  });
+
+  it("refuses a file that is not a save", () => {
+    expect(() => readGvas(new TextEncoder().encode("not a save at all"))).toThrow(/Not a GVAS save/);
+  });
+
+  it("reads the texts of the namespaces asked for", () => {
+    const locres = locresFile({ Names: { Hero: "Brynja", Place: "Храм" }, Menus: { Unused: "Not kept" } });
+    const texts = readLocres(locres, new Set(["Names"]));
+    expect([...texts.keys()]).toEqual(["Names"]);
+    expect(Object.fromEntries(texts.get("Names")!)).toEqual({ Hero: "Brynja", Place: "Храм" });
+  });
+
+  it("reads stored and Oodle files from a pak", async () => {
+    const locres = locresFile({ CharacterText: { Promoter_Name: "Darius Pax" } });
+    const pak = pakFile([
+      { path: "Game/Content/Localization/Game/en/Game.locres", data: locres, oodleBlockSize: 64 },
+      { path: "Game/Content/Other/Readme.txt", data: new TextEncoder().encode("stored") },
+    ]);
+    const io = { ...filesIo({ "P:\\a.pak": pak }), decompressOodle: copyBlocks };
+    const index = await readPakIndex(io, "P:\\a.pak", pak.length, () => true);
+    expect(await readPakFile(io, index, "Game/Content/Localization/Game/en/Game.locres")).toEqual(locres);
+    expect(new TextDecoder().decode((await readPakFile(io, index, "game/content/other/readme.txt"))!)).toBe("stored");
+    expect(await readPakFile(io, index, "Game/Missing.txt")).toBeNull();
+    const withoutOodle = filesIo({ "P:\\a.pak": pak });
+    await expect(readPakFile(withoutOodle, index, "Game/Content/Localization/Game/en/Game.locres")).rejects.toThrow(/only available in the app/);
+  });
+});

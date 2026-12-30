@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createGalacticRacerModule } from "../src/core/games/galacticracer";
-import { readLocres } from "../src/core/games/galacticracer/locres";
-import { readPakFile, readPakIndex } from "../src/core/games/galacticracer/pak";
 import { dialogueEntries, progressItems } from "../src/core/games/galacticracer/progress";
 import { readProfile } from "../src/core/games/galacticracer/saveFile";
 import { gameTexts, NAMESPACES } from "../src/core/games/galacticracer/texts";
-import type { OodleBlock } from "../src/core/io";
+import { readLocres } from "../src/core/games/unreal/locres";
 import { formatTranscript } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
-import { locresFile, pakFile, profileFile, type ProfileFixture } from "./galacticRacerFixtures";
+import { profileFile, type ProfileFixture } from "./galacticRacerFixtures";
 import { filesIo } from "./skyrimFixtures";
+import { copyBlocks, locresFile, pakFile } from "./unrealFixtures";
 
 const TEXTS = {
   Dialogue: {
@@ -57,18 +56,6 @@ const PROFILE: ProfileFixture = {
   ],
   mysteries: ["MYST_106A_Rager_FavourSequence"],
 };
-
-/** A decompressor standing in for Oodle: the fixture's blocks are stored as they are. */
-async function copyBlocks(blocks: OodleBlock[]): Promise<Uint8Array> {
-  const out = new Uint8Array(blocks.reduce((sum, b) => sum + b.size, 0));
-  let at = 0;
-  for (const block of blocks) {
-    expect(block.data.length).toBe(block.size);
-    out.set(block.data, at);
-    at += block.size;
-  }
-  return out;
-}
 
 describe("Galactic Racer formats", () => {
   it("reads the profile: conversations, unlocks, act, runs, planets, encounters", () => {
@@ -122,21 +109,6 @@ describe("Galactic Racer formats", () => {
       [4, "Mechanic", "Go on, try it."],
     ]);
     expect(texts.conversation("VO.ML.Antagonist.Taunt04").map((l) => l.text)).toEqual(["Watch your back."]);
-  });
-
-  it("reads stored and Oodle files from a pak", async () => {
-    const locres = locresFile({ CharacterText: { Promoter_Name: "Darius Pax" } });
-    const pak = pakFile([
-      { path: "Griffin/Content/Localization/Game/en/Game.locres", data: locres, oodleBlockSize: 64 },
-      { path: "Griffin/Content/Other/Readme.txt", data: new TextEncoder().encode("stored") },
-    ]);
-    const io = { ...filesIo({ "P:\\a.pak": pak }), decompressOodle: copyBlocks };
-    const index = await readPakIndex(io, "P:\\a.pak", pak.length, () => true);
-    expect(await readPakFile(io, index, "Griffin/Content/Localization/Game/en/Game.locres")).toEqual(locres);
-    expect(new TextDecoder().decode((await readPakFile(io, index, "griffin/content/other/readme.txt"))!)).toBe("stored");
-    expect(await readPakFile(io, index, "Griffin/Missing.txt")).toBeNull();
-    const withoutOodle = filesIo({ "P:\\a.pak": pak });
-    await expect(readPakFile(withoutOodle, index, "Griffin/Content/Localization/Game/en/Game.locres")).rejects.toThrow(/only available in the app/);
   });
 });
 

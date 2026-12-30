@@ -22,12 +22,7 @@ player goes: its history exists only through the app's copies.
 `GriffinRun.0.6.sav` (the current run). The digits follow the save format's version; the
 module takes the newest file of each pattern.
 
-Both are GVAS files (`gvas.ts`): `GVAS`, save version 3, UE4 and UE5 package versions,
-engine version, branch, custom versions, the class name and one more byte, then tagged
-properties up to `None`. Each tag is the name, the complete type name as a tree (name,
-parameter count, parameters), the value size and a flag byte (array index, GUID,
-extensions, binary struct, boolean value), then the value. A value this reader does not
-know is skipped by its size.
+Both are GVAS files, read as described in [unreal-engine.md](unreal-engine.md#saves).
 
 The profile's top-level properties are byte arrays holding nested data:
 
@@ -53,31 +48,15 @@ The app's backup keeps every state of the profile as
 ## Archives
 
 `Griffin\Content\Paks\pakchunk0-Windows.pak` (the others are tried after it) is a pak of
-version 12, index not encrypted (`pak.ts`):
-
-- Footer, 221 bytes from the end: encryption GUID (16), encrypted index flag, magic
-  `0x5A6F12E1`, version, index offset and size (u64), hash (20), five compression method
-  names of 32 bytes (here `Oodle` first).
-- Index: mount point, entry count, path hash seed, an optional path hash index (offset,
-  size, hash), the full directory index (offset, size, hash), then the encoded entries.
-- Full directory index: folders, each with its files and the offset of their encoded
-  entry. An encoded entry packs in a u32 the block size (`(bits & 0x3F) << 11`, or a u32
-  after it when `0x3F`), the block count (`bits >> 6 & 0xFFFF`), the encrypted flag (bit
-  22), the method (`bits >> 23 & 0x3F`) and whether offset, size and compressed size fit
-  in 32 bits (bits 31, 30, 29); the numbers follow.
-- At the entry's offset, the data area repeats the entry: offset, size, size, method,
-  hash (48 bytes), then for compressed entries the block count and each block's start
-  and end, relative to the entry; then the encrypted flag and the block size. The blocks
-  follow.
+version 12, index not encrypted, read as described in
+[unreal-engine.md](unreal-engine.md#archives).
 
 The texts are `Griffin/Content/Localization/Game/<locale>/Game.locres`, compressed with
 Oodle (Kraken) in 64 KiB blocks. The game ships no Oodle library: the Rust command
 `oodle_decompress` decodes the blocks with the `oozextract` crate. Locales used: `fr`,
 `en`, `zh-Hans`, `es`, `pt-BR`; the game has no Russian, so Russian uses `en`.
 
-`Game.locres` is version 3 (`locres.ts`): magic, version, offset of the string table,
-entry count, then namespaces (hash, name, keys: hash, key, source hash, string index);
-the string table holds each string and its reference count.
+Namespaces of `Game.locres` ([unreal-engine.md](unreal-engine.md#texts)) that are used:
 
 | Namespace | Keys used |
 | --- | --- |

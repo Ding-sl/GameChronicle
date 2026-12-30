@@ -1,6 +1,6 @@
 /**
  * Reader for Unreal Engine localization files (`.locres`, versions 2 and 3): text by
- * namespace and key. See docs/galactic-racer.md.
+ * namespace and key. See docs/unreal-engine.md.
  */
 import { Reader } from "./gvas";
 
