@@ -1,0 +1,365 @@
+import { describe, expect, it } from "vitest";
+import { createMortalShell2Module } from "../src/core/games/mortalshell2";
+import { certainNodes, readDialogue } from "../src/core/games/mortalshell2/dialogues";
+import { loadGameData, namesByTag, plainText } from "../src/core/games/mortalshell2/gameData";
+import { openIoStore, readIoStoreFiles } from "../src/core/games/mortalshell2/ioStore";
+import { readPackage } from "../src/core/games/mortalshell2/package";
+import { readSave } from "../src/core/games/mortalshell2/saveFile";
+import { formatTranscript } from "../src/core/prompts";
+import { buildEpisodes } from "../src/core/timeline";
+import {
+  dialogueAsset,
+  gameFiles,
+  ioStore,
+  memoriesAsset,
+  recordAsset,
+  saveFile,
+  worldAsset,
+  type NodeFixture,
+  type SaveFixture,
+} from "./mortalShell2Fixtures";
+import { filesIo } from "./skyrimFixtures";
+import { copyBlocks, gvasFile, props } from "./unrealFixtures";
+
+const NPC = "ST_Core_NpcNames";
+const SHELLS = "ST_Core_Shells";
+const ARDEN = "CharacterId.Player.Shell.Arden";
+
+/** A guard met at a gate: two ways to answer, one of which records the gift. */
+const GATE: NodeFixture[] = [
+  { owner: "Gate Guard", speaker: [NPC, "GateGuard"], line: "Halt.", next: [1, 2] },
+  { owner: "Player", speaker: [SHELLS, "Arden"], line: "Take this.", next: [3], hasCondition: true },
+  { owner: "Player", speaker: [SHELLS, "Arden"], line: "Move.", next: [4] },
+  { owner: "Gate Guard", line: "A <Bold>gift</>?", next: [4], tags: ["Dialogue.GateGuard.GiftGiven"] },
+  { isProxy: true, next: [5] },
+  { owner: "Gate Guard", line: "Pass.", next: [6], tags: ["Dialogue.GateGuard.1stMeet"] },
+  {},
+];
+const HERMIT: NodeFixture[] = [{ owner: "Old Hermit", line: "Leave me.", next: [1], tags: ["Dialogue.Hermit.1stMeet"] }, {}];
+const SHARED = (line: string): NodeFixture[] => [{ owner: "Old Hermit", line, next: [1], tags: ["Dialogue.Hermit.Shared"] }, {}];
+
+const CONTENT = "MortalShell2/Content/Sparta";
+const ASSETS = {
+  [`${CONTENT}/Dialogue/Dialogues/Gate/Dlg_Gate_Greeting.uasset`]: dialogueAsset("Dlg_Gate_Greeting", GATE),
+  [`${CONTENT}/Dialogue/Dialogues/Hermit/Dlg_Hermit_Greeting.uasset`]: dialogueAsset("Dlg_Hermit_Greeting", HERMIT),
+  [`${CONTENT}/Dialogue/Dialogues/Hermit/Dlg_Hermit_DayA.uasset`]: dialogueAsset("Dlg_Hermit_DayA", SHARED("By day.")),
+  [`${CONTENT}/Dialogue/Dialogues/Hermit/Dlg_Hermit_NightB.uasset`]: dialogueAsset("Dlg_Hermit_NightB", SHARED("By night.")),
+  [`${CONTENT}/Characters/Bosses/CD_Warden.uasset`]: recordAsset(["CharacterId.Enemy.Boss.Warden"], "ST_Core_Bosses", "Warden"),
+  [`${CONTENT}/Items/Weapons/ID_Glaive.uasset`]: recordAsset(["Weapon.Melee.Glaive"], "ST_Core_Weapons", "Glaive"),
+  [`${CONTENT}/Items/Weapons/ID_Glaive_Memory.uasset`]: recordAsset(["Weapon.Melee.Glaive"], "ST_Core_Weapons", "OldGlaive"),
+  [`${CONTENT}/Items/Shells/ID_Arden.uasset`]: recordAsset([ARDEN], SHELLS, "Arden"),
+  [`${CONTENT}/Data/DT_ShellMemories.uasset`]: memoriesAsset([
+    { row: "TheOath_1", shell: ARDEN, title: "The Oath" },
+    { row: "TheOath_2", shell: ARDEN },
+  ]),
+  [`${CONTENT}/Maps/Core_Levels/L_Core_World_01.umap`]: worldAsset([
+    ["Area_Gate", "Gate"],
+    ["Area_Pond", "Pond"],
+  ]),
+  [`${CONTENT}/UI/Unused.uasset`]: new Uint8Array(700).fill(7),
+};
+const BROKEN_DIALOGUE = `${CONTENT}/Dialogue/Dialogues/Gate/Dlg_Gate_Broken.uasset`;
+const TEXTS = {
+  [NPC]: { GateGuard: "Osric", OldHermit: "The Hermit" },
+  [SHELLS]: { Arden: "Arden", ArdenSubname: "The Lost" },
+  ST_Core_Bosses: { Warden: "The Warden --" },
+  ST_Core_Weapons: { Glaive: "Rusted Glaive", OldGlaive: "Glaive of a memory" },
+  ST_LandingAreaNames: { Gate: "Northern Gate", Pond: "Still Pond" },
+};
+
+const GAME = "M:\\Mortal Shell II";
+const PAKS = `${GAME}\\MortalShell2\\Content\\Paks`;
+const SAVES = "S:\\SaveGames";
+const BACKUP = "B:\\backup";
+const T0 = Math.floor(Date.now() / 1000) - 3 * 24 * 3600;
+const HOUR = 3600;
+
+const FIRST: SaveFixture = {
+  savedAtSec: T0,
+  playtimeSec: 2 * HOUR,
+  deaths: 4,
+  level: 7,
+  storyTags: ["Dialogue.GateGuard.1stMeet", "CharacterId.Enemy.Boss.Warden", "Dialogue.Hermit.Shared", "Dialogue.Hermit.1stMeet"],
+  places: ["Area_Gate", "Area_Unnamed"],
+  equipment: ["Weapon.Melee.Glaive", ARDEN],
+  locked: ["Weapon.Melee.Unknown"],
+  memories: ["TheOath_1"],
+  respawnPlace: "Area_Gate",
+};
+const SECOND: SaveFixture = {
+  ...FIRST,
+  savedAtSec: T0 + 5 * HOUR,
+  playtimeSec: 4 * HOUR,
+  deaths: 6,
+  // The game took a tag back.
+  storyTags: [...FIRST.storyTags!.slice(1), "Dialogue.GateGuard.GiftGiven", "Character.Unlocked.Forge", "World.BridgeLowered"],
+  places: ["Area_Gate", "Area_Pond"],
+  cleansedPlaces: ["Area_Gate"],
+  memories: ["TheOath_1", "TheOath_2"],
+  respawnPlace: "Area_Pond",
+};
+/** The run after: some of the story starts over, the rest is kept. */
+const NEW_GAME_PLUS: SaveFixture = {
+  ...SECOND,
+  savedAtSec: T0 + 6 * HOUR,
+  playtimeSec: 4.5 * HOUR,
+  cycle: 1,
+  deaths: 7,
+  storyTags: ["Dialogue.Hermit.1stMeet", "Dialogue.GateGuard.1stMeet"],
+  places: ["Area_Gate"],
+  cleansedPlaces: undefined,
+  respawnPlace: "Area_Gate",
+};
+
+function setup(saves: Record<string, SaveFixture>, assets: Record<string, Uint8Array> = ASSETS) {
+  const io = filesIo({ ...gameFiles(PAKS, assets, TEXTS), [`${SAVES}\\Settings.sav`]: "other" });
+  const mtimes = new Map<string, number>();
+  const put = (name: string, save: SaveFixture) => {
+    io.files.set(`${SAVES}\\${name}`, saveFile(save));
+    mtimes.set(name, save.savedAtSec * 1000);
+  };
+  for (const [name, save] of Object.entries(saves)) put(name, save);
+  const listDir = io.listDir;
+  io.listDir = async (dir) => (await listDir(dir)).map((e) => ({ ...e, mtimeMs: mtimes.get(e.name) ?? e.mtimeMs }));
+  io.copyFile = async (src, dst) => void io.files.set(dst, io.files.get(src)!);
+  const full = Object.assign(io, { decompressOodle: copyBlocks });
+  const game = createMortalShell2Module(full, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP }, "en");
+  return { io: full, game, put, mtimes };
+}
+
+const fileOf = (save: SaveFixture, partie = "slot-0") => `${partie}_${save.savedAtSec}`;
+
+describe("Mortal Shell II formats", () => {
+  it("reads a save", () => {
+    expect(readSave(saveFile(FIRST))).toEqual({
+      savedAtMs: T0 * 1000,
+      playtimeSec: 2 * HOUR,
+      cycle: 0,
+      deaths: 4,
+      level: 7,
+      storyTags: FIRST.storyTags,
+      places: FIRST.places,
+      cleansedPlaces: [],
+      equipment: FIRST.equipment,
+      memories: FIRST.memories,
+      respawnPlace: "Area_Gate",
+    });
+  });
+
+  it("refuses a save of another class, or cut short", () => {
+    expect(() => readSave(gvasFile("/Script/Sparta.Other", props()))).toThrow(/Not a Mortal Shell II save/);
+    const bytes = saveFile(FIRST);
+    expect(() => readSave(bytes.subarray(0, bytes.length - 40))).toThrow();
+  });
+
+  it("reads the files asked for from an IoStore archive, over several blocks", async () => {
+    const files = {
+      "Game/A/One.uasset": Uint8Array.from({ length: 1000 }, (_, i) => i % 251),
+      "Game/A/B/Two.uasset": Uint8Array.of(1, 2, 3),
+      "Game/C/Three.uasset": new Uint8Array(300).fill(9),
+      "Game/C/Unused.uasset": new Uint8Array(10),
+    };
+    const { utoc, ucas } = ioStore(files);
+    const io = { ...filesIo({ "P:\\a.utoc": utoc, "P:\\a.ucas": ucas }), decompressOodle: copyBlocks };
+    const read = await readIoStoreFiles(io, await openIoStore(io, "P:\\a.utoc", (path) => !path.includes("Unused")));
+    const { "Game/C/Unused.uasset": _, ...wanted } = files;
+    expect(Object.fromEntries([...read].sort())).toEqual(Object.fromEntries(Object.entries(wanted).sort()));
+  });
+
+  it("refuses an encrypted archive", async () => {
+    const { utoc } = ioStore({ "Game/A.uasset": Uint8Array.of(1) }, { flags: 2 });
+    await expect(openIoStore(filesIo({ "P:\\a.utoc": utoc }), "P:\\a.utoc", () => true)).rejects.toThrow(/encrypted/);
+  });
+
+  it("removes the game's markup from a text", () => {
+    expect(plainText("The <Bold>Warden</>\r\n of the gate --")).toBe("The Warden of the gate");
+  });
+
+  it("leaves a tag without a name when records disagree", () => {
+    const records = [
+      recordAsset(["Weapon.A", "Weapon.B"], "ST_Core_Weapons", "First"),
+      recordAsset(["Weapon.A", "Weapon.C"], "ST_Core_Weapons", "Other"),
+      recordAsset(["Weapon.C"], "ST_Core_Weapons", "Own"),
+    ].map(readPackage);
+    const named = namesByTag(records, /^Weapon\./, new Set(["ST_Core_Weapons"]));
+    expect(Object.fromEntries([...named].map(([t, ref]) => [t, ref.key]))).toEqual({ "Weapon.B": "First", "Weapon.C": "Own" });
+  });
+});
+
+describe("Mortal Shell II dialogues", () => {
+  const read = (nodes: NodeFixture[]) => readDialogue("Dlg_Test", readPackage(dialogueAsset("Dlg_Test", nodes)));
+  const linesFor = (nodes: NodeFixture[], tag: string) => certainNodes(read(nodes), tag).flatMap((n) => n.line?.source ?? []);
+
+  it("reads who speaks, where each node leads and what it records", () => {
+    const { nodes, starts } = read(GATE);
+    expect(starts).toEqual([GATE.length]);
+    expect(nodes[GATE.length].next).toEqual([0]);
+    expect(nodes.slice(0, GATE.length).map((n) => [n.isPlayer ? "player" : n.owner, n.next, n.tags])).toEqual([
+      ["Gate Guard", [1, 2], []],
+      ["player", [3], []],
+      ["player", [4], []],
+      ["Gate Guard", [4], ["Dialogue.GateGuard.GiftGiven"]],
+      [undefined, [5], []],
+      ["Gate Guard", [6], ["Dialogue.GateGuard.1stMeet"]],
+      [undefined, [], []],
+    ]);
+  });
+
+  it("takes a shell's name in someone else's node for the player's answer", () => {
+    const [node] = read([{ owner: "Gate Guard", speaker: [SHELLS, "Arden"], line: "Well?", next: [1] }, {}]).nodes;
+    expect(node).toMatchObject({ isPlayer: true, owner: undefined });
+  });
+
+  it("keeps only the lines every path to the tag goes through", () => {
+    // Either answer leads to the last line: neither is certain.
+    expect(linesFor(GATE, "Dialogue.GateGuard.1stMeet")).toEqual(["Halt.", "Pass."]);
+    // The gift is only recorded after its answer.
+    expect(linesFor(GATE, "Dialogue.GateGuard.GiftGiven")).toEqual(["Halt.", "Take this.", "A <Bold>gift</>?", "Pass."]);
+    expect(linesFor(GATE, "Dialogue.GateGuard.Unknown")).toEqual([]);
+  });
+
+  it("does not take a loop for a line heard", () => {
+    const nodes: NodeFixture[] = [
+      { owner: "Gate Guard", line: "Again?", next: [1, 2] },
+      { owner: "Gate Guard", line: "I said no.", next: [0] },
+      { owner: "Gate Guard", line: "Fine.", next: [3], tags: ["Dialogue.Done"] },
+      {},
+    ];
+    expect(linesFor(nodes, "Dialogue.Done")).toEqual(["Again?", "Fine."]);
+  });
+
+  it("refuses a dialogue one link of which it cannot read, rather than taking lines for certain", () => {
+    const bytes = dialogueAsset("Dlg_Test", GATE);
+    // The first link to a node that is not the first one.
+    const at = bytes.findIndex((b, i) => b === 0x80 && bytes[i + 1] === 0x0f && bytes[i + 2] === 0x14);
+    const withTarget = bytes.slice();
+    withTarget[at + 3] = 200;
+    expect(() => readDialogue("Dlg_Test", readPackage(withTarget))).toThrow(/missing node/);
+    const withCondition = bytes.slice();
+    withCondition[at + 7] = 1;
+    expect(() => readDialogue("Dlg_Test", readPackage(withCondition))).toThrow(/links not read/);
+  });
+
+  it("keeps the names of a dialogue it cannot read", async () => {
+    const broken = worldAsset([["Dialogue.Hermit.1stMeet", "Unused"]]);
+    const io = Object.assign(filesIo(gameFiles(PAKS, { ...ASSETS, [BROKEN_DIALOGUE]: broken }, TEXTS)), { decompressOodle: copyBlocks });
+    const { dialogues, unreadNames } = await loadGameData(io, GAME);
+    expect(dialogues).toHaveLength(4);
+    expect(unreadNames).toContain("Dialogue.Hermit.1stMeet");
+  });
+});
+
+describe("Mortal Shell II module", () => {
+  it("lists a partie per slot and per New Game+, the game's own copies included", async () => {
+    const { io, game } = setup({
+      "WorldState_0.sav": NEW_GAME_PLUS,
+      "WorldState_Backup_0_0.sav": SECOND,
+      "WorldState_Backup_0_1.sav": FIRST,
+      "WorldState_1.sav": FIRST,
+    });
+    expect((await game.listCharacters(io)).map((c) => [c.id, c.name, c.level, c.saveCount])).toEqual([
+      ["slot-0", "Game 1", 7, 2],
+      ["slot-1", "Game 2", 7, 1],
+      ["slot-0-ng1", "Game 1 — New Game+", 7, 1],
+    ]);
+  });
+
+  it("copies each state once, in the folder of its partie, and waits for a save being written", async () => {
+    const { io, game, put, mtimes } = setup({ "WorldState_0.sav": NEW_GAME_PLUS, "WorldState_Backup_0_0.sav": SECOND });
+    mtimes.set("WorldState_0.sav", Date.now());
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
+    put("WorldState_0.sav", NEW_GAME_PLUS);
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUP)).sort()).toEqual([
+      `${BACKUP}\\slot-0-ng1\\${NEW_GAME_PLUS.savedAtSec}-WorldState_0.sav`,
+      `${BACKUP}\\slot-0\\${SECOND.savedAtSec}-WorldState_0.sav`,
+    ]);
+    // Once the game has replaced its files, the copies alone still tell the first run.
+    io.files.delete(`${SAVES}\\WorldState_Backup_0_0.sav`);
+    expect((await game.listCharacters(io)).map((c) => c.id)).toEqual(["slot-0", "slot-0-ng1"]);
+  });
+
+  it("tells what each state added, with the lines the save confirms", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST });
+    const data = await game.loadCharacter(io, "slot-0", "en");
+    expect(data.saves.map((s) => [s.file, s.playtimeSec, s.level, s.location])).toEqual([
+      [fileOf(FIRST), 2 * HOUR, 7, "Northern Gate"],
+      [fileOf(SECOND), 4 * HOUR, 7, "Still Pond"],
+    ]);
+    const episodes = buildEpisodes(data);
+    expect(episodes).toHaveLength(2);
+    // The tag that two dialogues record gives no line.
+    expect(formatTranscript(episodes[0].entries)).toBe("Osric\n  Halt.\n  Pass.\n\nThe Hermit\n  Leave me.");
+    // Lines already told are not told again.
+    expect(formatTranscript(episodes[1].entries)).toBe(
+      "Arden (the player's shell) & Osric\n  Arden (the player's shell): Take this.\n  Osric: A gift?",
+    );
+
+    const progress = await game.readProgress!(io, "slot-0", data.saves.map((s) => s.file), "en");
+    const first = progress.get(fileOf(FIRST))!;
+    expect(first.map((i) => i.text)).toEqual([
+      "Defeated The Warden",
+      "Recorded by the game under the internal label: Hermit › Shared",
+      "Obtained the weapon Rusted Glaive",
+      "Can now inhabit the shell of Arden (The Lost)",
+      'Relived a memory of Arden: "The Oath"',
+      "Reached Northern Gate",
+      "Deaths of the player since the start of this run: 4",
+    ]);
+    const known = new Set(first.map((i) => i.id));
+    expect(progress.get(fileOf(SECOND))!.filter((i) => !known.has(i.id)).map((i) => i.text)).toEqual([
+      "Recorded by the game under the internal label: Bridge Lowered",
+      'Relived a memory of Arden: "The Oath" (a later part)',
+      "Reached Still Pond",
+      "Cleansed Northern Gate",
+      "Deaths of the player since the start of this run: 6",
+    ]);
+  });
+
+  it("tells a New Game+ without what it kept, and the end of the run before", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS, "WorldState_Backup_0_0.sav": SECOND, "WorldState_Backup_0_1.sav": FIRST });
+    const data = await game.loadCharacter(io, "slot-0-ng1", "en");
+    expect(data.saves.map((s) => [s.file, s.playtimeSec])).toEqual([[fileOf(NEW_GAME_PLUS, "slot-0-ng1"), 0.5 * HOUR]]);
+    expect(buildEpisodes(data).map((e) => e.entries.map((x) => x.key))).toEqual([["Dlg_Gate_Greeting#Dialogue.GateGuard.1stMeet"]]);
+    const file = fileOf(NEW_GAME_PLUS, "slot-0-ng1");
+    expect((await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.map((i) => i.text)).toEqual([
+      "Deaths of the player since the start of this run: 1",
+    ]);
+
+    const before = await game.readProgress!(io, "slot-0", [fileOf(FIRST), fileOf(SECOND)], "en");
+    const isFinished = (save: SaveFixture) => before.get(fileOf(save))!.some((i) => i.id === "finished");
+    expect([isFinished(FIRST), isFinished(SECOND)]).toEqual([false, true]);
+  });
+
+  it("carries nothing over when the run before is not known", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
+    const data = await game.loadCharacter(io, "slot-0-ng1", "en");
+    expect(data.saves[0].playtimeSec).toBe(4.5 * HOUR);
+    expect(buildEpisodes(data)[0].entries).toHaveLength(2);
+  });
+
+  it("marks the saves unreadable when the archives cannot be read", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+    delete (io as { decompressOodle?: unknown }).decompressOodle;
+    const data = await game.loadCharacter(io, "slot-0", "en");
+    expect(data.historyBySave.size).toBe(0);
+    // So that no episode is written without its conversations.
+    expect(buildEpisodes(data).map((e) => e.isUnreadable)).toEqual([true]);
+    await expect(game.readProgress!(io, "slot-0", [fileOf(FIRST)], "en")).rejects.toThrow(/Oodle/);
+  });
+
+  it("marks as unreadable only the saves with a tag of a dialogue it cannot read", async () => {
+    const broken = worldAsset([["Dialogue.GateGuard.GiftGiven", "Unused"]]);
+    const saves = { "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST };
+    const { io, game } = setup(saves, { ...ASSETS, [BROKEN_DIALOGUE]: broken });
+    const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0", "en"));
+    expect(episodes.map((e) => e.isUnreadable ?? false)).toEqual([false, true]);
+  });
+
+  it("leaves out a save it cannot read, and refuses an unknown partie", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+    io.files.set(`${SAVES}\\WorldState_1.sav`, new TextEncoder().encode("half written"));
+    expect((await game.listCharacters(io)).map((c) => c.id)).toEqual(["slot-0"]);
+    await expect(game.loadCharacter(io, "slot-1")).rejects.toMatchObject({ info: { code: "noSaves" } });
+  });
+});
