@@ -1,5 +1,5 @@
 /** Fictional Mortal Shell II files, written in the game's formats (see docs/mortal-shell-2.md). */
-import { binaryStruct, gvasFile, int, locresFile, pakFile, props, tag, Writer, type TypeName } from "./unrealFixtures";
+import { binaryStruct, gvasFile, int, ioStore, locresFile, pakFile, props, tag, Writer, type TypeName } from "./unrealFixtures";
 
 const NONE = 0xffffffff;
 const UNIX_EPOCH_MS = 62_135_596_800_000n;
@@ -247,103 +247,6 @@ export function worldAsset(places: [place: string, key: string][]): Uint8Array {
 }
 
 // --- Archives
-
-const bigEndian40 = (value: number) => {
-  const b = new Uint8Array(5);
-  b[0] = Math.floor(value / 2 ** 32);
-  new DataView(b.buffer).setUint32(1, value >>> 0);
-  return b;
-};
-const littleEndian = (value: number, size: number) => Uint8Array.from({ length: size }, (_, i) => Math.floor(value / 2 ** (8 * i)) & 0xff);
-
-interface Folder {
-  name: string;
-  folders: Folder[];
-  files: { name: string; number: number }[];
-}
-
-function directoryIndex(paths: string[]): Uint8Array {
-  const root: Folder = { name: "", folders: [], files: [] };
-  paths.forEach((path, number) => {
-    const parts = path.split("/");
-    let folder = root;
-    for (const part of parts.slice(0, -1)) {
-      let child = folder.folders.find((f) => f.name === part);
-      if (!child) folder.folders.push((child = { name: part, folders: [], files: [] }));
-      folder = child;
-    }
-    folder.files.push({ name: parts[parts.length - 1], number });
-  });
-  const strings = new Names();
-  const folderRows: number[][] = [];
-  const fileRows: number[][] = [];
-  const chain = <T>(items: T[], add: (item: T, next: number) => number) => items.reduceRight((next, item) => add(item, next), NONE);
-  const addFolder = (folder: Folder, sibling: number): number => {
-    const child = chain(folder.folders, addFolder);
-    const file = chain(folder.files, (f, next) => fileRows.push([strings.index(f.name), next, f.number]) - 1);
-    return folderRows.push([folder === root ? NONE : strings.index(folder.name), child, sibling, file]) - 1;
-  };
-  const rootRow = addFolder(root, NONE);
-  // The root comes first: swap it with the row in its place.
-  const moved = (row: number) => (row === NONE ? NONE : row === rootRow ? 0 : row === 0 ? rootRow : row);
-  [folderRows[0], folderRows[rootRow]] = [folderRows[rootRow], folderRows[0]];
-  const w = new Writer().fstring("../../../").i32(folderRows.length);
-  for (const [name, child, sibling, file] of folderRows) w.u32(name).u32(moved(child)).u32(moved(sibling)).u32(file);
-  w.i32(fileRows.length);
-  for (const row of fileRows) for (const value of row) w.u32(value);
-  w.i32(strings.list.length);
-  for (const s of strings.list) w.fstring(s);
-  return w.done();
-}
-
-/**
- * An IoStore archive holding these files. Its "Oodle" blocks are stored as they are, for a
- * decompressor that copies them.
- */
-export function ioStore(files: Record<string, Uint8Array>, { blockSize = 256, flags = 0 } = {}): { utoc: Uint8Array; ucas: Uint8Array } {
-  const METHOD_SIZE = 32;
-  const paths = Object.keys(files);
-  const ucas = new Writer();
-  const offsets = new Writer();
-  const blocks = new Writer();
-  let blockCount = 0;
-  for (const path of paths) {
-    const data = files[path];
-    offsets.bytes(bigEndian40(blockCount * blockSize)).bytes(bigEndian40(data.length));
-    for (let at = 0; at < data.length; at += blockSize) {
-      const block = data.subarray(at, at + blockSize);
-      const isStored = blockCount % 3 === 2;
-      blocks.bytes(littleEndian(ucas.size, 5)).bytes(littleEndian(block.length, 3)).bytes(littleEndian(block.length, 3)).u8(isStored ? 0 : 1);
-      ucas.bytes(block).zeros((16 - (block.length % 16)) % 16);
-      blockCount++;
-    }
-  }
-  const method = new Uint8Array(METHOD_SIZE);
-  method.set(new TextEncoder().encode("Oodle"));
-  const directory = directoryIndex(paths);
-  const utoc = new Writer()
-    .bytes(new TextEncoder().encode("-==--==--==--==-"))
-    .u32(8)
-    .u32(144)
-    .u32(paths.length)
-    .u32(blockCount)
-    .u32(12)
-    .u32(1)
-    .u32(METHOD_SIZE)
-    .u32(blockSize)
-    .u32(directory.length)
-    .u32(1)
-    .zeros(24)
-    .u32(flags)
-    .zeros(60)
-    .zeros(paths.length * 12)
-    .bytes(offsets.done())
-    .bytes(blocks.done())
-    .bytes(method)
-    .bytes(directory)
-    .done();
-  return { utoc, ucas: ucas.done() };
-}
 
 /** The game's `Paks` folder, with these assets and these texts, by table then key. */
 export function gameFiles(paks: string, assets: Record<string, Uint8Array>, texts: Record<string, Record<string, string>>): Record<string, Uint8Array> {

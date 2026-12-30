@@ -103,8 +103,43 @@ export function gvasFile(className: string, body: Uint8Array): Uint8Array {
     .done();
 }
 
-/** A `.locres` (version 3) with these texts, by namespace then key. */
-export function locresFile(texts: Record<string, Record<string, string>>): Uint8Array {
+/** One tagged property of Unreal Engine 4: `params` are the type names its tag gives. A boolean is in its tag. */
+export function shortTag(name: string, type: string, params: string[], value: Uint8Array): Uint8Array {
+  const w = new Writer().fstring(name).fstring(type).i32(type === "BoolProperty" ? 0 : value.length).i32(0);
+  for (const param of params) w.fstring(param);
+  if (type === "StructProperty") w.zeros(16);
+  if (type === "BoolProperty") return w.bytes(value).u8(0).done();
+  return w.u8(0).bytes(value).done();
+}
+export const shortInt = (name: string, value: number) => shortTag(name, "IntProperty", [], new Writer().i32(value).done());
+export const shortStruct = (name: string, struct: string, value: Uint8Array) => shortTag(name, "StructProperty", [struct], value);
+/** An array of structs: the tag before the first one gives their type. */
+export function shortStructs(name: string, struct: string, items: Uint8Array[]): Uint8Array {
+  const all = new Writer();
+  for (const item of items) all.bytes(item);
+  const w = new Writer().i32(items.length).bytes(shortStruct(name, struct, all.done()));
+  return shortTag(name, "ArrayProperty", ["StructProperty"], w.done());
+}
+
+/** A GVAS save of Unreal Engine 4 (save version 2). */
+export function shortGvasFile(className: string, body: Uint8Array): Uint8Array {
+  return new Writer()
+    .bytes(new TextEncoder().encode("GVAS"))
+    .i32(2)
+    .i32(522)
+    .zeros(6)
+    .u32(0)
+    .fstring("++test")
+    .i32(3)
+    .i32(1)
+    .zeros(20)
+    .fstring(className)
+    .bytes(body)
+    .done();
+}
+
+/** A `.locres` with these texts, by namespace then key. */
+export function locresFile(texts: Record<string, Record<string, string>>, version = 3): Uint8Array {
   const strings: string[] = [];
   const index = (s: string) => {
     const i = strings.indexOf(s);
@@ -116,6 +151,7 @@ export function locresFile(texts: Record<string, Record<string, string>>): Uint8
     body.u32(0).fstring(namespace).u32(Object.keys(keys).length);
     for (const [key, text] of Object.entries(keys)) {
       body.u32(0).fstring(key).u32(0).i32(index(text));
+      if (version >= 4) body.u32(7);
       entries++;
     }
   }
@@ -123,7 +159,7 @@ export function locresFile(texts: Record<string, Record<string, string>>): Uint8
   for (const s of strings) table.fstring(s).u32(1);
   const head = new Writer()
     .bytes(Uint8Array.from("0e147475674a03fc4a15909dc3377f1b".match(/../g)!.map((h) => parseInt(h, 16))))
-    .u8(3);
+    .u8(version);
   const bodyBytes = body.done();
   const stringsAt = head.size + 8 + 4 + bodyBytes.length;
   return head.u64(stringsAt).u32(entries).bytes(bodyBytes).bytes(table.done()).done();
@@ -209,6 +245,108 @@ export function pakFile(files: PakFixtureFile[]): Uint8Array {
     .bytes(name)
     .zeros(32 * 4)
     .done();
+}
+
+const NONE = 0xffffffff;
+const bigEndian40 = (value: number) => {
+  const b = new Uint8Array(5);
+  b[0] = Math.floor(value / 2 ** 32);
+  new DataView(b.buffer).setUint32(1, value >>> 0);
+  return b;
+};
+const littleEndian = (value: number, size: number) => Uint8Array.from({ length: size }, (_, i) => Math.floor(value / 2 ** (8 * i)) & 0xff);
+
+interface Folder {
+  name: string;
+  folders: Folder[];
+  files: { name: string; number: number }[];
+}
+
+function directoryIndex(paths: string[]): Uint8Array {
+  const root: Folder = { name: "", folders: [], files: [] };
+  paths.forEach((path, number) => {
+    const parts = path.split("/");
+    let folder = root;
+    for (const part of parts.slice(0, -1)) {
+      let child = folder.folders.find((f) => f.name === part);
+      if (!child) folder.folders.push((child = { name: part, folders: [], files: [] }));
+      folder = child;
+    }
+    folder.files.push({ name: parts[parts.length - 1], number });
+  });
+  const strings: string[] = [];
+  const stringIndex = (text: string) => {
+    const at = strings.indexOf(text);
+    return at >= 0 ? at : strings.push(text) - 1;
+  };
+  const folderRows: number[][] = [];
+  const fileRows: number[][] = [];
+  const chain = <T>(items: T[], add: (item: T, next: number) => number) => items.reduceRight((next, item) => add(item, next), NONE);
+  const addFolder = (folder: Folder, sibling: number): number => {
+    const child = chain(folder.folders, addFolder);
+    const file = chain(folder.files, (f, next) => fileRows.push([stringIndex(f.name), next, f.number]) - 1);
+    return folderRows.push([folder === root ? NONE : stringIndex(folder.name), child, sibling, file]) - 1;
+  };
+  const rootRow = addFolder(root, NONE);
+  // The root comes first: swap it with the row in its place.
+  const moved = (row: number) => (row === NONE ? NONE : row === rootRow ? 0 : row === 0 ? rootRow : row);
+  [folderRows[0], folderRows[rootRow]] = [folderRows[rootRow], folderRows[0]];
+  const w = new Writer().fstring("../../../").i32(folderRows.length);
+  for (const [name, child, sibling, file] of folderRows) w.u32(name).u32(moved(child)).u32(moved(sibling)).u32(file);
+  w.i32(fileRows.length);
+  for (const row of fileRows) for (const value of row) w.u32(value);
+  w.i32(strings.length);
+  for (const s of strings) w.fstring(s);
+  return w.done();
+}
+
+/**
+ * An IoStore archive holding these files. Its "Oodle" blocks are stored as they are, for a
+ * decompressor that copies them.
+ */
+export function ioStore(files: Record<string, Uint8Array>, { blockSize = 256, flags = 0 } = {}): { utoc: Uint8Array; ucas: Uint8Array } {
+  const METHOD_SIZE = 32;
+  const paths = Object.keys(files);
+  const ucas = new Writer();
+  const offsets = new Writer();
+  const blocks = new Writer();
+  let blockCount = 0;
+  for (const path of paths) {
+    const data = files[path];
+    offsets.bytes(bigEndian40(blockCount * blockSize)).bytes(bigEndian40(data.length));
+    for (let at = 0; at < data.length; at += blockSize) {
+      const block = data.subarray(at, at + blockSize);
+      const isStored = blockCount % 3 === 2;
+      blocks.bytes(littleEndian(ucas.size, 5)).bytes(littleEndian(block.length, 3)).bytes(littleEndian(block.length, 3)).u8(isStored ? 0 : 1);
+      ucas.bytes(block).zeros((16 - (block.length % 16)) % 16);
+      blockCount++;
+    }
+  }
+  const method = new Uint8Array(METHOD_SIZE);
+  method.set(new TextEncoder().encode("Oodle"));
+  const directory = directoryIndex(paths);
+  const utoc = new Writer()
+    .bytes(new TextEncoder().encode("-==--==--==--==-"))
+    .u32(8)
+    .u32(144)
+    .u32(paths.length)
+    .u32(blockCount)
+    .u32(12)
+    .u32(1)
+    .u32(METHOD_SIZE)
+    .u32(blockSize)
+    .u32(directory.length)
+    .u32(1)
+    .zeros(24)
+    .u32(flags)
+    .zeros(60)
+    .zeros(paths.length * 12)
+    .bytes(offsets.done())
+    .bytes(blocks.done())
+    .bytes(method)
+    .bytes(directory)
+    .done();
+  return { utoc, ucas: ucas.done() };
 }
 
 /** A decompressor standing in for Oodle: the fixtures' blocks are stored as they are. */

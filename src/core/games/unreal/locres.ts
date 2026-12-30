@@ -1,12 +1,12 @@
 /**
- * Reader for Unreal Engine localization files (`.locres`, versions 2 and 3): text by
+ * Reader for Unreal Engine localization files (`.locres`, versions 2 to 4): text by
  * namespace and key. See docs/unreal-engine.md.
  */
 import { Reader } from "./gvas";
 
 const MAGIC = "0e147475674a03fc4a15909dc3377f1b";
 const MIN_VERSION = 2;
-const MAX_VERSION = 3;
+const MAX_VERSION = 4;
 const MAGIC_SIZE = 16;
 
 export type LocresTexts = Map<string, Map<string, string>>;
@@ -42,6 +42,7 @@ export function readLocres(bytes: Uint8Array, namespaces: ReadonlySet<string>): 
       const key = r.fstring();
       r.u32(); // hash of the source text
       const index = r.i32();
+      if (version >= 4) r.u32(); // a number of no use here
       const text = strings[index];
       if (text === undefined) throw new Error(`Locres string ${index} missing`);
       keys.set(key, text);

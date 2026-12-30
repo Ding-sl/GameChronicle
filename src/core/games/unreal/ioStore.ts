@@ -1,10 +1,10 @@
 /**
  * Reader for Unreal Engine IoStore archives (`.utoc` index, `.ucas` data), not encrypted.
  * Only the files asked for are read; Oodle blocks are decompressed by `Io.decompressOodle`.
- * See docs/mortal-shell-2.md.
+ * See docs/unreal-engine.md.
  */
 import type { Io, OodleBlock } from "../../io";
-import { Reader } from "../unreal/gvas";
+import { Reader } from "./gvas";
 
 const MAGIC = "-==--==--==--==-";
 /** Positions in the header. */
@@ -207,17 +207,22 @@ async function readBlocks(io: Io, store: IoStore, indexes: number[]): Promise<Ma
   return read;
 }
 
-/** Every file kept by `openIoStore`, decompressed. */
-export async function readIoStoreFiles(io: Io, store: IoStore): Promise<Map<string, Uint8Array>> {
+/** The files kept by `openIoStore`, decompressed: all of them, or those of these paths. */
+export async function readIoStoreFiles(io: Io, store: IoStore, paths: Iterable<string> = store.files.keys()): Promise<Map<string, Uint8Array>> {
+  const files = [...new Set(paths)].map((path) => {
+    const file = store.files.get(path);
+    if (!file) throw new Error(`IoStore file missing: ${path}`);
+    return { path, ...file };
+  });
   const blocksOf = ({ offset, size }: { offset: number; size: number }) => {
     const first = Math.floor(offset / store.blockSize);
     const last = Math.floor((offset + Math.max(size, 1) - 1) / store.blockSize);
     return Array.from({ length: last - first + 1 }, (_, i) => first + i);
   };
-  const needed = [...new Set([...store.files.values()].flatMap(blocksOf))].sort((a, b) => a - b);
+  const needed = [...new Set(files.flatMap(blocksOf))].sort((a, b) => a - b);
   const blocks = await readBlocks(io, store, needed);
   const contents = new Map<string, Uint8Array>();
-  for (const [path, file] of store.files) {
+  for (const file of files) {
     const content = new Uint8Array(file.size);
     for (const index of blocksOf(file)) {
       const from = index * store.blockSize - file.offset;
@@ -225,7 +230,7 @@ export async function readIoStoreFiles(io: Io, store: IoStore): Promise<Map<stri
       const part = data.subarray(Math.max(0, -from), Math.max(0, Math.min(data.length, file.size - from)));
       content.set(part, Math.max(0, from));
     }
-    contents.set(path, content);
+    contents.set(file.path, content);
   }
   return contents;
 }

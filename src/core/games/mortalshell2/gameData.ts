@@ -5,10 +5,10 @@
 import { joinPath, type Io } from "../../io";
 import type { Language } from "../../language";
 import { warn } from "../../warnings";
+import { openIoStore, readIoStoreFiles } from "../unreal/ioStore";
 import { readLocres } from "../unreal/locres";
 import { readPakFile, readPakIndex } from "../unreal/pak";
 import { readDialogue, type Dialogue } from "./dialogues";
-import { openIoStore, readIoStoreFiles } from "./ioStore";
 import { findTexts, nameAt, readPackage, readTextAt, type GamePackage, type TextRef } from "./package";
 
 export const PAKS_DIR = ["MortalShell2", "Content", "Paks"];
