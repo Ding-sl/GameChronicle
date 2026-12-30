@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json",
     "smoke": "node scripts/smoke.mjs",
+    "game-pages": "tsx scripts/gamePages.ts",
     "contrast": "node scripts/contrast.mjs",
     "privacy": "node scripts/privacy.mjs",
     "licenses": "node scripts/licenses.mjs",

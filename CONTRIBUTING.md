@@ -154,6 +154,8 @@ A published version is never changed: the next one corrects it. Never upload an 
   storage, Rust commands.
 - [docs/adding-a-game.md](docs/adding-a-game.md): writing a game's module, from the sources
   to the pull request.
+- [docs/games/](docs/games/README.md): what each game's story tells and leaves out, for players.
+  Written by `npm run game-pages` from the modules: never edit it by hand.
 - One file per game in [docs/](docs/), such as [docs/skyrim.md](docs/skyrim.md): the
   game's files, how they are read, known gaps.
 - [docs/accessibility.md](docs/accessibility.md): rules, checks, current state, backlog.

@@ -415,8 +415,10 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
 - `GameView.tsx`: a game opened from the grid, beside a sidebar with the games of its tab
   (filter by name, arrows to move, folding into a list button under 48 rem);
   `GameDetail.tsx`: the game's page (image, actions, its parties through
-  `PartiesList.tsx`, details); choosing a partie opens its chronicle in the same panel. After an
+  `PartiesList.tsx`, what its story tells, details); choosing a partie opens its chronicle in the same panel. After an
   action the page follows the game to its new tab.
+- `GameCoverage.tsx`: what a game's story tells and leaves out, from the `coverage` of its module
+  (`src/core/coverage.ts`), which also makes the pages of [docs/games/](games/README.md).
 - `IconButton.tsx`: every secondary action is an icon whose accessible name stays on the
   button; its label shows in a tooltip on hover and keyboard focus, Escape hides it.
   Primary actions (Mettre à jour, Tout régénérer, Importer, dialog buttons) keep their

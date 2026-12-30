@@ -17,6 +17,7 @@ import type {
   SettingField,
 } from "../../types";
 import { findSteamGame } from "../steam";
+import { CRIMSON_COVERAGE } from "./coverage";
 import { progressItems } from "./progress";
 import { readLobby, readSave } from "./saveFile";
 import { loadGameTexts, type GameTexts } from "./texts";
@@ -291,6 +292,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
       es: "Misiones, encargos y descubrimientos de Kliff",
       "pt-BR": "Missões, tarefas e descobertas de Kliff",
     },
+    coverage: CRIMSON_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };

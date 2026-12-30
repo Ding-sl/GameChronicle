@@ -68,6 +68,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | Member | Role |
 | --- | --- |
 | `id`, `name`, `tagline` | The id names the game in the user's data: it can never change. |
+| `coverage` | What the story tells and what it leaves out, for the player (`src/core/coverage.ts`). |
 | `settingFields`, `resolveFolders` | The folders the user can set, and the ones in effect. |
 | `detect` | Whether the game seems to be on this PC. |
 | `listCharacters` | The playthroughs found. |
@@ -122,8 +123,14 @@ folder if you can, and run the diagnostics in the settings.
 
 - `docs/<game>.md`: the files, how they are read, what makes a partie and an episode, what
   is left out. See [crimson-desert.md](crimson-desert.md).
-- The game's line in the [README](../README.md#supported-games) and its paragraphs in the
-  [user guide](user-guide.md).
+- `coverage`, in the module: what the story tells, what the saves do not hold, what the app does
+  not read yet, and what is good to know. It shows on the game's page in the app, and
+  `npm run game-pages` writes the pages of [docs/games/](games/README.md) from it, in English and
+  in French; `npm test` fails when they are missing or out of date. No test can tell whether it is
+  true: "not in the saves" is for what you have looked for, and what you have not checked is said
+  so. Update it whenever the module reads something more.
+- The game's line in the [README](../README.md#supported-games), and its folders in the
+  [user guide](user-guide.md#data).
 - A line under "Unreleased" in the [changelog](../CHANGELOG.md).
 
 ## Send the pull request
@@ -138,6 +145,7 @@ One pull request adds one game, **and does not touch the core of the app**. It m
 | --- | --- |
 | `src/core/games/<game>/` | anything |
 | `src/core/games/index.ts`, `README.md`, `CHANGELOG.md`, `docs/user-guide.md` | the lines that list the game |
+| `docs/games/README.md`, `docs/games/README.fr.md` | as `npm run game-pages` writes them |
 | `tests/`, `docs/`, `third-party/` | new files |
 
 Everything else is the core: the other games' modules, the tools shared between games,

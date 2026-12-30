@@ -11,6 +11,7 @@ import type {
   SaveInfo,
   SettingField,
 } from "../../types";
+import { SKYRIM_COVERAGE } from "./coverage";
 import { nameDeaths, readDeadActors, withoutKinds } from "./deaths";
 import { parseDialogueHistory } from "./dialogueHistory";
 import {
@@ -286,6 +287,7 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
       es: "Special Edition · historial de diálogos",
       "pt-BR": "Special Edition · histórico de diálogos",
     },
+    coverage: SKYRIM_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDataDir: settings.gameDataDir || (await findDataDir(io)) };

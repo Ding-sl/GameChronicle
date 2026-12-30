@@ -19,7 +19,14 @@ export interface ChangedFile {
 const GAMES = "src/core/games";
 const GAME_FOLDER = new RegExp(`^${GAMES}/([^/]+)/`);
 /** Where a new game registers: any change is fine. */
-const REGISTRATION = new Set([`${GAMES}/index.ts`, "README.md", "CHANGELOG.md", "docs/user-guide.md"]);
+const REGISTRATION = new Set([
+  `${GAMES}/index.ts`,
+  "README.md",
+  "CHANGELOG.md",
+  "docs/user-guide.md",
+  "docs/games/README.md",
+  "docs/games/README.fr.md",
+]);
 /** Its tests, documentation and third-party licences: new files only. */
 const NEW_FILES = /^(tests|docs|third-party)\//;
 const MARKER = "<!-- game-pr -->";

@@ -96,6 +96,13 @@ export const zhCN: Messages = {
     filterCount: (n: number) => `${n} 个游戏`,
     noMatch: "没有匹配的游戏。",
     parties: "进度",
+    coverage: {
+      title: "故事讲述的内容",
+      told: "故事中包含",
+      notInSaves: "存档中没有",
+      notRead: "应用尚未读取",
+      goodToKnow: "须知",
+    },
     details: "详情",
     detailLauncher: "启动器",
     detailFolder: "文件夹",

@@ -4,6 +4,7 @@
  * per slot (`slot1.json`), which the game overwrites; they hold no dialogue, so the story
  * is told from the quests.
  */
+import { NO_DIALOGUE } from "../../coverage";
 import { AppError } from "../../errors";
 import { joinPath, type DirEntry, type Io } from "../../io";
 import type { GameModule, ProgressItem, SettingField } from "../../types";
@@ -141,6 +142,22 @@ export function createExampleModule(
       ru: "Задания игры, которой нет",
       es: "Las misiones de un juego que no existe",
       "pt-BR": "As missões de um jogo que não existe",
+    },
+    coverage: {
+      topics: { dialogue: "no", quests: "yes", places: "yes", deaths: "no", level: "yes", playtime: "yes" },
+      told: [
+        {
+          fr: "Les quêtes commencées et terminées",
+          en: "The quests started and completed",
+          "zh-CN": "已开始和已完成的任务",
+          ru: "Начатые и завершённые задания",
+          es: "Las misiones empezadas y terminadas",
+          "pt-BR": "As missões iniciadas e concluídas",
+        },
+      ],
+      notInSaves: [NO_DIALOGUE],
+      notRead: [],
+      goodToKnow: [],
     },
     settingFields: settingFields(defaultSaveDir, defaultBackupRoot),
     async resolveFolders() {

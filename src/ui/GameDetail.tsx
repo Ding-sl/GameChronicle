@@ -4,6 +4,7 @@ import { loadChronicle } from "../core/store";
 import type { CharacterSummary } from "../core/types";
 import { EntryActions } from "./EntryActions";
 import { GameArt } from "./GameArt";
+import { GameCoverage } from "./GameCoverage";
 import type { Entry } from "./hubEntries";
 import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
@@ -38,7 +39,8 @@ function defaultPartie(characters: CharacterSummary[], defaultId?: string): Char
 
 /**
  * A game's page, right of the games sidebar: its image, name and actions, then for an
- * enabled game its parties, one of which opens its chronicle, and a few details.
+ * enabled game its parties, one of which opens its chronicle, what a supported game's story
+ * tells, and a few details.
  */
 export function GameDetail({ io, entry, defaultId, shouldFocusHeading, onHeadingFocused, onOpenChronicle }: Props) {
   const { language, t } = useI18n();
@@ -123,6 +125,8 @@ export function GameDetail({ io, entry, defaultId, shouldFocusHeading, onHeading
           )}
         </>
       )}
+
+      {entry.module?.coverage && <GameCoverage coverage={entry.module.coverage} />}
 
       {details.length > 0 && (
         <section aria-labelledby="game-detail-details">

@@ -17,6 +17,7 @@ import type {
   SettingField,
 } from "../../types";
 import { findSteamCloudDirs, findSteamGame } from "../steam";
+import { CONTROL_COVERAGE } from "./coverage";
 import { keyHex, loadFactNames, type FactNames } from "./facts";
 import { progressItems } from "./quests";
 import { parseSaveFileName, parseSaveHeader, parseWorldFacts, SAVE_PARTS, type SaveHeader } from "./saveFile";
@@ -282,6 +283,7 @@ export function createControlModule(
       es: "Misiones, decisiones y Resonantes de las partidas",
       "pt-BR": "Missões, escolhas e Ressonantes dos jogos salvos",
     },
+    coverage: CONTROL_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, saveDir: await saveDir(io), gameDir: await gameDir(io) };

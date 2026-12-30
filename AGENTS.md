@@ -9,7 +9,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first, then the document that matches th
 | --- | --- |
 | Anything in the core, the prompts or the storage | [docs/architecture.md](docs/architecture.md) |
 | A new game | [docs/adding-a-game.md](docs/adding-a-game.md) |
-| A supported game | its own file in [docs/](docs/) |
+| A supported game | its own file in [docs/](docs/); when what it reads changes, its `coverage.ts`, then `npm run game-pages` |
 | The interface | [docs/accessibility.md](docs/accessibility.md) |
 | The Rust layer, the network, access keys | [SECURITY.md](SECURITY.md) |
 

@@ -104,6 +104,13 @@ export const ru: Messages = {
     filterCount: (n: number) => count(n, `${n} игра`, `${n} игры`, `${n} игр`),
     noMatch: "Ни одна игра не подходит.",
     parties: "Прохождения",
+    coverage: {
+      title: "Что попадает в рассказ",
+      told: "В рассказе",
+      notInSaves: "Нет в сохранениях",
+      notRead: "Приложение пока не читает",
+      goodToKnow: "Полезно знать",
+    },
     details: "Подробности",
     detailLauncher: "Лаунчер",
     detailFolder: "Папка",
