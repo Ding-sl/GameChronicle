@@ -75,6 +75,23 @@ function ofPlayer(props: GvasProps, name: string): GvasProps {
   return value;
 }
 
+const PLAYER_PARTS = ["DataMap_SBQuest", "DataMap_SBActor"];
+const PARTS = ["TheaterStorage", "SBAchievement", "UIStorage"];
+const QUEST_COMPLETED = /^Complete_Quest_/;
+
+/** The parts of a save a run is read from. One with nothing in it yet is left out by the game. */
+function partsOf(props: GvasProps): (name: string) => GvasProps {
+  const absent = [...PLAYER_PARTS, ...PARTS].filter((name) => optional(props, name) === undefined);
+  const part = (name: string): GvasProps => {
+    if (absent.includes(name)) return {};
+    return PLAYER_PARTS.includes(name) ? ofPlayer(props, name) : propsOf(props, name);
+  };
+  // Once a quest is completed they all hold something: the save is not of the known form.
+  const isUnderWay = listOf(part("DataMap_SBQuest"), "CompleteQuestList").length > 0 || milestonesOf(part("SBAchievement")).some((m) => QUEST_COMPLETED.test(m));
+  if (absent.length > 0 && isUnderWay) throw new Error(`Stellar Blade save without ${absent.join(", ")}`);
+  return part;
+}
+
 /** Tasks under way of a stage under way; the stage itself when it lists none. */
 function objectivesOf(quest: GvasProps): string[] {
   return listOf(quest, "QuestTaskGroupList")
@@ -180,12 +197,13 @@ export function readSave(bytes: Uint8Array): StellarBladeSave {
   }
   const cycle = Number(entryOf(numbers, "NewGamePlusPlayCount") ?? 0);
   const before = cycle > 0 ? stateBefore(propsOf(props, "NewGamePlusBaseData")) : undefined;
+  const part = partsOf(props);
   const state: RunState = {
-    quests: questsOf(ofPlayer(props, "DataMap_SBQuest")),
-    scenes: stringsOf(propsOf(props, "TheaterStorage"), "LevelSeqPlayingSet"),
-    milestones: milestonesOf(propsOf(props, "SBAchievement")),
-    camps: campsOf(propsOf(props, "UIStorage")),
-    lastCamp: lastCampOf(ofPlayer(props, "DataMap_SBActor")),
+    quests: questsOf(part("DataMap_SBQuest")),
+    scenes: stringsOf(part("TheaterStorage"), "LevelSeqPlayingSet"),
+    milestones: milestonesOf(part("SBAchievement")),
+    camps: campsOf(part("UIStorage")),
+    lastCamp: lastCampOf(part("DataMap_SBActor")),
     ending: endingOf(dates),
   };
   const startedAtLocalMs = ticksToMs(startedAt);

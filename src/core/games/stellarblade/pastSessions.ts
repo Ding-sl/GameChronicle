@@ -5,7 +5,7 @@
  */
 import type { RunState, SavedQuest } from "./saveFile";
 
-/** Two quests finished further apart than this belong to two sessions. */
+/** Two dates further apart than this belong to two sessions. */
 export const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
 /** Quests with a title; the others are the game's own workings. */
 const TOLD_QUEST = /^Quest_/;
@@ -30,7 +30,7 @@ const LAST_SCENES: Record<string, string[]> = {
 };
 
 export interface PastSession {
-  /** When its first and last quests were finished. */
+  /** The first and the last thing the save dates in it. */
   startMs: number;
   endMs: number;
   /** What the run held at its end, as far as it is known. */
@@ -91,48 +91,57 @@ function scenePositions(quest: string, scenes: string[]): number[] {
   return scenes.flatMap((scene, i) => (QUEST_IN_SCENE.exec(scene)?.[0] === quest ? [i] : []));
 }
 
-function questSessions(quests: SavedQuest[]): SavedQuest[][] {
-  const finished = quests
-    .filter((q) => q.state === "completed" && q.updatedAtMs > 0 && TOLD_QUEST.test(q.id))
-    .sort((a, b) => a.updatedAtMs - b.updatedAtMs);
-  const sessions: SavedQuest[][] = [];
-  let previousMs = Number.NEGATIVE_INFINITY;
-  for (const quest of finished) {
-    if (quest.updatedAtMs - previousMs > SESSION_GAP_MS) sessions.push([]);
-    lastOf(sessions).push(quest);
-    previousMs = quest.updatedAtMs;
+interface DatedSession {
+  startMs: number;
+  endMs: number;
+  quests: SavedQuest[];
+}
+
+/** Cut where hours went by without a quest finished, or lost, nor an ending. */
+function datedSessions({ quests, ending }: RunState): DatedSession[] {
+  const dated: { atMs: number; quest?: SavedQuest }[] = quests
+    .filter((q) => q.state !== "active" && q.updatedAtMs > 0 && TOLD_QUEST.test(q.id))
+    .map((quest) => ({ atMs: quest.updatedAtMs, quest }));
+  if (ending) dated.push({ atMs: ending.atMs });
+  const sessions: DatedSession[] = [];
+  for (const { atMs, quest } of dated.sort((a, b) => a.atMs - b.atMs)) {
+    let session = lastOf(sessions);
+    if (!session || atMs - session.endMs > SESSION_GAP_MS) sessions.push((session = { startMs: atMs, endMs: atMs, quests: [] }));
+    session.endMs = atMs;
+    if (quest) session.quests.push(quest);
   }
   return sessions;
 }
 
-const lastMs = (session: SavedQuest[]) => lastOf(session).updatedAtMs;
-
 /**
- * Oldest first, without the session `state` itself was saved in, at `savedAtMs`. One without a
- * finished quest leaves no date: what was done in it is found in the next one.
+ * Oldest first, without the session `state` itself was saved in, at `savedAtMs`. One without
+ * anything dated leaves no trace of its own: what was done in it is found in the next one.
  */
 export function pastSessions(state: RunState, savedAtMs: number): PastSession[] {
-  const sessions = questSessions(state.quests);
-  const last = lastOf(sessions);
-  if (last && savedAtMs - lastMs(last) <= SESSION_GAP_MS) sessions.pop();
+  const all = datedSessions(state);
+  const sessions = all.filter(({ endMs }, i) => i < all.length - 1 || savedAtMs - endMs > SESSION_GAP_MS);
 
   const anchorsIn = (positionsOf: (quest: string) => number[]): Anchor[] =>
-    questSessions(state.quests).flatMap((quests, session) =>
-      quests.map((quest) => ({ positions: positionsOf(quest.id), session })).filter(({ positions }) => positions.length > 0),
+    all.flatMap(({ quests }, session) =>
+      quests
+        .filter((quest) => quest.state === "completed")
+        .map((quest) => ({ positions: positionsOf(quest.id), session }))
+        .filter(({ positions }) => positions.length > 0),
     );
   const scenesReached = reachedBySession(anchorsIn((quest) => scenePositions(quest, state.scenes)), sessions.length);
   const milestonesReached = reachedBySession(
     anchorsIn((quest) => state.milestones.flatMap((m, i) => (m === `Complete_Quest_${quest}` ? [i] : []))),
     sessions.length,
   );
-  return sessions.map((quests, i) => ({
-    startMs: quests[0].updatedAtMs,
-    endMs: lastMs(quests),
+  return sessions.map(({ startMs, endMs }, i) => ({
+    startMs,
+    endMs,
     state: {
-      quests: sessions.slice(0, i + 1).flat(),
+      quests: sessions.slice(0, i + 1).flatMap(({ quests }) => quests),
       scenes: state.scenes.slice(0, scenesReached[i]),
       milestones: state.milestones.slice(0, milestonesReached[i]),
       camps: [],
+      ...(state.ending && state.ending.atMs <= endMs ? { ending: state.ending } : {}),
     },
   }));
 }

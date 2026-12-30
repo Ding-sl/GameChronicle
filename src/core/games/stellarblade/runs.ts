@@ -3,7 +3,7 @@
  * the end the game keeps of a run once its New Game+ has begun, and the sessions played before
  * the oldest save known. See docs/stellar-blade.md#runs.
  */
-import { MIN_EPISODE_PLAYTIME_SEC } from "../../timeline";
+import { MIN_EPISODE_PLAYTIME_SEC, SESSION_BREAK_MS } from "../../timeline";
 import type { SaveInfo } from "../../types";
 import { pastSessions, SESSION_GAP_MS } from "./pastSessions";
 import { withoutCarried, type RunState, type StellarBladeSave } from "./saveFile";
@@ -48,10 +48,18 @@ function savedRuns(saves: StellarBladeSave[]): SavedRun[] {
 
 const lastOf = <T>(items: T[]): T => items[items.length - 1];
 
+/** Whether a run ended as `end`: no two runs complete a quest at the same moment. */
+function endsAs({ saves }: SavedRun, end: RunState): boolean {
+  const known = new Map(end.quests.map((q) => [q.id, q.updatedAtMs]));
+  return lastOf(saves).state.quests.some((q) => q.state === "completed" && known.get(q.id) === q.updatedAtMs);
+}
+
 /** The run a New Game+ came from, when some of its saves are known. */
 function runBefore(runs: SavedRun[], { cycle, saves: [first] }: SavedRun): SavedRun | undefined {
+  const { before } = first;
+  if (!before) return undefined;
   return runs
-    .filter((r) => r.cycle === cycle - 1 && lastOf(r.saves).savedAtMs <= first.savedAtMs)
+    .filter((r) => r.cycle === cycle - 1 && lastOf(r.saves).savedAtMs <= first.savedAtMs && endsAs(r, before))
     .sort((a, b) => lastOf(b.saves).savedAtMs - lastOf(a.saves).savedAtMs)[0];
 }
 
@@ -68,13 +76,19 @@ function playtimeBefore({ cycle, saves: [first] }: SavedRun, before: SavedRun | 
   return known.length > 0 ? Math.max(0, ...known) : undefined;
 }
 
-/** Adds the sessions before the first point; its own playtime then says nothing of its session. */
+/** Adds the sessions before the first point; the playtime then says nothing of that point's session. */
 function withPast(id: string, points: RunPoint[]): Pick<Run, "points" | "undatedCamps"> {
-  const [first, ...others] = points;
+  const [first] = points;
   const past = pastSessions(first.state, first.info.realTimeMs);
   if (past.length === 0) return { points, undatedCamps: new Set() };
-  const { playtimeSec, ...info } = first.info;
-  const clock = playtimeSec ?? info.gameClockSec ?? 0;
+  const clock = first.info.playtimeSec ?? first.info.gameClockSec ?? 0;
+  const isNextSession = ({ info }: RunPoint, i: number) => i > 0 && info.realTimeMs - points[i - 1].info.realTimeMs > SESSION_BREAK_MS;
+  const nextSession = points.findIndex(isNextSession);
+  const known = points.map((point, i): RunPoint => {
+    if (nextSession >= 0 && i >= nextSession) return point;
+    const { playtimeSec, ...info } = point.info;
+    return { ...point, info: { ...info, gameClockSec: playtimeSec ?? info.gameClockSec } };
+  });
   const worked = past.map(({ startMs, endMs, state }, i): RunPoint => ({
     info: {
       file: `${id}_${inSeconds(startMs)}`,
@@ -83,7 +97,7 @@ function withPast(id: string, points: RunPoint[]): Pick<Run, "points" | "undated
     },
     state,
   }));
-  return { points: [...worked, { ...first, info: { ...info, gameClockSec: clock } }, ...others], undatedCamps: new Set(first.state.camps) };
+  return { points: [...worked, ...known], undatedCamps: new Set(first.state.camps) };
 }
 
 function savePoints(run: SavedRun, before: SavedRun | undefined): RunPoint[] {
@@ -99,12 +113,26 @@ function savePoints(run: SavedRun, before: SavedRun | undefined): RunPoint[] {
   }));
 }
 
-/** How the run ended, from the New Game+ that followed: after its last save, when some are known. */
-function endPoint(id: string, state: RunState, playtimeSec: number, last?: RunPoint["info"]): RunPoint {
+/** Whether a run went on after `last`, its last save. */
+function hasMore(end: RunState, last: RunState): boolean {
+  const added = (now: string[], then: string[]) => now.some((name) => !then.includes(name));
+  const settled = ({ quests }: RunState) => quests.filter((q) => q.state !== "active").map((q) => q.id);
+  return (
+    added(end.scenes, last.scenes) ||
+    added(end.milestones, last.milestones) ||
+    added(end.camps, last.camps) ||
+    added(settled(end), settled(last)) ||
+    (end.ending !== undefined && end.ending.id !== last.ending?.id)
+  );
+}
+
+/** How a run ended, from the New Game+ that followed: after its last save, when some are known. */
+function endPoint(id: string, state: RunState, clock: number, last?: RunPoint["info"]): RunPoint {
   const endedMs = Math.max(last?.realTimeMs ?? 0, state.ending?.atMs ?? 0, ...state.quests.map((q) => q.updatedAtMs));
-  const isAtLastSave = last?.realTimeMs === endedMs;
-  const clock = isAtLastSave ? { playtimeSec: last.playtimeSec, gameClockSec: last.gameClockSec } : { gameClockSec: playtimeSec };
-  return { info: { file: `${id}_${inSeconds(endedMs)}-end`, realTimeMs: endedMs, ...clock }, state };
+  // Of the session of the last save, what is known of its playtime stays true.
+  const isSameSession = last !== undefined && endedMs - last.realTimeMs <= SESSION_BREAK_MS;
+  const time = isSameSession ? { playtimeSec: last.playtimeSec, gameClockSec: last.gameClockSec } : { gameClockSec: clock };
+  return { info: { file: `${id}_${inSeconds(endedMs)}-end`, realTimeMs: endedMs, ...time }, state };
 }
 
 export function runsOf(saves: StellarBladeSave[]): Run[] {
@@ -126,11 +154,9 @@ export function runsOf(saves: StellarBladeSave[]): Run[] {
     const id = runId(run.saves[0]);
     const points = savePoints(run, runBefore(saved, run));
     const next = ends.get(run);
-    if (next?.before) {
-      const { info } = lastOf(points);
-      const clock = (info.playtimeSec ?? info.gameClockSec ?? 0) + CLOCK_STEP_SEC;
-      points.push(endPoint(id, withoutCarried(next.before, run.saves[0].before), clock, info));
-    }
+    const end = next?.before && withoutCarried(next.before, run.saves[0].before);
+    const { info, state } = lastOf(points);
+    if (end && hasMore(end, state)) points.push(endPoint(id, end, (info.playtimeSec ?? info.gameClockSec ?? 0) + CLOCK_STEP_SEC, info));
     runs.push({ id, cycle: run.cycle, saveCount: run.saves.length, ...withPast(id, points) });
   }
   return runs;

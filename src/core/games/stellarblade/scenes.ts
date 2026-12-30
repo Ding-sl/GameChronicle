@@ -1,23 +1,18 @@
 /**
- * What is said in Stellar Blade's scenes: the assets of its archives give the text key, the
- * speaker and the timing of each line. See docs/stellar-blade.md#scenes.
+ * What is said in Stellar Blade's scenes, from the assets of its archives. See
+ * docs/stellar-blade.md#scenes.
  */
 import { joinPath, type DirEntry, type Io } from "../../io";
 import { warn } from "../../warnings";
 import { openIoStore, readIoStoreFiles, type IoStore } from "../unreal/ioStore";
+import { readSceneAsset, type SceneAsset, type SceneLine } from "./sceneAsset";
 import { PAKS_DIR } from "./texts";
 
-export interface SceneLine {
-  /** Key of the text. */
-  key: string;
-  /** Key of the speaker's name (`Seq_Actor_Adam`). */
-  speaker?: string;
-}
 /** The lines of each scene, in the order they are said. */
 export type Scenes = ReadonlyMap<string, SceneLine[]>;
 
 const CACHE_FILE = "stellar-blade-scenes.json";
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 interface SceneCache {
   version: number;
   /** Of the archives the scenes were read from. */
@@ -30,74 +25,20 @@ const SCENE_ASSET = /\/GameDesign\/.*\.uasset$/i;
 /** Assets read together, by their size. */
 const MAX_READ = 64 << 20;
 
-const LINE_KEY = /Seq_[\w-]+(?=\0)/g;
-const SPEAKER_KEY = /^Seq_Actor_/;
-/** A line follows its speaker's name this closely. */
-const MAX_FROM_SPEAKER = 32;
-/** A line's start and end are this close after its key. */
-const MAX_TO_TIMING = 32;
-/** In ticks, 24,000 a second: what a line's start and end can be. */
-const MAX_TIME = 24_000 * 60 * 15;
-const MIN_DURATION = 1000;
-const TIMING_SIZE = 10;
-
-const SCENE_REFERENCE = /\/Game\/(GameDesign\/Level\/[\w/-]+)/g;
-/** Transitions shared by many scenes, which belong to none. */
-const SHARED_SCENE = /\/Common\//;
 /** Ways a scene can go on: the save lists the one that was played, as a scene of its own. */
 const ALTERNATIVE = /^TS_|_QTE_(?:Fail|Success)/i;
 
 export const sceneName = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.uasset$/i, "").toLowerCase();
 
-interface SceneAsset {
-  lines: SceneLine[];
-  /** Paths, in the archive, of the scenes it refers to. */
-  scenes: string[];
+/** What a patch archive (`…_0_P.utoc`) holds replaces what the others do, the highest number last. */
+function patchOf(name: string): number {
+  const patch = /(?:_(\d+))?_P\.utoc$/i.exec(name);
+  return patch ? Number(patch[1] ?? 0) + 1 : 0;
 }
 
-/** The start of the line whose key ends at `from`: a bound of kind 1, then one of kind 0 or 1. */
-function startOf(view: DataView, from: number): number | undefined {
-  const last = Math.min(from + MAX_TO_TIMING, view.byteLength - TIMING_SIZE);
-  for (let at = from; at <= last; at++) {
-    if (view.getUint8(at) !== 1 || view.getUint8(at + 5) > 1) continue;
-    const start = view.getInt32(at + 1, true);
-    const end = view.getInt32(at + 6, true);
-    if (start >= 0 && end <= MAX_TIME && end - start >= MIN_DURATION) return start;
-  }
-  return undefined;
-}
-
-export function readSceneAsset(bytes: Uint8Array): SceneAsset {
-  const text = new TextDecoder("latin1").decode(bytes);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const found = new Map<string, SceneLine & { start?: number }>();
-  let speaker: { key: string; end: number } | undefined;
-  for (const { 0: key, index } of text.matchAll(LINE_KEY)) {
-    // A text's key comes after its length, terminator included.
-    if (index < 4 || view.getInt32(index - 4, true) !== key.length + 1) continue;
-    const end = index + key.length + 1;
-    if (SPEAKER_KEY.test(key)) {
-      speaker = { key, end };
-      continue;
-    }
-    const start = startOf(view, end);
-    const known = found.get(key);
-    if (known && (known.start !== undefined || start === undefined)) continue;
-    const isSpoken = speaker !== undefined && index - speaker.end <= MAX_FROM_SPEAKER;
-    found.set(key, { key, speaker: isSpoken ? speaker?.key : known?.speaker, start });
-  }
-  // A line without a time stays after the one before it.
-  let previous = 0;
-  const lines = [...found.values()].map((line) => ({ ...line, start: (previous = line.start ?? previous) }));
-  lines.sort((a, b) => a.start - b.start);
-  const scenes = [...new Set([...text.matchAll(SCENE_REFERENCE)].map((m) => `SB/Content/${m[1]}.uasset`))];
-  return {
-    lines: lines.map(({ key, speaker }) => (speaker ? { key, speaker } : { key })),
-    scenes: scenes.filter((path) => !SHARED_SCENE.test(path)),
-  };
-}
-
-const tocsOf = (entries: DirEntry[]) => entries.filter((e) => !e.isDir && TOC_FILE.test(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+/** The archives of scenes, from the one that counts least. */
+const tocsOf = (entries: DirEntry[]) =>
+  entries.filter((e) => !e.isDir && TOC_FILE.test(e.name)).sort((a, b) => patchOf(a.name) - patchOf(b.name) || a.name.localeCompare(b.name));
 
 /** Changes when the game is updated: its scenes are then read again. */
 const signatureOf = (tocs: DirEntry[]) => tocs.map((e) => `${e.name}:${e.size}:${Math.round(e.mtimeMs)}`).join("|");
@@ -146,6 +87,27 @@ class SceneArchives {
     return this.assets.get(path)!.scenes.filter((other) => this.storeOf.has(other) && isPart(other));
   }
 
+  /** A scene and all it leads to, itself first. */
+  private reach(path: string): Set<string> {
+    const paths = new Set([path]);
+    for (const reached of paths) for (const other of this.inside(reached)) paths.add(other);
+    return paths;
+  }
+
+  /** The lines of a scene and of its parts, one part after another, in the order they are played. `seen`: already told. */
+  private playedLines(path: string, seen: Set<string>): SceneLine[] {
+    if (seen.has(path)) return [];
+    seen.add(path);
+    const { lines, startsAt, placed } = this.assets.get(path)!;
+    const parts = this.inside(path).flatMap((other) => {
+      const id = this.assets.get(other)!.ids.find((known) => placed.has(known));
+      return id === undefined ? [] : [{ at: placed.get(id)!, other }];
+    });
+    return [{ at: startsAt, other: undefined }, ...parts]
+      .sort((a, b) => a.at - b.at)
+      .flatMap(({ other }) => (other === undefined ? lines : this.playedLines(other, seen)));
+  }
+
   async linesOf(names: string[]): Promise<Record<string, SceneLine[]>> {
     const pathsOf = (name: string) => this.pathsByName.get(name.toLowerCase()) ?? [];
     const absent = names.filter((name) => pathsOf(name).length === 0);
@@ -156,15 +118,16 @@ class SceneArchives {
     }
     const scenes: Record<string, SceneLine[]> = {};
     for (const name of names) {
-      const lines = new Map<string, SceneLine>();
       const seen = new Set<string>();
-      const pending = [...pathsOf(name)];
-      for (let i = 0; i < pending.length; i++) {
-        if (seen.has(pending[i])) continue;
-        seen.add(pending[i]);
-        for (const line of this.assets.get(pending[i])!.lines) if (!lines.has(line.key)) lines.set(line.key, line);
-        pending.push(...this.inside(pending[i]));
-      }
+      const isSilent = (path: string) => Number(this.assets.get(path)!.lines.length === 0);
+      const own = pathsOf(name)
+        .map((path) => ({ path, reached: this.reach(path) }))
+        // Of two assets of this name, first the one that refers to the other, else the one with lines.
+        .sort((x, y) => Number(y.reached.has(x.path)) - Number(x.reached.has(y.path)) || isSilent(x.path) - isSilent(y.path));
+      // Those that are only named, without a place, come after the others.
+      const paths = [...own.map(({ path }) => path), ...own.flatMap(({ reached }) => [...reached])];
+      const lines = new Map<string, SceneLine>();
+      for (const line of paths.flatMap((path) => this.playedLines(path, seen))) if (!lines.has(line.key)) lines.set(line.key, line);
       scenes[name] = [...lines.values()];
     }
     return scenes;

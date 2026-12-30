@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { createStellarBladeModule } from "../src/core/games/stellarblade";
 import { pastSessions } from "../src/core/games/stellarblade/pastSessions";
 import { readSave, type RunState } from "../src/core/games/stellarblade/saveFile";
-import { readSceneAsset } from "../src/core/games/stellarblade/scenes";
+import { readSceneAsset } from "../src/core/games/stellarblade/sceneAsset";
+import { loadScenes } from "../src/core/games/stellarblade/scenes";
 import { formatTranscript } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import { filesIo } from "./skyrimFixtures";
-import { gameFiles, quest, runState, saveFile, sceneAsset, type SaveFixture } from "./stellarBladeFixtures";
+import { gameFiles, quest, runState, saveFile, scene, sceneArchive, sceneAsset, type SaveFixture, type SceneFixture } from "./stellarBladeFixtures";
 import { copyBlocks, props, shortGvasFile, Writer } from "./unrealFixtures";
 
 const EVE = "Seq_Actor_EVE";
@@ -16,26 +17,26 @@ const T0 = (Math.floor(Date.now() / 1000) - 30 * 24 * 3600) * 1000;
 const at = (hours: number) => T0 + hours * HOUR_MS;
 
 const LEVEL = "GameDesign/Level";
-const SCENES = {
+const SCENES: Record<string, SceneFixture> = {
   // The film's asset only refers to its lines, and to the ways it can go on.
-  [`${LEVEL}/Theater/MV_SD20_AfterBruteBattle_End`]: sceneAsset([], [
+  [`${LEVEL}/Theater/MV_SD20_AfterBruteBattle_End`]: scene([], [
     `${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End`,
     `${LEVEL}/LevelSeq/TS_Landing_Stay`,
     `${LEVEL}/Common/Fade`,
   ]),
   // Not in the order they are said.
-  [`${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End`]: sceneAsset([
+  [`${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End`]: scene([
     { key: "Seq_Landing_02", speaker: EVE, at: 5 },
     { key: "Seq_Landing_01", speaker: PILOT, at: 1 },
     { key: "Seq_Landing_NoText", speaker: PILOT, at: 8 },
   ]),
-  [`${LEVEL}/LevelSeq/TS_Landing_Stay`]: sceneAsset([{ key: "Seq_Stay_01", speaker: EVE, at: 0 }, { key: "Seq_Stay_02", speaker: PILOT, at: 3 }]),
-  [`${LEVEL}/LevelSeq/TS_Landing_Leave`]: sceneAsset([{ key: "Seq_Leave_01", speaker: EVE, at: 0 }]),
-  [`${LEVEL}/Common/Fade`]: sceneAsset([{ key: "Seq_Fade", at: 0 }]),
-  [`${LEVEL}/LevelSeq/MV_DED03_TakeoffToXion`]: sceneAsset([{ key: "Seq_Takeoff_01", speaker: PILOT, at: 0 }]),
-  [`${LEVEL}/LevelSeq/Subtitle_Quest_Sub_018_01`]: sceneAsset([{ key: "Seq_Cat_01", at: 0 }]),
-  [`${LEVEL}/LevelSeq/Subtitle_DED_LookThere`]: sceneAsset([{ key: "Seq_LookThere", speaker: PILOT, at: 0 }]),
-  [`${LEVEL}/LevelSeq/Subtitle_NPC_Shop_Start_01`]: sceneAsset([{ key: "Seq_Welcome", at: 0 }, { key: "Seq_Welcome_02", at: 3 }]),
+  [`${LEVEL}/LevelSeq/TS_Landing_Stay`]: scene([{ key: "Seq_Stay_01", speaker: EVE, at: 0 }, { key: "Seq_Stay_02", speaker: PILOT, at: 3 }]),
+  [`${LEVEL}/LevelSeq/TS_Landing_Leave`]: scene([{ key: "Seq_Leave_01", speaker: EVE, at: 0 }]),
+  [`${LEVEL}/Common/Fade`]: scene([{ key: "Seq_Fade", at: 0 }]),
+  [`${LEVEL}/LevelSeq/MV_DED03_TakeoffToXion`]: scene([{ key: "Seq_Takeoff_01", speaker: PILOT, at: 0 }]),
+  [`${LEVEL}/LevelSeq/Subtitle_Quest_Sub_018_01`]: scene([{ key: "Seq_Cat_01", at: 0 }]),
+  [`${LEVEL}/LevelSeq/Subtitle_DED_LookThere`]: scene([{ key: "Seq_LookThere", speaker: PILOT, at: 0 }]),
+  [`${LEVEL}/LevelSeq/Subtitle_NPC_Shop_Start_01`]: scene([{ key: "Seq_Welcome", at: 0 }, { key: "Seq_Welcome_02", at: 3 }]),
 };
 const TEXTS = {
   StringTable_Seq: {
@@ -180,6 +181,17 @@ describe("Stellar Blade save", () => {
     });
   });
 
+  it("reads a run that has just begun, without the parts still empty", () => {
+    const save = { ...SAVE_1, state: runState({ scenes: ["NPCSpawn_Ship"] }), absent: ["DataMap_SBQuest", "SBAchievement", "UIStorage", "DataMap_SBActor"] };
+    expect(readSave(saveFile(save)).state).toEqual({ ...save.state, lastCamp: undefined, ending: undefined });
+  });
+
+  it("refuses a save without one of its parts once quests are completed", () => {
+    for (const part of ["DataMap_SBQuest", "TheaterStorage", "UIStorage"]) {
+      expect(() => readSave(saveFile({ ...SAVE_1, absent: [part] }))).toThrow(`without ${part}`);
+    }
+  });
+
   it("refuses another file, a save of another class, and one cut short", () => {
     const wrap = (gvas: Uint8Array) => new Writer().bytes(new TextEncoder().encode("EVAS")).i32(1).bytes(gvas).done();
     expect(() => readSave(new TextEncoder().encode("half written"))).toThrow(/Not a Stellar Blade save/);
@@ -192,7 +204,7 @@ describe("Stellar Blade save", () => {
 
 describe("Stellar Blade scenes", () => {
   it("gives the lines in the order they are said, with who speaks", () => {
-    expect(readSceneAsset(SCENES[`${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End`]).lines).toEqual([
+    expect(readSceneAsset(sceneAsset(SCENES[`${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End`])).lines).toEqual([
       { key: "Seq_Landing_01", speaker: PILOT },
       { key: "Seq_Landing_02", speaker: EVE },
       { key: "Seq_Landing_NoText", speaker: PILOT },
@@ -200,15 +212,69 @@ describe("Stellar Blade scenes", () => {
   });
 
   it("keeps a line without a time after the one before it", () => {
-    const { lines } = readSceneAsset(sceneAsset([{ key: "Seq_B", at: 4 }, { key: "Seq_C" }, { key: "Seq_A", at: 1 }]));
+    const { lines } = readSceneAsset(sceneAsset(scene([{ key: "Seq_B", at: 4 }, { key: "Seq_C" }, { key: "Seq_A", at: -1 }])));
     expect(lines.map((l) => l.key)).toEqual(["Seq_A", "Seq_B", "Seq_C"]);
   });
 
   it("gives the scenes it refers to, without the transitions they share", () => {
-    expect(readSceneAsset(SCENES[`${LEVEL}/Theater/MV_SD20_AfterBruteBattle_End`]).scenes).toEqual([
+    expect(readSceneAsset(sceneAsset(SCENES[`${LEVEL}/Theater/MV_SD20_AfterBruteBattle_End`])).scenes).toEqual([
       `SB/Content/${LEVEL}/LevelSeq/MV_SD20_AfterBruteBattle_End.uasset`,
       `SB/Content/${LEVEL}/LevelSeq/TS_Landing_Stay.uasset`,
     ]);
+  });
+});
+
+describe("Stellar Blade scenes made of several", () => {
+  const line = (key: string, at = 0) => scene([{ key, at }]);
+  async function linesOf(scenes: Record<string, SceneFixture>, archives: Record<string, Uint8Array> = {}): Promise<string[]> {
+    const io = Object.assign(filesIo({ ...gameFiles(PAKS, scenes, TEXTS), ...archives }), { decompressOodle: copyBlocks });
+    return (await loadScenes(io, GAME, ["Film"])).get("Film")!.map((l) => l.key);
+  }
+
+  it("follows the time each part is played at, whatever the order of the file", async () => {
+    const lines = await linesOf({
+      [`${LEVEL}/LevelSeq/Film`]: scene([{ key: "Seq_Own", at: 5 }], [
+        { path: `${LEVEL}/Subtitle/End`, at: 20 },
+        { path: `${LEVEL}/LevelSeq/Film_Transit`, at: -10 },
+      ]),
+      [`${LEVEL}/LevelSeq/Film_Transit`]: scene([], [{ path: `${LEVEL}/Subtitle/Start`, at: 0 }]),
+      [`${LEVEL}/Subtitle/Start`]: line("Seq_Start", 3),
+      [`${LEVEL}/Subtitle/End`]: line("Seq_End"),
+    });
+    expect(lines).toEqual(["Seq_Start", "Seq_Own", "Seq_End"]);
+  });
+
+  it("follows the list of what to play when nothing is timed, then gives what is only named", async () => {
+    const lines = await linesOf({
+      [`${LEVEL}/Dialogue/AfterFilm`]: line("Seq_After"),
+      [`${LEVEL}/Dialogue/Named`]: line("Seq_Named"),
+      [`${LEVEL}/LevelSeq/Film`]: line("Seq_Film"),
+      [`${LEVEL}/Theater/Film`]: scene([], [
+        { path: `${LEVEL}/Dialogue/Named`, at: null },
+        `${LEVEL}/LevelSeq/Film`,
+        `${LEVEL}/Dialogue/AfterFilm`,
+      ]),
+    });
+    expect(lines).toEqual(["Seq_Film", "Seq_After", "Seq_Named"]);
+  });
+
+  it("starts with the asset that has lines when two of one name do not refer to each other", async () => {
+    const lines = await linesOf({
+      [`${LEVEL}/LevelSeq/After`]: line("Seq_After"),
+      [`${LEVEL}/Theater/Film`]: scene([], [`${LEVEL}/LevelSeq/After`]),
+      [`${LEVEL}/LevelSeq/Film`]: line("Seq_Film"),
+    });
+    expect(lines).toEqual(["Seq_Film", "Seq_After"]);
+  });
+
+  it("reads the asset of a patch archive in place of the first one", async () => {
+    const path = `${LEVEL}/LevelSeq/Film`;
+    const patches = [10, 2].map((n) => sceneArchive(PAKS, `pakchunk0-WindowsNoEditor_${n}_P`, { [path]: line(`Seq_Patch${n}`) }));
+    expect(await linesOf({ [path]: line("Seq_Film") }, Object.assign({}, ...patches))).toEqual(["Seq_Patch10"]);
+  });
+
+  it("refuses an asset of another form", () => {
+    expect(() => readSceneAsset(new Uint8Array(200).fill(9))).toThrow(/unknown form/);
   });
 });
 
@@ -237,6 +303,18 @@ describe("Stellar Blade sessions before the oldest save", () => {
       scenes: ["Subtitle_Quest_Sub_001_01", "Subtitle_Quest_Sub_002_01", "Subtitle_Quest_Sub_003_01", "Subtitle_Quest_Sub_001_02"],
     });
     expect(pastSessions(state, at(100)).map((s) => s.state.scenes.length)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("Stellar Blade sessions with an ending or a quest lost", () => {
+  it("tells them in the session they happened in", () => {
+    const ending = { id: "SaveLily", atMs: at(26) };
+    const lost = { ...quest("Quest_Sub_018", at(25.5)), state: "ended" as const };
+    const state = runState({ ...SECOND_DAY, quests: [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), lost], ending });
+    const [first, second, ...others] = pastSessions(state, at(100));
+    expect(others).toEqual([]);
+    expect([first.state.ending, first.state.quests.length]).toEqual([undefined, 1]);
+    expect([second.endMs, second.state.ending, second.state.quests[2]]).toEqual([at(26), ending, lost]);
   });
 });
 
@@ -308,6 +386,20 @@ describe("Stellar Blade module", () => {
     expect(formatTranscript(later[2].entries)).toBe("Unknown voice\n  Meow?");
   });
 
+  it("gives no playtime to the session of the oldest save, whatever the saves in it", async () => {
+    const next = { ...SAVE_2, savedAtMs: at(25.6), playtimeSec: 12_360 };
+    const { io, game } = setup({ [LIVE]: next, [OLD]: SAVE_2 });
+    const [, episode, ...others] = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+    expect(others).toEqual([]);
+    expect([episode.saves.length, episode.playtimeStartSec, episode.playtimeEndSec]).toEqual([2, undefined, undefined]);
+  });
+
+  it("tells once a boss beaten in two forms in one place", async () => {
+    const milestones = ["Kill_Character_DED_M_Gorilla_01", "Kill_Character_DED_M_GorillaBroken_01", "Kill_Character_WLA_M_GorillaBroken_01"];
+    const { told } = setup({ [LIVE]: { ...SAVE_1, state: runState({ milestones }) } });
+    expect(await told(RUN)).toEqual([["Defeated the boss Stonefist", "Defeated Stonefist again, elsewhere"]]);
+  });
+
   it("copies each state once, in the folder of its run, and waits for a save being written", async () => {
     const { io, game, mtimes } = setup({ [LIVE]: SAVE_2, [OLD]: SAVE_1 });
     mtimes.set(LIVE, Date.now());
@@ -365,6 +457,30 @@ describe("Stellar Blade module", () => {
       const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: last, [`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`]: SAVE_1 });
       const episodes = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
       expect(episodes.map((e) => e.playtimeEndSec)).toEqual([5000, 12_000]);
+    });
+
+    it("adds nothing after a last save that already tells the end", async () => {
+      const last = { ...SAVE_2, savedAtMs: at(27.5), state: END };
+      const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: last });
+      const { saves } = await game.loadCharacter(io, RUN, "en");
+      expect(saves.filter((save) => save.file.endsWith("-end"))).toEqual([]);
+    });
+
+    it("keeps the playtime of a session that ends soon after its last save", async () => {
+      const last = { ...SAVE_2, savedAtMs: at(26.9) };
+      const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: last, [`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`]: SAVE_1 });
+      const episodes = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+      expect(episodes.map((e) => [e.endRealMs, e.playtimeEndSec])).toEqual([
+        [at(1.5), 5000],
+        [at(27), 12_000],
+      ]);
+    });
+
+    it("does not give the end of one run to another", async () => {
+      const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: runState({ quests: [quest("Quest_Epic_01", at(-9.5))] }) };
+      const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: other });
+      expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([`${NEXT}-before`, runIdAt(at(-10)), NEXT]);
+      expect((await game.loadCharacter(io, runIdAt(at(-10)), "en")).saves).toHaveLength(1);
     });
 
     it("finds the first run in it when no save of that run is left", async () => {

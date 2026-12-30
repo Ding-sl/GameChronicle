@@ -5,7 +5,8 @@
 import type { Language } from "../../language";
 import type { DialogueEntry, DialogueLine, ProgressItem, Quest } from "../../types";
 import type { RunState, SavedQuest } from "./saveFile";
-import type { SceneLine, Scenes } from "./scenes";
+import type { SceneLine } from "./sceneAsset";
+import type { Scenes } from "./scenes";
 import { AREAS, CHARACTERS, DOCUMENTS, INTERFACE, LINES, QUESTS, type GameTexts } from "./texts";
 
 const PLAYER = "Seq_Actor_EVE";
@@ -94,18 +95,21 @@ function bossItems(milestones: string[], texts: GameTexts): ProgressItem[] {
     .keys(CHARACTERS)
     .flatMap((key) => BOSS_NAME.exec(key)?.[1] ?? [])
     .sort((a, b) => b.length - a.length);
-  const items = new Map<string, ProgressItem>();
-  const beaten = new Set<string>();
+  const items: ProgressItem[] = [];
+  /** Where each one was beaten. */
+  const beaten = new Map<string, Set<string>>();
   for (const milestone of milestones) {
     const [, zone, enemy] = KILL.exec(milestone) ?? [];
     const boss = enemy && bosses.find((b) => enemy.startsWith(b));
     const name = boss && texts.text(CHARACTERS, `Char_M_${boss}_Name`);
     const id = `boss-${zone}-${enemy}`;
-    if (!name || items.has(id)) continue;
-    items.set(id, { id, text: beaten.has(name) ? `Defeated ${name} again, elsewhere` : `Defeated the boss ${name}` });
-    beaten.add(name);
+    const zones = (name && beaten.get(name)) || new Set<string>();
+    // Two forms of a boss beaten in one place are one fight.
+    if (!name || zones.has(zone)) continue;
+    items.push({ id, text: zones.size > 0 ? `Defeated ${name} again, elsewhere` : `Defeated the boss ${name}` });
+    beaten.set(name, zones.add(zone));
   }
-  return [...items.values()];
+  return items;
 }
 
 const DOCUMENT = /^Ach_Album_Unlock_Item_(Records_.+)$/;
