@@ -40,6 +40,25 @@ describe("Unreal Engine files", () => {
     });
   });
 
+  it("gives no value to a property cut short, and keeps the ones after it", () => {
+    const body = props(
+      binaryStruct("SavedAt", "DateTime", new Writer().zeros(4).done()),
+      binaryStruct("Tags", "GameplayTagContainer", new Writer().i32(2).fstring("Quest.One").done()),
+      tag("Name", ["StrProperty"], new Writer().i32(7).done()),
+      tag("Trackers", ["ArrayProperty", ["IntProperty"]], new Writer().i32(2).i32(3).done()),
+      int("Level", 12),
+      binaryStruct("Last", "DateTime", new Writer().zeros(4).done()),
+    );
+    expect(readGvas(gvasFile("/Script/Test.TestSave", body)).props).toEqual({
+      SavedAt: undefined,
+      Tags: undefined,
+      Name: undefined,
+      Trackers: undefined,
+      Level: 12,
+      Last: undefined,
+    });
+  });
+
   it("refuses a file that is not a save", () => {
     expect(() => readGvas(new TextEncoder().encode("not a save at all"))).toThrow(/Not a GVAS save/);
   });

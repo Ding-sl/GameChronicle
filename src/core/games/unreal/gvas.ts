@@ -41,17 +41,19 @@ const FLAG_BINARY = 0x08;
 const FLAG_BOOL_TRUE = 0x10;
 const EXTENSION_OVERRIDE = 0x02;
 
+/** Reads forward from `pos`, never past `end`. */
 export class Reader {
   private readonly view: DataView;
   constructor(
     readonly bytes: Uint8Array,
     public pos = 0,
+    readonly end = bytes.length,
   ) {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
   private need(n: number): number {
-    if (n < 0 || this.pos + n > this.bytes.length) throw new Error(`GVAS read past the end at ${this.pos}`);
+    if (n < 0 || this.pos + n > this.end) throw new Error(`GVAS read past the end at ${this.pos}`);
     const at = this.pos;
     this.pos += n;
     return at;
@@ -136,13 +138,15 @@ export function readProps(r: Reader): GvasProps {
     if (flags & FLAG_EXTENSIONS && r.u8() & EXTENSION_OVERRIDE) r.take(2);
     const start = r.pos;
     // A negative size would send the reader back, for ever.
-    if (size < 0 || start + size > r.bytes.length) throw new Error(`GVAS property of a wrong size at ${start}`);
+    if (size < 0 || start + size > r.end) throw new Error(`GVAS property of a wrong size at ${start}`);
     const key = index ? `${name}[${index}]` : name;
     if (type.name === "BoolProperty") props[key] = (flags & FLAG_BOOL_TRUE) !== 0;
     else {
+      // A value cut short must fail, not go on with the bytes of the next property.
+      const value = new Reader(r.bytes, start, start + size);
       try {
         props[key] =
-          flags & FLAG_BINARY && type.name === "StructProperty" ? readBinaryStruct(r, type) : readValue(r, type);
+          flags & FLAG_BINARY && type.name === "StructProperty" ? readBinaryStruct(value, type) : readValue(value, type);
       } catch {
         // A type this reader does not know, or a malformed value: the size given by the tag
         // skips it. The property is there without a value, for who needs it to tell.

@@ -11,9 +11,9 @@ engine version, branch, custom versions, the class name and one more byte, then 
 properties up to `None`. Each tag is the name, the complete type name as a tree (name,
 parameter count, parameters), the value size and a flag byte (array index, GUID,
 extensions, binary struct, boolean value), then the value. A value this reader does not
-know is skipped by its size, and the property is there without a value. Of the structs with
-a binary form, dates (ticks of 100 ns since the year 1) and gameplay tag containers (a count,
-then the tags) are read.
+know, or that does not fit in its size, is skipped by that size, and the property is there
+without a value. Of the structs with a binary form, dates (ticks of 100 ns since the year 1)
+and gameplay tag containers (a count, then the tags) are read.
 
 A game can write data of its own after the properties, or nest whole structures in byte
 arrays: `readGvas` says where the properties end, and `Reader` and `readProps` are there for
