@@ -408,6 +408,54 @@ describe("Baldur's Gate 3", () => {
     expect(await damaged([[at(1)], [at(1), at(2)], [at(1), at(2), at(3)]])).toEqual([undefined, true]);
   });
 
+  it("finds the copies of a campaign whatever the case of its id and of its folder", async () => {
+    const upper = CAMPAIGN.toUpperCase();
+    const { io, game } = setUp({ [savePath("AutoSave_1")]: save({ ...first, campaign: upper }), [savePath("QuickSave_2")]: save(second), ...gameFiles() });
+    expect((await game.listCharacters(io)).map((c) => [c.id, c.saveCount])).toEqual([[CAMPAIGN, 2]]);
+    await game.backup(io, CAMPAIGN);
+    for (const name of ["AutoSave_1", "QuickSave_2"]) io.files.delete(savePath(name));
+    const before = await hashes(io);
+    expect(before.map(([id]) => id)).toEqual([ID1, ID2]);
+    for (const id of [ID1, ID2]) {
+      io.files.set(copyPath(id).replace(CAMPAIGN, upper), io.files.get(copyPath(id))!);
+      io.files.delete(copyPath(id));
+    }
+    const fresh = again(io);
+    expect((await fresh.listCharacters(io)).map((c) => [c.id, c.saveCount])).toEqual([[CAMPAIGN, 2]]);
+    expect(await fresh.backupFolders!(io)).toEqual([`${BACKUPS}\\${CAMPAIGN}`]);
+    expect(await hashes(io)).toEqual(before);
+  });
+
+  it("leaves the last episode alone while the newest save, not copied yet, cannot be read", async () => {
+    const soonAfter = { ...second, time: T0 + 600, minutes: 20 };
+    const { io, game } = setUp({ [savePath("AutoSave_1")]: save(first), ...gameFiles() });
+    await game.backup(io, CAMPAIGN);
+    io.files.set(savePath("QuickSave_2"), save(soonAfter));
+    // Files are done a few seconds after the time written in the save.
+    const dated: Io = { ...io, listDir: async (dir) =>
+      (await io.listDir(dir)).map((e) => ({ ...e, mtimeMs: (e.name === "QuickSave_2.lsv" ? soonAfter.time : first.time) * 1000 + 4000 })) };
+    expect((await episodesOf(dated)).map((e) => [e.id, e.saves.length, e.isUnreadable])).toEqual([[ID1, 2, undefined]]);
+    const isNewest = (p: string) => p === savePath("QuickSave_2");
+    expect((await episodesOf(without(dated, isNewest))).map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, true]]);
+    // Its description may be read, and not its story.
+    const known = again(io);
+    await known.listCharacters(dated);
+    expect((await episodesOf(without(dated, isNewest), known)).map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, true]]);
+    // One that is copied, or older, holds nothing back.
+    const isOldest = (p: string) => p === savePath("AutoSave_1");
+    expect((await episodesOf(without(dated, isOldest))).map((e) => e.isUnreadable)).toEqual([undefined]);
+    await again(io).backup(io, CAMPAIGN);
+    expect((await episodesOf(without(dated, isNewest))).map((e) => [e.saves.length, e.isUnreadable])).toEqual([[2, undefined]]);
+  });
+
+  it("does without a save whose folder the game removes meanwhile", async () => {
+    const { io, game } = setUp();
+    const gone = savePath("QuickSave_2").replace(/\\[^\\]*$/, "");
+    const removing: Io = { ...io, listDir: async (dir) => (dir === gone ? Promise.reject(new Error("not found")) : io.listDir(dir)) };
+    expect(await game.backup(removing, CAMPAIGN)).toMatchObject({ copied: 1 });
+    expect((await game.listCharacters(removing)).map((c) => c.saveCount)).toEqual([1]);
+  });
+
   it("does not take back the saves it did without while a copy cannot be read", async () => {
     const at = (minutes: number, time: number, place: string): SaveFixture => ({ ...first, minutes, time, place });
     // The tower is first seen in S1; S2 says nothing more and is not copied.

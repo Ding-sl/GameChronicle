@@ -227,7 +227,10 @@ function parseTree(names: string[][], nodes: Uint8Array, attributes: Uint8Array,
   return roots.map((i) => new LsfNode(tree, i));
 }
 
-/** Fills the nodes; the parents come before their children. Returns those at the top. */
+/**
+ * Fills the nodes; the parents come before their children. Returns those at the top. The place of
+ * the next sibling, when it is there, says nothing more than the parents, which cannot turn in circles.
+ */
 function readNodes(tree: Tree, view: DataView, count: number, isLinked: boolean): number[] {
   const roots: number[] = [];
   const lastChild = new Int32Array(count).fill(NONE);

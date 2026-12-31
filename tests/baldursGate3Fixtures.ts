@@ -97,25 +97,30 @@ export function lsf(roots: LsfTree[], { version = 6, layout = 1, method = 2, key
   const names: string[] = [];
   // One list per name.
   const idOf = (name: string) => (names.includes(name) ? names.indexOf(name) : names.push(name) - 1) * 0x10000;
-  const nodes: { name: number; parent: number; first: number }[] = [];
+  const nodes: { name: number; parent: number; first: number; next: number }[] = [];
   const attributes: { name: number; type: number; node: number; isLast: boolean; offset: number }[] = [];
   const values: number[] = [];
-  const add = (tree: LsfTree, parent: number) => {
+  const add = (tree: LsfTree, parent: number): number => {
     const index = nodes.length;
     const own = Object.entries(tree.attributes ?? {});
-    nodes.push({ name: idOf(tree.name), parent, first: own.length > 0 ? attributes.length : -1 });
+    nodes.push({ name: idOf(tree.name), parent, first: own.length > 0 ? attributes.length : -1, next: -1 });
     own.forEach(([name, [type, bytes]], i) => {
       attributes.push({ name: idOf(name), type: type | (bytes.length << 6), node: index, isLast: i === own.length - 1, offset: values.length });
       values.push(...bytes);
     });
-    for (const child of tree.children ?? []) add(child, index);
+    addAll(tree.children ?? [], index);
+    return index;
   };
-  for (const root of roots) add(root, -1);
+  const addAll = (trees: LsfTree[], parent: number) => {
+    const added = trees.map((tree) => add(tree, parent));
+    added.forEach((index, i) => (nodes[index].next = added[i + 1] ?? -1));
+  };
+  addAll(roots, -1);
   const i32 = (n: number) => u32(n >>> 0);
   // Without links, a number that says which attributes go together, and not which node has them.
   const groupOf = (owner: number) => nodes.length - 2 - owner;
-  const nodeBytes = nodes.flatMap(({ name, parent, first }) =>
-    layout === 1 ? [...u32(name), ...i32(parent), ...i32(-1), ...i32(first)] : [...u32(name), ...i32(first), ...i32(parent)],
+  const nodeBytes = nodes.flatMap(({ name, parent, first, next }) =>
+    layout === 1 ? [...u32(name), ...i32(parent), ...i32(next), ...i32(first)] : [...u32(name), ...i32(first), ...i32(parent)],
   );
   const attributeBytes = attributes.flatMap(({ name, type, node: owner, isLast, offset }, i) =>
     layout === 1 ? [...u32(name), ...u32(type), ...i32(isLast ? -1 : i + 1), ...u32(offset)] : [...u32(name), ...u32(type), ...i32(groupOf(owner))],

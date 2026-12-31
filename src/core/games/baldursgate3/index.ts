@@ -23,7 +23,7 @@ import { findSteamGame } from "../steam";
 import { BALDURS_GATE_3_COVERAGE } from "./coverage";
 import { GameArchives, readGameData, type GameData } from "./gameData";
 import { followHistory, isUnbroken, neededSaves, type History } from "./history";
-import { CAMPAIGN_ID, readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
+import { campaignIdOf, readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
 import { BALDURS_GATE_3_ID, defaultSettings, settingFields, type BaldursGate3Settings } from "./settings";
 import { dialogueBySave, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type ReadSave, type SaveHistory } from "./story";
 import { GameTexts } from "./texts";
@@ -38,6 +38,8 @@ const PROBE = ["Data", "Gustav.pak"];
 const STORY_PATH = ["Savegames", "Story"];
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
+/** Between the time written in a save and the one of its file. */
+const MAX_WRITE_MS = 60_000;
 /** Length of an episode's dialogue that a writing service reads; the rest is cut from its prompt. */
 const MAX_EPISODE_CHARS = 60_000;
 const LIVE_SAVE = /^(.+)\.lsv$/i;
@@ -164,7 +166,7 @@ export function createBaldursGate3Module(
     const dirs = (await Promise.all((await storyDirs(io)).map((dir) => subfolders(io, dir)))).flat();
     const files = await Promise.all(
       dirs.map(async (dir) =>
-        (await io.listDir(dir)).flatMap((entry) => {
+        ((await orWarn(dir, io.listDir(dir))) ?? []).flatMap((entry) => {
           const name = !entry.isDir && LIVE_SAVE.exec(entry.name)?.[1];
           return name ? [{ name, path: joinPath(dir, entry.name), entry }] : [];
         }),
@@ -202,9 +204,10 @@ export function createBaldursGate3Module(
   const storyOf = (io: Io, path: string, entry: DirEntry) => once(stories, path, entry, () => readStory(io, path));
 
   /** A save left out when it cannot be read; the next time may be better. */
-  function orWarn<T>(path: string, reading: Promise<T>): Promise<T | null> {
+  function orWarn<T>(path: string, reading: Promise<T>, onFailure?: (error: unknown) => void): Promise<T | null> {
     return reading.catch((error: unknown) => {
       warn("saves", "Baldur's Gate 3 save not read", error, path);
+      onFailure?.(error);
       return null;
     });
   }
@@ -212,11 +215,11 @@ export function createBaldursGate3Module(
   const backupDirOf = (campaignId: string) => joinPath(settings.backupRoot, campaignId);
 
   async function copiedCampaigns(io: Io): Promise<string[]> {
-    return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && CAMPAIGN_ID.test(e.name)).map((e) => e.name);
+    return (await listDirSafe(io, settings.backupRoot)).flatMap((e) => (e.isDir && campaignIdOf(e.name)) || []);
   }
 
   async function copyEntries(io: Io, campaignId: string): Promise<DirEntry[]> {
-    if (!CAMPAIGN_ID.test(campaignId)) return [];
+    if (campaignIdOf(campaignId) !== campaignId) return [];
     const dir = backupDirOf(campaignId);
     const found = (await listDirSafe(io, dir)).filter((e) => !e.isDir && BACKUP_SAVE.test(e.name));
     forgetErased((path) => path.startsWith(dir), new Set(found.map((e) => joinPath(dir, e.name))));
@@ -248,9 +251,16 @@ export function createBaldursGate3Module(
     return found;
   }
 
-  async function liveSavesOf(io: Io, campaignId: string): Promise<(LiveFile & { summary: SaveSummary })[]> {
+  /** `onFailure` has the saves whose campaign is not known. */
+  async function liveSavesOf(
+    io: Io,
+    campaignId: string,
+    onFailure?: (file: LiveFile, error: unknown) => void,
+  ): Promise<(LiveFile & { summary: SaveSummary })[]> {
     const files = await liveFiles(io);
-    const read = await Promise.all(files.map((file) => orWarn(file.path, summaryOf(io, file.path, file.entry))));
+    const read = await Promise.all(
+      files.map((file) => orWarn(file.path, summaryOf(io, file.path, file.entry), (error) => onFailure?.(file, error))),
+    );
     return files.flatMap((file, i) => (read[i]?.campaignId === campaignId ? [{ ...file, summary: read[i] }] : []));
   }
 
@@ -304,8 +314,20 @@ export function createBaldursGate3Module(
       .sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
-  const campaignSaves = async (io: Io, campaignId: string) =>
-    chosen(await copiedSaves(io, campaignId), await readLive(io, await liveSavesOf(io, campaignId)));
+  /**
+   * The saves of the story. `isNewestUnread`: a save made after them all cannot be read this time,
+   * which may be one of theirs.
+   */
+  async function campaignSaves(io: Io, campaignId: string): Promise<{ saves: FoundSave[]; isNewestUnread: boolean }> {
+    const unread: LiveFile[] = [];
+    const onFailure = async (file: LiveFile, error: unknown) => {
+      if (error instanceof SaveNotReadError) unread.push(file);
+    };
+    const live = await readLive(io, await liveSavesOf(io, campaignId, onFailure), onFailure);
+    const saves = chosen(await copiedSaves(io, campaignId), live);
+    const lastMs = Math.max(0, ...saves.map((s) => s.realTimeMs));
+    return { saves, isNewestUnread: unread.some(({ entry }) => entry.mtimeMs > lastMs + MAX_WRITE_MS) };
+  }
 
   /** Names of these places. Optional: without the game's texts, none. */
   async function placeNames(io: Io, places: (string | undefined)[], language: Language): Promise<Map<string, string>> {
@@ -338,7 +360,7 @@ export function createBaldursGate3Module(
    * the saves of a session while one of them cannot be read, and may be the only one to hold
    * part of the conversations: told without it, an episode already written would change.
    */
-  function followSaves(found: FoundSave[]): { told: SaveHistory[]; isInDoubt: Set<string> } {
+  function followSaves(found: FoundSave[], isNewestUnread: boolean): { told: SaveHistory[]; isInDoubt: Set<string> } {
     const byId = new Map(found.map((save) => [save.id, save]));
     const sessions = splitSessions(canonicalChain(found.map((save) => saveInfo(save)))).map((saves) => saves.map((s) => byId.get(s.file)!));
     const told: SaveHistory[] = [];
@@ -358,7 +380,9 @@ export function createBaldursGate3Module(
         told.push({ id: save.id, session, history });
       }
     });
-    const inDoubt = sessions.filter((saves) => saves.some((save) => missing.has(save)));
+    const inDoubt = sessions.filter(
+      (saves, i) => saves.some((save) => missing.has(save)) || (isNewestUnread && i === sessions.length - 1),
+    );
     return { told, isInDoubt: new Set(inDoubt.flat().map((save) => save.id)) };
   }
 
@@ -375,7 +399,8 @@ export function createBaldursGate3Module(
   /** The wanted saves that can be read, by id. */
   async function readSaves(io: Io, campaignId: string, saveFiles: string[]): Promise<Map<string, ReadSave>> {
     const wanted = new Set(saveFiles);
-    return new Map((await campaignSaves(io, campaignId)).flatMap(({ id, read }) => (read && wanted.has(id) ? [[id, read]] : [])));
+    const { saves } = await campaignSaves(io, campaignId);
+    return new Map(saves.flatMap(({ id, read }) => (read && wanted.has(id) ? [[id, read]] : [])));
   }
 
   return {
@@ -447,13 +472,13 @@ export function createBaldursGate3Module(
     },
 
     async loadCharacter(io, characterId, language = FALLBACK_LANGUAGE): Promise<CharacterData> {
-      const found = await campaignSaves(io, characterId);
+      const { saves: found, isNewestUnread } = await campaignSaves(io, characterId);
       const read = found.flatMap((s) => (s.read ? [s.read.summary] : []));
       if (read.length === 0) throw new AppError({ code: "noSaves", characterId });
       const places = await placeNames(io, read.map((s) => s.place), language);
       const character = await characterSummary(io, characterId, read);
       // The core leaves the saves of an abandoned branch out: they have no history.
-      const { told, isInDoubt } = followSaves(found);
+      const { told, isInDoubt } = followSaves(found, isNewestUnread);
       const historyBySave = await dialogueUpTo(io, told, character.name, language);
       const saves = found.map((save): SaveInfo => ({
         ...saveInfo(save, places.get(save.read?.summary.place ?? "")),

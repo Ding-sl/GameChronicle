@@ -18,6 +18,8 @@ const NAME_SIZE = 256;
 /** All the files in one compressed block: no package read here is made this way. */
 const SOLID_FLAG = 4;
 const METHOD_MASK = 15;
+/** An LZ4 block cannot shrink its content more than that. */
+const MAX_LZ4_RATIO = 255;
 
 interface PackageEntry {
   offset: number;
@@ -74,6 +76,9 @@ async function readExactly(io: Pick<Io, "readBytes">, path: string, length: numb
   return bytes;
 }
 
+/** The start of a package, which changes with what it holds; shorter for a file cut short. */
+export const readHeader = (io: Pick<Io, "readBytes">, path: string) => io.readBytes(path, HEADER_SIZE);
+
 /** The file of a part: `Big.pak`, then `Big_1.pak`… It holds the files' bytes and nothing else. */
 export const partPath = (path: string, part: number) => (part === 0 ? path : path.replace(/(?=\.[^.\\/]*$)/, `_${part}`));
 
@@ -95,6 +100,7 @@ export class LarianPackage {
     const list = await readExactly(io, path, view.getUint32(16, true), Number(view.getBigUint64(8, true)));
     const count = viewOf(list).getUint32(0, true);
     const packed = list.subarray(LIST_HEADER_SIZE, LIST_HEADER_SIZE + viewOf(list).getUint32(4, true));
+    if (count * ENTRY_SIZE > packed.length * MAX_LZ4_RATIO) throw new Error("Malformed list of a package");
     return new LarianPackage(io, path, header, parseList(lz4Block(packed, count * ENTRY_SIZE), count));
   }
 
@@ -128,11 +134,5 @@ export class LarianPackage {
 
   async readText(name: string): Promise<string> {
     return utf8.decode(await this.read(name));
-  }
-
-  /** Whether the file is still the one opened: the game may put another save in its place between two reads. */
-  async isUnchanged(): Promise<boolean> {
-    const header = await this.io.readBytes(this.path, HEADER_SIZE);
-    return header.length === HEADER_SIZE && header.every((byte, i) => byte === this.header[i]);
   }
 }

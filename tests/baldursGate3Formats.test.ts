@@ -74,6 +74,13 @@ describe("Larian resources", () => {
     expect(roots[1].text("Name")).toBe("");
   });
 
+  it.each([[0], [1]])("finds the nodes of one parent when others come between them (layout %s)", (layout) => {
+    const branch = (name: string) => node(name, {}, [node("Leaf"), node("Twig", {}, [node("Leaf")]), node("Leaf")]);
+    const [root, second] = parseLsf(lsf([node("Root", {}, [branch("A"), branch("B"), node("C")]), branch("D")], { layout }));
+    expect(root.children().map((c) => c.name)).toEqual(["A", "B", "C"]);
+    for (const parent of [...root.children().slice(0, 2), second]) expect(parent.children().map((c) => c.name)).toEqual(["Leaf", "Twig", "Leaf"]);
+  });
+
   it.each([[0], [2], [3]])("passes over the keys, stored last (compression %s)", (method) => {
     const [first] = parseLsf(lsf(TREE, { method, keys: Array.from({ length: 40 }, (_, i) => i) }));
     expect([first.name, first.number("Count"), first.text("Name"), first.children().length]).toEqual(["First", 7, "Brynja", 3]);
@@ -166,6 +173,23 @@ describe("Baldur's Gate 3 saves", () => {
       return io.readBytes(path, max, at);
     } };
     await expect(readStory(replaced, PATH)).rejects.toBeInstanceOf(SaveNotReadError);
+    // It is erased, or replaced, at any moment: while the package is opened too.
+    for (const change of [() => io.files.delete(PATH), () => io.files.set(PATH, recentSave({ ...FIXTURE, minutes: 99 }))]) {
+      for (const read of [readSummary, readStory]) {
+        for (let at = 1; ; at++) {
+          io.files.set(PATH, save(FIXTURE));
+          let count = 0;
+          const changing = { ...io, readBytes: async (path: string, max?: number, from?: number) => {
+            if (++count === at) change();
+            return io.readBytes(path, max, from);
+          } };
+          const error = await read(changing, PATH).then(() => null, (e: unknown) => e);
+          if (count < at) break;
+          // Replaced before anything was read of it, it is just another save.
+          if (error || at > 1) expect(error, `read ${at}`).toBeInstanceOf(SaveNotReadError);
+        }
+      }
+    }
     await expect(readStory(filesIo({ [PATH]: pak({ "Globals.lsf": "nothing" }) }), PATH)).rejects.not.toBeInstanceOf(SaveNotReadError);
   });
 });

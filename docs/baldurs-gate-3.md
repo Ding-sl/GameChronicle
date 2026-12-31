@@ -41,7 +41,7 @@ A save is a [package](#packages) whose files are [resources](#resources), but fo
 | `Globals.lsf`, `OsirisVariableHelper` | the switches of the story, by UUID |
 
 - **Playthrough**: `GameSessionID` stays the same for a whole campaign; `GameID` changes. It names the
-  folder of the copies, so only a UUID is taken; anything else, and the save is not read.
+  folder of the copies, so only a UUID is taken, in lower case; with anything else, the save is not read.
 - **Time played**: the game's own clock (`CurrentGameTime`, in seconds) starts over now and then,
   mostly after an update, and the names the game gives to saves follow it. `TotalDurationTimer` only
   goes forward, so it is the one that orders the saves and that the app shows.
@@ -120,6 +120,9 @@ start is not known for sure:
   last conversation known before it. Damaged for good, it holds its episode back for good; once it
   is taken out of the folder of the copies, the episode is told from what is left.
 
+The last session is marked too while a save newer than all those known, and not copied yet, cannot be
+read: it may be its end.
+
 Meanwhile, the saves older than the last copy that were not copied stay out of the story: the choice
 was made with the copy that is missing, and without it they would seem needed again.
 
@@ -163,7 +166,8 @@ dropped when an archive changes, as after an update of the game.
 version (u32) and that of the game (i64) come the size and packed size of each section, the
 compression (u8, then 3 bytes) and the layout (u32). The sizes come in this order: names, keys (from
 version 6 on), nodes, attributes, values. The sections follow in the same order, but for the keys,
-stored last and not read. The names are one LZ4 block, the others LZ4 frames; or all are Zstandard.
+stored last and not read. The nodes are linked by their parents alone: the link to the next sibling says
+the same. The names are one LZ4 block, the others LZ4 frames; or all are Zstandard.
 
 | Record | Layout 1 | Otherwise |
 | --- | --- | --- |

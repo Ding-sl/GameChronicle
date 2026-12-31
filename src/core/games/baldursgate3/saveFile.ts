@@ -2,7 +2,7 @@
 import type { Io } from "../../io";
 import type { Logged, SaveLog } from "./history";
 import { parseLsf, type LsfNode } from "./lsf";
-import { LarianPackage } from "./package";
+import { LarianPackage, readHeader } from "./package";
 import type { Identity } from "./texts";
 
 /** The party, as JSON; versions of the game name the file differently. */
@@ -15,8 +15,7 @@ const NO_SPEAKER = -1;
 const ROLL_TEXT = /s_HandleUnknown$/;
 const IDENTITIES: Identity[] = ["M", "F", "X"];
 const MINUTE_SEC = 60;
-/** It names the folder of the copies: nothing else is taken for one. */
-export const CAMPAIGN_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export interface PartyMember {
   /** "Laezel", or "Generic" for a character the player made. */
@@ -27,7 +26,7 @@ export interface PartyMember {
 
 /** What describes a save, quickly read. */
 export interface SaveSummary {
-  /** Same for every save of a playthrough: a UUID in lower case. */
+  /** Same for every save of a playthrough, as `campaignIdOf` gives it. */
   campaignId: string;
   hero: string;
   realTimeMs: number;
@@ -97,7 +96,10 @@ const rootOf = (roots: LsfNode[], name: string) => required(roots.find((r) => r.
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-/** Runs `read` on an open save; the game may replace the file at any moment, which is told at the end. */
+/**
+ * Runs `read` on an open save. The game may erase or replace the file at any moment, while it is
+ * opened too: what was understood of it, or not, only counts if it is still the same at the end.
+ */
 async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => Promise<T>): Promise<T> {
   // Only a file that cannot be read may be read later; one that is understood wrongly stays so.
   const guarded: Pick<Io, "readBytes"> = {
@@ -106,18 +108,23 @@ async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => 
         throw new SaveNotReadError(error instanceof Error ? error.message : String(error));
       }),
   };
-  const save = await LarianPackage.open(guarded, path);
-  const result = await read(save).catch(async (error: unknown) => {
-    throw (await save.isUnchanged()) ? error : new SaveNotReadError("Save replaced meanwhile");
-  });
-  if (!(await save.isUnchanged())) throw new SaveNotReadError("Save replaced meanwhile");
-  return result;
+  const before = await readHeader(guarded, path);
+  try {
+    return await read(await LarianPackage.open(guarded, path));
+  } finally {
+    const after = await readHeader(guarded, path);
+    // Takes the place of the result, or of the error.
+    if (String(after) !== String(before)) throw new SaveNotReadError("Save replaced meanwhile");
+  }
 }
 
-function campaignIdOf(meta: LsfNode): string {
-  const id = meta.text("GameSessionID")?.toLowerCase();
-  if (!id || !CAMPAIGN_ID.test(id)) throw new Error("Not found in the save: GameSessionID");
-  return id;
+/**
+ * The only form of a campaign's id, found in a save or as the name of the folder of its copies: a
+ * UUID in lower case. Undefined for anything else, which must not name a folder.
+ */
+export function campaignIdOf(text: string | undefined): string | undefined {
+  const id = text?.toLowerCase();
+  return id && UUID.test(id) ? id : undefined;
 }
 
 /** A number that goes in the names of the copies, which are read back. */
@@ -132,7 +139,7 @@ export function readSummary(io: Io, path: string): Promise<SaveSummary> {
     const meta = required(rootOf(parseLsf(await save.read("meta.lsf")), "MetaData").child("MetaData"), "MetaData");
     const partyFile = required(PARTY_FILES.find((name) => save.has(name)), PARTY_FILES[0]);
     return {
-      campaignId: campaignIdOf(meta),
+      campaignId: required(campaignIdOf(meta.text("GameSessionID")), "GameSessionID"),
       hero: required(meta.text("LeaderName"), "LeaderName"),
       realTimeMs: wholeNumber(meta, "SaveTime") * 1000,
       place: meta.text("CurrentSubRegion") || undefined,
