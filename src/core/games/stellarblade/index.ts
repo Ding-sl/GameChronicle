@@ -48,6 +48,14 @@ interface UnreadCopy {
   detail: string;
 }
 
+const isSameState = (a: StellarBladeSave, b: StellarBladeSave) => a.run === b.run && a.savedAtMs === b.savedAtMs;
+
+const canOpen = (io: Io, path: string) =>
+  io.readBytes(path, 1).then(
+    () => true,
+    () => false,
+  );
+
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
@@ -173,10 +181,10 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     return dir;
   }
 
-  /** Whether a live file still holds the state that was read: the game may have replaced it since. */
-  async function isSameState(io: Io, { path, save }: FoundSave): Promise<boolean> {
+  /** Whether a file holds this state: the game may replace its own at any moment, even while it is copied. */
+  async function holds(io: Io, path: string, save: StellarBladeSave): Promise<boolean> {
     try {
-      return readSave(await io.readBytes(path)).savedAtMs === save.savedAtMs;
+      return isSameState(readSave(await io.readBytes(path)), save);
     } catch (error) {
       warn("saves", "Stellar Blade save not read", error, path);
       return false;
@@ -233,21 +241,30 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
 
     /** Whatever the partie: a New Game+ starts another one in the same file. */
     async backup(io): Promise<BackupReport> {
-      const sizes = new Map((await backedUpFiles(io)).map((f) => [f.path.toLowerCase(), f.size]));
+      // By what they hold, not by their name: one cut short, or taken as the game was saving, is made again.
+      const files = await backedUpFiles(io);
+      const copies = new Map((await readSaves(io, files)).map((f) => [f.path.toLowerCase(), f]));
+      const unread = new Set(files.map((f) => f.path.toLowerCase()).filter((path) => !copies.has(path)));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const found of await readSaves(io, await liveFiles(io))) {
-        const { path, mtimeMs, size, save } = found;
+        const { path, mtimeMs, save } = found;
         const copy = joinPath(settings.backupRoot, runId(save), `${Math.floor(save.savedAtMs / 1000)}-StellarBladeSave.sav`);
-        // A smaller copy was cut short.
-        const isCopied = (sizes.get(copy.toLowerCase()) ?? -1) >= size;
-        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await isSameState(io, found))) {
+        const known = copies.get(copy.toLowerCase());
+        const isCopied = known !== undefined && isSameState(known.save, save);
+        // One in use by another program is left for the next time: writing over it would fail.
+        const isInUse = async () => unread.has(copy.toLowerCase()) && !(await canOpen(io, copy));
+        if (isCopied || now - mtimeMs <= SETTLE_MS || (await isInUse()) || !(await holds(io, path, save))) {
           skipped++;
           continue;
         }
         await io.copyFile(path, copy);
-        sizes.set(copy.toLowerCase(), size);
+        if (!(await holds(io, copy, save))) {
+          skipped++;
+          continue;
+        }
+        copies.set(copy.toLowerCase(), found);
         copied++;
       }
       return { copied, skipped, backupDir: settings.backupRoot };

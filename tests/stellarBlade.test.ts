@@ -460,6 +460,36 @@ describe("Stellar Blade module", () => {
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
   });
 
+  it("makes again a copy taken as the game replaced the save", async () => {
+    const { io, game } = setup({ [LIVE]: SAVE_1 });
+    const copyFile = io.copyFile;
+    // The next save comes between the check and the copy, and the game keeps the one before.
+    io.copyFile = async (src, dst) => {
+      io.files.set(LIVE, saveFile(SAVE_2));
+      io.files.set(OLD, saveFile(SAVE_1));
+      await copyFile(src, dst);
+    };
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+    io.copyFile = copyFile;
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 2, skipped: 0 });
+    for (const save of [SAVE_1, SAVE_2]) {
+      expect(io.files.get(`${BACKUP}\\${RUN}\\${save.savedAtMs / 1000}-StellarBladeSave.sav`)).toEqual(saveFile(save));
+    }
+  });
+
+  it("leaves a copy in use for the next time, and makes the others", async () => {
+    const { io, game } = setup({ [OLD]: SAVE_1, [LIVE]: SAVE_2 });
+    const inUse = `${BACKUP}\\${RUN}\\${SAVE_1.savedAtMs / 1000}-StellarBladeSave.sav`;
+    io.files.set(inUse, saveFile(SAVE_1));
+    const { readBytes, copyFile } = io;
+    const refuse = (path: string) => {
+      if (path === inUse) throw new Error("locked");
+    };
+    io.readBytes = async (path, ...range) => (refuse(path), readBytes(path, ...range));
+    io.copyFile = async (src, dst) => (refuse(dst), copyFile(src, dst));
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
+  });
+
   it("tells nothing of a run while one of its copies is damaged, and goes on with the others", async () => {
     const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: FIRST_DAY };
     const otherId = runIdAt(at(-10));
