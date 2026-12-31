@@ -65,7 +65,7 @@ export class Ba2Archive {
     if (!file) return null;
     const stored = await readExactly(this.io, this.path, file.packedSize || file.size, file.offset);
     const bytes = file.packedSize ? await inflate(stored) : stored;
-    if (bytes.length !== file.size) throw new Error(`Damaged archive: ${name}`);
+    if (bytes.length !== file.size) throw new Error("Damaged archive: a file has another size than expected");
     return bytes;
   }
 }

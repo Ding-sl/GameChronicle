@@ -58,6 +58,17 @@ const ascii = (bytes: Uint8Array, start: number, length: number) =>
 
 const isZlib = (bytes: Uint8Array) => bytes[0] === 0x78 && ((bytes[0] << 8) | bytes[1]) % 31 === 0;
 
+/** A chunk that zlib would not shrink is stored as is, and may start like a zlib stream by chance. */
+async function unpackFullSize(chunk: Uint8Array): Promise<Uint8Array> {
+  if (!isZlib(chunk)) return chunk;
+  try {
+    const unpacked = await inflate(chunk);
+    return unpacked.length === chunk.length ? unpacked : chunk;
+  } catch {
+    return chunk;
+  }
+}
+
 /** The save itself, from its zlib chunks; `isStartOnly`: the first chunk is enough. */
 export async function unpackSave(bytes: Uint8Array, isStartOnly = false): Promise<Uint8Array> {
   if (bytes.length < CONTAINER_HEADER_SIZE || ascii(bytes, 0, 4) !== CONTAINER_MAGIC) throw new Error("Not a Starfield save");
@@ -74,9 +85,7 @@ export async function unpackSave(bytes: Uint8Array, isStartOnly = false): Promis
     const packed = bytes.subarray(from, from + packedSize);
     if (packedSize === 0 || packed.length < packedSize) throw new Error("Save cut short");
     const expected = Math.min(chunkSize, size - done);
-    // A chunk that zlib would not shrink is stored as is.
-    const isStored = packedSize === expected && !isZlib(packed);
-    const chunk = isStored ? packed : await inflate(packed);
+    const chunk = packedSize === expected ? await unpackFullSize(packed) : await inflate(packed);
     if (chunk.length !== expected) throw new Error("Damaged save: a chunk has another size than expected");
     out.set(chunk, done);
     done += expected;

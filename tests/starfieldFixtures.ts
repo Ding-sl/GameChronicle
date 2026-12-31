@@ -199,7 +199,8 @@ const said = (role: number, phase: number, topics: [field: string, lineId: numbe
   ...sub("ANAM", u16(0)), ...sub("ALID", u32(role)), ...sub("SNAM", u32(phase)), ...topics.flatMap(([field, id]) => sub(field, u32(prefix | topicOf(id)))),
 ];
 
-export function starfieldEsm(): { esm: Uint8Array; archive: Uint8Array } {
+/** `edit` changes the texts, as an update of the game would; "" takes one away. */
+export function starfieldEsm(edit = (s: string) => s): { esm: Uint8Array; archive: Uint8Array } {
   const { tables, add } = textTables();
   const named = (type: string, id: number, editorId: string, name: number[], fields: number[] = []) =>
     record(type, id, [...sub("EDID", zstr(editorId)), ...sub("FULL", name), ...fields]);
@@ -287,7 +288,7 @@ export function starfieldEsm(): { esm: Uint8Array; archive: Uint8Array } {
   ];
   const files: Record<string, number[]> = {};
   for (const language of ["en", "fr"]) {
-    for (const kind of ["strings", "dlstrings", "ilstrings"]) files[`Strings\\Starfield_${language}.${kind}`] = stringTable(tables[language], kind !== "strings");
+    for (const kind of ["strings", "dlstrings", "ilstrings"]) files[`Strings\\Starfield_${language}.${kind}`] = stringTable(tables[language].map(([id, s]) => [id, edit(s)]), kind !== "strings");
   }
   return { esm: Uint8Array.from(esm), archive: ba2(files) };
 }
@@ -308,8 +309,8 @@ export function mediumEsm(): Uint8Array {
   ]);
 }
 
-export function gameFiles(): Record<string, Uint8Array> {
-  const { esm, archive } = starfieldEsm();
+export function gameFiles(edit?: (s: string) => string): Record<string, Uint8Array> {
+  const { esm, archive } = starfieldEsm(edit);
   return {
     [`${GAME}\\Starfield.exe`]: new Uint8Array(1),
     [`${DATA}\\Starfield.esm`]: esm,

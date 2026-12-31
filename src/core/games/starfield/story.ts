@@ -46,6 +46,36 @@ class Universes {
   }
 }
 
+/** Whether a save was read, cannot be, or could not be this time. */
+export type Reading = "read" | "damaged" | "locked";
+
+/**
+ * The saves on both sides of each passage through the Unity: only they tell whether the story
+ * started over, as all may have been played again by the next ones. A damaged save gives way to
+ * its neighbour. `sureUntil`: from this index of `saves` on, one that is locked leaves the answer open.
+ * `saves`: oldest first, without those of abandoned branches.
+ */
+export async function findPassages<T extends { universe: number }>(
+  saves: T[],
+  readingOf: (save: T) => Promise<Reading>,
+): Promise<{ around: T[]; sureUntil: number }> {
+  const around: T[] = [];
+  for (let i = 1; i < saves.length; i++) {
+    const { universe } = saves[i];
+    if (universe === saves[i - 1].universe) continue;
+    for (const side of [saves.slice(0, i).reverse(), saves.slice(i).filter((s) => s.universe === universe)]) {
+      for (const save of side) {
+        const reading = await readingOf(save);
+        if (reading === "locked") return { around, sureUntil: i };
+        if (reading === "damaged") continue;
+        around.push(save);
+        break;
+      }
+    }
+  }
+  return { around, sureUntil: saves.length };
+}
+
 /** The same order on every PC, unlike the alphabet of its language. */
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -59,7 +89,7 @@ export async function findDialogue(texts: GameTexts, states: SaidLines[]): Promi
   await texts.find("quests", [...keys].flatMap((key) => texts.line(key)?.quest ?? []));
 }
 
-/** Who has spoken in a scene so far. */
+/** Who has spoken in a scene up to a save. */
 interface SceneCast {
   hasCharacter: boolean;
   hasPlayer: boolean;
@@ -75,26 +105,23 @@ const byOrder = (a: SaidLine, b: SaidLine) =>
 /**
  * The dialogue up to each save, by its file. `saves`: oldest first, without those of abandoned
  * branches. A save only says which lines were said, not when: they come save after save, then in
- * the order of the quests and of the scenes.
+ * the order of the quests and of the scenes. The lines of a scene that is not told yet wait: they
+ * come with those that make it worth telling.
  */
 export function dialogueBySave(saves: ReadSave<SaidLines>[], texts: GameTexts): Map<string, DialogueEntry[]> {
   const universes = new Universes();
   const entries: DialogueEntry[] = [];
   let told = new Set<string>();
-  let casts = new Map<string, SceneCast>();
   const out = new Map<string, DialogueEntry[]>();
   for (const { file, universe, state } of saves) {
     const said = new Set(saidKeys(state));
-    if (universes.enter(universe, said)) {
-      told = new Set();
-      casts = new Map();
-    }
+    if (universes.enter(universe, said)) told = new Set();
+    const casts = new Map<string, SceneCast>();
     const scenes = new Map<string, SaidLine[]>();
     for (const key of said) {
-      const line = told.has(key) ? null : texts.line(key);
-      told.add(key);
+      const line = texts.line(key);
       if (!line) continue;
-      scenes.set(line.scene, [...(scenes.get(line.scene) ?? []), { key, ...line }]);
+      if (!told.has(key)) scenes.set(line.scene, [...(scenes.get(line.scene) ?? []), { key, ...line }]);
       const cast = casts.get(line.scene) ?? { hasCharacter: false, hasPlayer: false };
       casts.set(line.scene, {
         hasCharacter: cast.hasCharacter || line.speaker?.isCharacter === true,
@@ -116,6 +143,7 @@ export function dialogueBySave(saves: ReadSave<SaidLines>[], texts: GameTexts): 
     // start at any of them.
     let named: string | undefined;
     for (const lines of inOrder) {
+      for (const { key } of lines) told.add(key);
       const quest = isStory(lines[0]) ? lines[0].quest : undefined;
       const entry = toEntry(lines.sort(byOrder), quest && quest !== named ? texts.quest(quest)?.name : null);
       named = quest ?? named;
@@ -289,14 +317,18 @@ const universeItems = (universe: number): ProgressItem[] =>
     text: `The hero went through the Unity${i === 0 ? "" : " again"}: the same adventure goes on in another universe, where people, places and quests may begin anew`,
   }));
 
-/** The progress at each save, by its file. `saves`: the last ones of the sessions, oldest first. */
-export function progressBySave(saves: ReadSave<JournalState>[], texts: GameTexts): Map<string, ProgressItem[]> {
+/**
+ * The progress at the last save of each session (`ends`), by its file. `saves`, oldest first, has
+ * them and those around the passages through the Unity.
+ */
+export function progressBySave(saves: ReadSave<JournalState>[], ends: ReadonlySet<string>, texts: GameTexts): Map<string, ProgressItem[]> {
   const universes = new Universes();
   const out = new Map<string, ProgressItem[]>();
   let previous: JournalState | undefined;
   for (const { file, universe, state } of saves) {
     const quests = questItems(state, texts);
     universes.enter(universe, new Set(quests.map((q) => q.id)));
+    if (!ends.has(file)) continue;
     out.set(file, [
       ...universeItems(universe),
       ...perkItems(state, texts),
@@ -316,8 +348,10 @@ const CONTRACTS: Localized = {
   fr: "Contrats en cours", en: "Contracts under way", "zh-CN": "进行中的合约", ru: "Текущие контракты", es: "Contratos en curso", "pt-BR": "Contratos em andamento",
 };
 
-function statusOf({ isCompleted, objectives }: QuestState): QuestStatus {
+function statusOf({ isEnabled, isCompleted, objectives }: QuestState): QuestStatus {
   if (isCompleted) return "completed";
+  // Stopped by the game, it may keep an objective shown.
+  if (!isEnabled) return "ended";
   const isOpen = objectives.some(([, s]) => s === SHOWN);
   return !isOpen && objectives.some(([, s]) => FAILED.has(s)) ? "ended" : "active";
 }

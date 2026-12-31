@@ -10,6 +10,8 @@ import { GameFiles, MAIN_PLUGIN } from "./gameFiles";
 import { GameRecords, splitKey, type FormName, type Perk, type QuestTexts, type SceneLine } from "./records";
 
 const CACHE_VERSION = 1;
+/** Signature of no file: a plugin that comes back is read again. */
+const NO_FILE = "";
 
 /** By kind of thing, then by object id in hexadecimal; null for a form that has nothing to tell. */
 interface Found {
@@ -36,18 +38,46 @@ interface TextCache {
 const nothingFound = (): Found => ({ lines: {}, quests: {}, names: {}, perks: {} });
 
 /** What was known of a plugin, whichever version of it said so. */
-const allKnown = ({ before, ...now }: PluginTexts): Found => {
-  const merged = <T>(old: Record<string, T | null> = {}, recent: Record<string, T | null>) => ({
-    ...old,
-    ...Object.fromEntries(Object.entries(recent).filter(([id, found]) => found !== null || !old[id])),
-  });
+const allKnown = ({ before, ...now }: PluginTexts): Found => ({
+  lines: { ...before?.lines, ...now.lines },
+  quests: { ...before?.quests, ...now.quests },
+  names: { ...before?.names, ...now.names },
+  perks: { ...before?.perks, ...now.perks },
+});
+
+/**
+ * What a form tells after an update of its plugin: the new texts, but all that was known stays,
+ * under the ids the episodes already told are made of.
+ */
+function updated<T>(old: T | null | undefined, now: T | null, update: (old: T, now: T) => T): T | null {
+  return old && now ? update(old, now) : (now ?? old ?? null);
+}
+
+const updateLine = (old: SceneLine, now: SceneLine): SceneLine => ({
+  ...old,
+  text: now.text,
+  ...(old.speaker && { speaker: { ...old.speaker, name: now.speaker?.name ?? old.speaker.name } }),
+});
+
+function updateQuest(old: QuestTexts, now: QuestTexts): QuestTexts {
+  /** Ids given before, by the ones the update would give. */
+  const ids = new Map<number, number>();
+  for (const [stage, { id }] of Object.entries(now.stages)) {
+    const known = old.stages[Number(stage)];
+    if (known && !ids.has(id)) ids.set(id, known.id);
+  }
+  const stages = { ...old.stages };
+  for (const [stage, { id, text }] of Object.entries(now.stages)) {
+    stages[Number(stage)] = { id: old.stages[Number(stage)]?.id ?? ids.get(id) ?? id, text };
+  }
   return {
-    lines: merged(before?.lines, now.lines),
-    quests: merged(before?.quests, now.quests),
-    names: merged(before?.names, now.names),
-    perks: merged(before?.perks, now.perks),
+    kind: old.kind === "none" ? now.kind : old.kind,
+    name: now.name ?? old.name,
+    stages,
+    objectives: { ...old.objectives, ...now.objectives },
+    aliases: { ...old.aliases, ...now.aliases },
   };
-};
+}
 
 export class GameTexts {
   private files: Promise<GameFiles | null> | null = null;
@@ -99,8 +129,16 @@ export class GameTexts {
       const known = this.cache.plugins[plugin]?.[kind];
       const unknown = wanted.filter((key) => !known || !(splitKey(key).id in known));
       if (unknown.length === 0) continue;
-      if (isInstalled) await this.lookUp(plugin, kind, unknown);
-      else missingPlugins.push(plugin);
+      if (!isInstalled) {
+        missingPlugins.push(plugin);
+        continue;
+      }
+      try {
+        await this.lookUp(plugin, kind, unknown);
+      } catch (error) {
+        warn("texts", "Starfield plugin or its texts not read", error, plugin);
+        throw error;
+      }
     }
     await this.noteRemoved(missingPlugins);
     if (missingPlugins.length === 0) return;
@@ -124,14 +162,23 @@ export class GameTexts {
     return this.files;
   }
 
-  /** Whether the plugin is there; what is known of it is looked up again when its file is no longer the same. */
+  /**
+   * Whether the plugin is there. What is known of it is looked up again when its file is no longer
+   * the same; when it is gone before all of it was, what its former file said still holds.
+   */
   private async forgetReplaced(plugin: string): Promise<boolean> {
     const files = await this.openFiles();
     const own = files?.signature(plugin);
-    if (!files || !own) return false;
+    const known = this.cache.plugins[plugin];
+    if (!files || !own) {
+      if (known?.before) {
+        this.cache.plugins[plugin] = { signature: NO_FILE, ...allKnown(known) };
+        this.isChanged = true;
+      }
+      return false;
+    }
     // Its lines may be said by characters of the game itself.
     const signature = `${own}/${files.signature(MAIN_PLUGIN) ?? ""}`;
-    const known = this.cache.plugins[plugin];
     if (known?.signature !== signature) this.cache.plugins[plugin] = { signature, ...nothingFound(), ...(known && { before: allKnown(known) }) };
     return true;
   }
@@ -145,10 +192,10 @@ export class GameTexts {
     for (const key of keys) {
       const { id } = splitKey(key);
       const form = { plugin, objectId: parseInt(id, 16) };
-      if (kind === "lines") known.lines[id] = (await this.records.line(form)) ?? before.lines[id] ?? null;
-      else if (kind === "quests") known.quests[id] = (await this.records.quest(form)) ?? before.quests[id] ?? null;
-      else if (kind === "names") known.names[id] = (await this.records.name(form)) ?? before.names[id] ?? null;
-      else known.perks[id] = (await this.records.perk(form)) ?? before.perks[id] ?? null;
+      if (kind === "lines") known.lines[id] = updated(before.lines[id], await this.records.line(form), updateLine);
+      else if (kind === "quests") known.quests[id] = updated(before.quests[id], await this.records.quest(form), updateQuest);
+      else if (kind === "names") known.names[id] = updated(before.names[id], await this.records.name(form), (old, now) => ({ ...old, name: now.name }));
+      else known.perks[id] = updated(before.perks[id], await this.records.perk(form), (old, now) => ({ ...old, name: now.name }));
     }
     this.isChanged = true;
   }

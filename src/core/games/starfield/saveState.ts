@@ -135,7 +135,8 @@ function parseQuest(body: SaveBody, { refId, changeFlags, refs, data }: ChangeFo
   // The first reference is the quest itself.
   let nextRef = 1;
   const ref = () => formKey(body, refs[nextRef++] ?? 0);
-  const quest: QuestState = { form, isEnabled: false, isCompleted: false, stages: [], objectives: [], aliases: [] };
+  // A record without its flags does not say that the quest was stopped.
+  const quest: QuestState = { form, isEnabled: true, isCompleted: false, stages: [], objectives: [], aliases: [] };
 
   if (has(QUEST_BASE)) c.at += 6;
   if (has(QUEST_FLAGS)) {

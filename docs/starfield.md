@@ -32,7 +32,7 @@ then one more for each passage through the Unity (New Game+).
 
 `BCPS`, then at 0x08 the offset of the table of chunk sizes (u32 each), at 0x18 the first chunk, at 0x20
 the unpacked size, at 0x30 the chunk size and at 0x38 the alignment of the chunks (u64 each). A
-chunk is a zlib stream, or stored as is when it takes its full size and is not one. The app
+chunk is a zlib stream, or stored as is when it takes its full size and does not unpack to it. The app
 refuses a file whose chunks do not give the announced size.
 
 Unpacked: `SFS_SAVEGAME`, the header (size, engine version, save version, number, name, level,
@@ -57,7 +57,8 @@ references its data needs, in order, then the data. The records must end where t
 
 A quest's data has one block per change flag, in the order FORMAT.md gives; bit 24 is its rank
 among the quests the player met. Objectives: 1 shown, 2 done, 3 done and shown, 4 failed, 5
-failed and shown. A record that does not end where it should is an error, never a quest without
+failed and shown. A quest the game stopped without completing it counts as ended, whatever its
+objectives. A record that does not end where it should is an error, never a quest without
 news.
 
 A place's data has, by change flag:
@@ -89,9 +90,10 @@ whether there is something to tell, so the language never changes what an episod
 
 What is found is kept by language in `cache/starfield-texts-<language>.json` of the app's data, until
 the plugin or its archive changes. What came from a plugin removed since stays there, and so does what
-a game update took away: the episodes told from it do not change. A plugin already gone the first
+a game update took away or moved: new texts replace the old ones, under the same ids, so the episodes
+told from them do not change. A plugin already gone the first
 time it is looked for is left out, with a warning. A file that cannot be read is an error: the
-episodes wait.
+episodes wait, and only the subject of the warning, which the copied diagnostics leave out, names the plugin.
 
 ### Conversations
 
@@ -106,6 +108,9 @@ Told (`story.ts`):
 - the scenes where a character with a name, of whom the game has only one, speaks, if the player answers or
   if the scene is of a quest of the journal;
 - in these quests, the scenes where the player answers someone whose name was not found.
+
+A scene may only pass this test some saves after its first lines: these wait, and are told with the lines
+that made it pass, in the episode of the latter.
 
 Left out: passers-by, radio, murals, audio logs, and the lines outside any scene, called out in
 passing or in a fight.
@@ -143,7 +148,9 @@ not:
 - What was told stays: the dialogue is added up save after save, not taken from the last one.
 - When more than half of what the last save of a universe held is gone from the first save of the next one,
   the story starts over there: what is said or done again is told again, under ids of its own
-  (`universe1/…`). Otherwise only what is new is told.
+  (`universe1/…`). Otherwise only what is new is told. These two saves are looked for on purpose, as the
+  last save of a session may already have it all again; while one of them is locked, the episodes from
+  the passage on wait.
 - When the playtime starts from zero, that of the universe before is added: these saves would pass for
   the return to an older one.
 

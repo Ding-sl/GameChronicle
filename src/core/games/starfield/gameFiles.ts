@@ -52,8 +52,11 @@ interface GroupRecords {
 
 const NO_RECORDS: GroupRecords = { bytes: new Uint8Array(), records: new Map() };
 
-/** Every record of a top-level group, with the quest and the topic around it. */
-function indexGroup(name: string, bytes: Uint8Array): GroupRecords {
+/**
+ * Every record of a top-level group, with the quest and the topic around it. The errors of this
+ * file never name the plugin: the copied diagnostics would tell which mods are installed.
+ */
+function indexGroup(bytes: Uint8Array): GroupRecords {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const records = new Map<number, PlacedRecord>();
   const walk = (start: number, end: number, quest: number, topic: number): void => {
@@ -62,7 +65,7 @@ function indexGroup(name: string, bytes: Uint8Array): GroupRecords {
       const size = view.getUint32(p + 4, true);
       const type = typeAt(bytes, p);
       const next = type === "GRUP" ? p + size : p + RECORD_HEADER_SIZE + size;
-      if (next > end || next < p + RECORD_HEADER_SIZE) throw new Error(`${name}: malformed group`);
+      if (next > end || next < p + RECORD_HEADER_SIZE) throw new Error("Malformed group in a plugin");
       if (type === "GRUP") {
         const label = view.getUint32(p + 8, true);
         const kind = view.getUint32(p + 12, true);
@@ -95,7 +98,7 @@ export class PluginFile {
   /** `kindOf`: of a master, from its own header. */
   static async open(io: Io, dir: string, file: DirEntry, kindOf: (master: string) => Promise<PluginKind>): Promise<PluginFile> {
     const path = joinPath(dir, file.name);
-    const header = await readPluginHeader(io, path, file.name);
+    const header = await readPluginHeader(io, path);
     const masters: Record<PluginKind, string[]> = { full: [], medium: [], light: [] };
     for (const master of header.masters) masters[await kindOf(master)].push(master);
     return new PluginFile(io, path, file.name, file.size, header, kindFromFlags(header.flags), masters);
@@ -110,9 +113,9 @@ export class PluginFile {
     let at = this.header.size;
     while (at < this.fileSize) {
       const start = await this.io.readBytes(this.path, RECORD_HEADER_SIZE, at);
-      if (start.length < RECORD_HEADER_SIZE || typeAt(start, 0) !== "GRUP") throw new Error(`${this.name}: malformed plugin`);
+      if (start.length < RECORD_HEADER_SIZE || typeAt(start, 0) !== "GRUP") throw new Error("Malformed plugin");
       const size = new DataView(start.buffer, start.byteOffset).getUint32(4, true);
-      if (size < RECORD_HEADER_SIZE) throw new Error(`${this.name}: malformed plugin`);
+      if (size < RECORD_HEADER_SIZE) throw new Error("Malformed plugin");
       places.set(typeAt(start, 8), { at, size });
       at += size;
     }
@@ -124,8 +127,8 @@ export class PluginFile {
     const place = (await this.places).get(type);
     if (!place) return NO_RECORDS;
     const bytes = await this.io.readBytes(this.path, place.size, place.at);
-    if (bytes.length < place.size) throw new Error(`${this.name}: cut short`);
-    return indexGroup(this.name, bytes);
+    if (bytes.length < place.size) throw new Error("Plugin cut short");
+    return indexGroup(bytes);
   }
 
   /** Records of a top-level group ("QUST", "NPC_"…), by form id; none without that group. */
@@ -168,13 +171,13 @@ export class PluginFile {
 
 const kindFromFlags = (flags: number): PluginKind => (flags & FLAG_LIGHT ? "light" : flags & FLAG_MEDIUM ? "medium" : "full");
 
-async function readPluginHeader(io: Io, path: string, name: string): Promise<PluginHeader> {
+async function readPluginHeader(io: Io, path: string): Promise<PluginHeader> {
   const start = await io.readBytes(path, RECORD_HEADER_SIZE);
-  if (start.length < RECORD_HEADER_SIZE || typeAt(start, 0) !== "TES4") throw new Error(`${name} is not a plugin`);
+  if (start.length < RECORD_HEADER_SIZE || typeAt(start, 0) !== "TES4") throw new Error("Not a plugin");
   const size = RECORD_HEADER_SIZE + new DataView(start.buffer, start.byteOffset).getUint32(4, true);
   const bytes = await io.readBytes(path, size);
-  if (bytes.length < size) throw new Error(`${name}: cut short`);
-  return parsePluginHeader(name, bytes);
+  if (bytes.length < size) throw new Error("Plugin cut short");
+  return parsePluginHeader("The file", bytes);
 }
 
 const stemOf = (plugin: string) => plugin.replace(/\.[^.]+$/, "");
@@ -227,8 +230,8 @@ export class GameFiles {
   private async kindOf(plugin: string): Promise<PluginKind> {
     const file = this.files.get(plugin.toLowerCase());
     // Without its master, the game itself does not load a plugin.
-    if (!file) throw new Error(`Missing master of a plugin: ${plugin}`);
-    return kindFromFlags((await readPluginHeader(this.io, joinPath(this.dir, file.name), file.name)).flags);
+    if (!file) throw new Error("A plugin needs another one that is not installed");
+    return kindFromFlags((await readPluginHeader(this.io, joinPath(this.dir, file.name))).flags);
   }
 
   /**
@@ -258,7 +261,7 @@ export class GameFiles {
     const bytes = await this.readTextFile(plugin, name);
     if (bytes) return parseStrings(bytes, kind !== "strings");
     // A mod may come without some languages; the game's own English texts are always there.
-    if (language === ENGLISH && plugin.toLowerCase() === MAIN_PLUGIN) throw new Error(`${name} not found`);
+    if (language === ENGLISH && plugin.toLowerCase() === MAIN_PLUGIN) throw new Error("The game's English texts were not found");
     return null;
   }
 

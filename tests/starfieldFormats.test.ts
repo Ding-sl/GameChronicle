@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { Ba2Archive } from "../src/core/games/starfield/ba2";
 import { GameFiles } from "../src/core/games/starfield/gameFiles";
@@ -32,6 +33,14 @@ describe("Starfield saves", () => {
   it("unpacks chunks, packed or stored as they are", async () => {
     const body = [...text("abcabcabcabcabcabcabcabcabcabcabcabc"), 1, 2, 3, 4, 5];
     expect([...(await unpackSave(pack(body, 36)))]).toEqual(body);
+  });
+
+  it("keeps as it is a stored chunk that only looks like zlib", async () => {
+    const looksPacked = [0x78, 0x9c, ...Array.from({ length: 30 }, (_, i) => (i * 73) % 251)];
+    expect([...(await unpackSave(pack(looksPacked)))]).toEqual(looksPacked);
+    // Even one that unpacks, when it does not give the size expected.
+    const stream = [...deflateSync(Uint8Array.from(text("Brynja, Brynja")))];
+    expect([...(await unpackSave(pack(stream)))]).toEqual(stream);
   });
 
   it("refuses a file cut short, impossible sizes and what is not a save", async () => {

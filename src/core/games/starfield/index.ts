@@ -17,7 +17,7 @@ import { GameTexts } from "./gameTexts";
 import { HEADER_READ_BYTES, parseSaveName, readHeader, type SaveName } from "./saveFile";
 import { readJournalState, readSaidLines, type JournalState, type SaidLines } from "./saveState";
 import { defaultSettings, settingFields, STARFIELD_ID, type StarfieldSettings } from "./settings";
-import { dialogueBySave, findDialogue, findJournal, progressBySave, questsOf, type ReadSave } from "./story";
+import { dialogueBySave, findDialogue, findJournal, findPassages, progressBySave, questsOf, type Reading, type ReadSave } from "./story";
 
 export { STARFIELD_ID };
 
@@ -74,6 +74,14 @@ function playtimes(saves: FoundSave[]): Map<string, number> {
     previous = name;
   }
   return out;
+}
+
+/** The saves the playthrough went through, oldest first, without those of abandoned branches. */
+function keptSaves(saves: FoundSave[]): FoundSave[] {
+  const hours = playtimes(saves);
+  const chain = canonicalChain(saves.map(({ name }) => ({ file: name.file, realTimeMs: name.realTimeMs, playtimeSec: hours.get(name.file) })));
+  const kept = new Set(chain.map((s) => s.file));
+  return saves.filter((s) => kept.has(s.name.file));
 }
 
 /** `overrides` come from the user's config; empty values fall back to the defaults. */
@@ -174,12 +182,8 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
     return { results, retry: new Set(saves.map((s) => s.name.file).filter((file) => !states.has(file) && !notUnderstood.has(file))) };
   }
 
-  /** What the progress and the quests need, for some saves of a character, oldest first. */
-  async function readJournalStates(io: Io, characterId: string, saveFiles: string[]): Promise<ReadSave<JournalState>[]> {
-    const wanted = new Set(saveFiles);
-    const saves = ((await allSaves(io)).get(characterId) ?? []).filter((s) => wanted.has(s.name.file));
-    return (await readEach(io, `starfield-journal-${characterId}.json`, saves, readJournalState)).results;
-  }
+  const readJournalStates = (io: Io, characterId: string, saves: FoundSave[]) =>
+    readEach(io, `starfield-journal-${characterId}.json`, saves, readJournalState);
 
   /** The dialogue up to each save; null when the game's files cannot be read. */
   async function histories(io: Io, saves: ReadSave<SaidLines>[], language: Language): Promise<Map<string, DialogueEntry[]> | null> {
@@ -264,11 +268,16 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
         location: placeOf(stateOf.get(name.file)?.location ?? ""),
       }));
       // The saves of abandoned branches tell nothing.
-      const chain = canonicalChain(saves);
-      const isKept = new Set(chain.map((s) => s.file));
+      const kept = keptSaves(found).map((s) => s.name);
+      const isKept = new Set(kept.map((name) => name.file));
+      const chain = saves.filter((s) => isKept.has(s.file));
+      const readingOf = async ({ file }: SaveName): Promise<Reading> => (stateOf.has(file) ? "read" : retry.has(file) ? "locked" : "damaged");
+      const { sureUntil } = await findPassages(kept, readingOf);
       const historyBySave = (await histories(io, results.filter((r) => isKept.has(r.file)), language)) ?? new Map<string, DialogueEntry[]>();
       // A save that could not be read this time may change the order of its session's dialogue.
       const waiting = new Set(splitSessions(chain).filter((session) => session.some((s) => retry.has(s.file))).flat());
+      // Nor is it known then what is new in another universe.
+      for (const save of chain.slice(sureUntil)) waiting.add(save);
       return {
         character: await summary(io, found),
         saves: saves.map((s) => (historyBySave.has(s.file) && !waiting.has(s) ? s : { ...s, isDialogueUnreadable: true })),
@@ -277,14 +286,25 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
     },
 
     async readJournals(io, characterId, saveFiles, language): Promise<Map<string, Quest[]>> {
-      const saves = await readJournalStates(io, characterId, saveFiles);
+      const wanted = new Set(saveFiles);
+      const found = ((await allSaves(io)).get(characterId) ?? []).filter((s) => wanted.has(s.name.file));
+      const { results: saves } = await readJournalStates(io, characterId, found);
       const texts = await journalTexts(io, saves, language);
       return new Map(saves.map(({ file, state }) => [file, questsOf(state, texts, language)]));
     },
 
     async readProgress(io, characterId, saveFiles, language): Promise<Map<string, ProgressItem[]>> {
-      const saves = await readJournalStates(io, characterId, saveFiles);
-      return progressBySave(saves, await journalTexts(io, saves, language));
+      const ends = new Set(saveFiles);
+      const found = (await allSaves(io)).get(characterId) ?? [];
+      const kept = keptSaves(found).map((save) => ({ save, universe: save.name.universe }));
+      const { around, sureUntil } = await findPassages(kept, async ({ save }): Promise<Reading> => {
+        const { results, retry } = await readJournalStates(io, characterId, [save]);
+        return results.length > 0 ? "read" : retry.size > 0 ? "locked" : "damaged";
+      });
+      const wanted = new Set([...found.filter((s) => ends.has(s.name.file)), ...around.map((p) => p.save)]);
+      for (const { save } of kept.slice(sureUntil)) wanted.delete(save);
+      const { results: saves } = await readJournalStates(io, characterId, found.filter((s) => wanted.has(s)));
+      return progressBySave(saves, ends, await journalTexts(io, saves, language));
     },
   };
 }

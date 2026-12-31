@@ -3,6 +3,7 @@ import { loadView } from "../src/core/chronicle";
 import { createStarfieldModule } from "../src/core/games/starfield";
 import type { Io } from "../src/core/io";
 import type { Language } from "../src/core/language";
+import { withWarnings, type Warning } from "../src/core/warnings";
 import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 import {
   BACKUPS, base, DATA, F, GAME, gameFiles, ID, line, listed, place, player, quest, save, SAVES, saveName, starfieldEsm, type SaveFixture,
@@ -134,6 +135,24 @@ describe("Starfield", () => {
     expect(historyBySave.get(S1)).toMatchObject([{ speakerId: "Boss", lines: [{ isPlayer: true, text: "Who are you?" }, { text: "Your boss." }] }]);
   });
 
+  it("tells whole, once the player answers, a conversation begun before", async () => {
+    const begun = { ...first, changes: lines([F.greeting, F.innReply]) };
+    const answered = { ...third, changes: lines([F.greeting, F.innReply, F.innOrder]) };
+    const { io, game } = setUp({ [path(S1)]: save(begun), ...gameFiles() });
+    const [before] = await hashes(io);
+    io.files.set(path(S3), save(answered));
+    const { historyBySave } = await game.loadCharacter(io, ID, "en");
+    expect(historyBySave.get(S1)!.map((e) => e.speaker)).toEqual(["Ulf"]);
+    expect(historyBySave.get(S3)!.map((e) => [e.speaker, e.lines.map((l) => l.text)])).toEqual([
+      ["Ulf", ["You made it."]],
+      ["Sigrid", ["A coffee.", "Here."]],
+    ]);
+    // It is told where the answer comes: the episode before does not change.
+    const episodes = await episodesOf(io);
+    expect(episodes[0].sourceHash).toBe(before);
+    expect(episodes[1].entries.map((e) => e.speaker)).toEqual(["Sigrid"]);
+  });
+
   it("gives the texts in the writing language, in English where there is none, with the same hashes", async () => {
     const { io, game } = setUp();
     const fr = (await game.loadCharacter(io, ID, "fr")).historyBySave.get(S3)!;
@@ -172,8 +191,10 @@ describe("Starfield", () => {
   it("says which quests are completed, and which failed", async () => {
     const done = { ...first, changes: [relay([40], [[10, 3]], 2)] };
     const failed = { ...first, changes: [relay([10], [[10, 5]])] };
-    const { io, game } = setUp({ [path(S1)]: save(failed), [path(S3)]: save(done), ...gameFiles() });
-    const journals = await game.readJournals!(io, ID, [S1, S3], "en");
+    const stopped = { ...first, changes: [relay([10], [[10, 1]], 0)] };
+    const { io, game } = setUp({ [path(S1)]: save(failed), [path(S2)]: save(stopped), [path(S3)]: save(done), ...gameFiles() });
+    const journals = await game.readJournals!(io, ID, [S1, S2, S3], "en");
+    expect(journals.get(S2)).toMatchObject([{ status: "ended", objectives: [] }]);
     expect(journals.get(S1)).toMatchObject([{ status: "ended", objectives: [] }]);
     expect(journals.get(S3)).toMatchObject([{ status: "completed", objectives: [] }]);
   });
@@ -216,6 +237,60 @@ describe("Starfield after the Unity", () => {
     const passage = episodes[before.length];
     expect(passage.entries.flatMap((e) => e.lines.map((l) => l.text))).toEqual(["Who are you?"]);
     expect(passage.progressNew!.map((i) => i.id)).toEqual(["universe:1"]);
+  });
+
+  /** The passage, its session's last save, where all was played again, and another session. */
+  const again = saveName("Save6", 50, "20260110103000", { universe: 1, level: 6 });
+  const later = saveName("Save7", 110, "20260111100000", { universe: 1, level: 6 });
+  function replay(io: ReturnType<typeof setUp>["io"]) {
+    io.files.set(path(U1), save({ ...first, changes: [...lines([F.greeting]), relay([10], [[10, 1]])], statistics: { "People Killed": 6 } }));
+    io.files.set(path(again), save({ ...third, statistics: { "People Killed": 8, "Ships Destroyed": 1 } }));
+    io.files.set(path(later), save({ ...third, changes: [...third.changes!, ...lines([F.unnamed])] }));
+  }
+
+  it("sees that the story started over even when all was played again by the end of the session", async () => {
+    const { io } = setUp();
+    const before = await hashes(io);
+    replay(io);
+    const episodes = await episodesOf(io);
+    expect(episodes.map((e) => e.sourceHash).slice(0, before.length)).toEqual(before);
+    const [passage, next] = episodes.slice(before.length);
+    expect(passage.saves.map((s) => s.file)).toEqual([U1, again]);
+    expect(passage.progressNew!.map((i) => i.id)).toEqual([
+      "universe:1",
+      "universe1/log:starfield.esm|500/10",
+      "universe1/log:starfield.esm|500/40",
+      "universe1/activity:starfield.esm|700/10",
+      "counters:5/0/1/0/0/0>8/0/1/0/0/0",
+    ]);
+    // Counted between the ends of the sessions, not from the first save of the universe.
+    expect(passage.progressNew!.at(-1)!.text).toBe("Counted by the game during the session: people killed 3");
+    expect(next.progressNew!.filter((i) => /log:/.test(i.id))).toEqual([]);
+  });
+
+  it("tells nothing of a new universe before the saves around the passage can be read", async () => {
+    const { io } = setUp();
+    const before = await hashes(io);
+    replay(io);
+    const whole = await hashes(io);
+    const fresh = setUp().io;
+    replay(fresh);
+    expect(await hashes(without(fresh, (p) => p.includes(U1)))).toEqual([...before, "unreadable", "unreadable"]);
+    expect(await hashes(fresh)).toEqual(whole);
+    const other = setUp().io;
+    replay(other);
+    expect(await hashes(without(other, (p) => p.includes(S3)))).toEqual([before[0], "unreadable", "unreadable", "unreadable"]);
+    expect(await hashes(other)).toEqual(whole);
+  });
+
+  it("looks at the next save when the first one of a universe is damaged", async () => {
+    const { io } = setUp();
+    const before = await hashes(io);
+    io.files.set(path(U1), save(first).subarray(0, 200));
+    io.files.set(path(again), save({ ...first, changes: [...lines([F.greeting]), relay([10], [[10, 1]])] }));
+    const episodes = await episodesOf(io);
+    expect(episodes.map((e) => e.sourceHash).slice(0, before.length)).toEqual(before);
+    expect(episodes[before.length].progressNew!.map((i) => i.id)).toContain("universe1/log:starfield.esm|500/10");
   });
 });
 
@@ -275,5 +350,77 @@ describe("what cannot be read of Starfield", () => {
     const without = Buffer.from(archive).toString("latin1").replaceAll("You made it.", "\0".repeat(12));
     io.files.set(`${DATA}\\Starfield - Localization.ba2`, Uint8Array.from([...Buffer.from(without, "latin1"), 0]));
     expect(await hashes(io)).toEqual(known);
+  });
+
+  /** Texts of the game changed by an update. */
+  const update = (io: ReturnType<typeof setUp>["io"], changed: Record<string, string>) => {
+    for (const [file, bytes] of Object.entries(gameFiles((s) => changed[s] ?? s))) io.files.set(file, bytes);
+  };
+
+  it("keeps what it knew when the game goes after an update read in part", async () => {
+    const { io, game } = setUp();
+    const known = await hashes(io);
+    update(io, { Piloting: "Flying ships" });
+    await game.loadCharacter(io, ID, "en");
+    for (const file of Object.keys(gameFiles())) io.files.delete(file);
+    expect(await hashes(io)).toEqual(known);
+    // The rest is read from the update once the game is back.
+    update(io, { Piloting: "Flying ships" });
+    expect(await hashes(io)).toEqual(known);
+    const progress = await game.readProgress!(io, ID, [S3], "en");
+    expect(progress.get(S3)).toContainEqual({ id: "skill:starfield.esm|300", text: "Skill learned: Flying ships" });
+  });
+
+  it("keeps the journal entries, objectives and names a game update took away", async () => {
+    const { io, game } = setUp();
+    const known = await hashes(io);
+    update(io, {
+      "The relay is <b>mine</b>.": "", "I must find <Alias=Target>.": "", "Talk to the barkeeper": "", "The Lost Relay": "", Ulf: "", "Fjell Station": "",
+      "Ulf lied to me.": "Ulf lied to us all.",
+    });
+    expect(await hashes(io)).toEqual(known);
+    const progress = await game.readProgress!(io, ID, [S3], "en");
+    expect(progress.get(S3)).toContainEqual({ id: "log:starfield.esm|500/40", text: 'Journal entry, quest "The Lost Relay"', detail: "The relay is mine." });
+  });
+
+  it("keeps the id of an entry two stages lead to, when an update leaves it to the second one", async () => {
+    const { io, game } = setUp();
+    const shared = { ...third, changes: [relay([15], [[10, 1]])] };
+    io.files.set(path(S3), save(shared));
+    const logs = async () => (await game.readProgress!(io, ID, [S3], "en")).get(S3)!.filter((i) => i.id.startsWith("log:"));
+    const known = await logs();
+    expect(known.map((i) => i.id)).toEqual(["log:starfield.esm|500/10"]);
+    let seen = 0;
+    const files = gameFiles((s) => (s === "I must find <Alias=Target>." && seen++ % 2 === 0 ? "" : s));
+    for (const [file, bytes] of Object.entries(files)) io.files.set(file, bytes);
+    expect(await logs()).toEqual(known);
+  });
+
+  it("names no plugin nor archive in what the diagnostics copy, only on screen", async () => {
+    const modded: SaveFixture = { ...third, medium: ["Fjell.esm"], formIds: [0xfd000030], changes: [...third.changes!, line(listed(1))] };
+    const fjell = gameFiles()[`${DATA}\\Fjell.esm`];
+    const localized = Uint8Array.from(fjell);
+    localized[8] |= 0x80;
+    const badGroup = Uint8Array.from(fjell);
+    const at = Buffer.from(fjell).indexOf("GRUP");
+    badGroup.fill(0, at + 4, at + 8);
+    const badInside = Uint8Array.from(fjell);
+    badInside.fill(0xff, at + 24 + 4, at + 24 + 8);
+    const damaged: Record<string, Record<string, Uint8Array>> = {
+      "not a plugin": { "Fjell.esm": Uint8Array.from(Array(40).fill(1)) },
+      "header cut short": { "Fjell.esm": fjell.subarray(0, 30) },
+      "groups cut short": { "Fjell.esm": fjell.subarray(0, fjell.length - 5) },
+      "group without a size": { "Fjell.esm": badGroup },
+      "record too long": { "Fjell.esm": badInside },
+      "archive cut short": { "Fjell.esm": localized, "Fjell - Main.ba2": new Uint8Array(3) },
+    };
+    for (const files of Object.values(damaged)) {
+      const { io, game } = setUp({ ...saves(), [path(S3)]: save(modded), ...gameFiles() });
+      for (const [name, bytes] of Object.entries(files)) io.files.set(`${DATA}\\${name}`, bytes);
+      const warnings: Warning[] = [];
+      await withWarnings((w) => warnings.push(w), () => game.loadCharacter(io, ID, "en"));
+      expect(warnings.map((w) => w.subject)).toContain("fjell.esm");
+      for (const { message, error } of warnings) expect(`${message} ${String(error)}`).not.toMatch(/fjell/i);
+    }
   });
 });
