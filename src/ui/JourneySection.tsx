@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { EpisodeView } from "../core/chronicle";
-import { episodePlaytimeSec, type Journey } from "../core/journey";
+import type { Journey } from "../core/journey";
+import { episodePlaytimeSec } from "../core/timeline";
 import { CollapsibleHeading } from "./CollapsibleHeading";
 import { formatDay, formatDuration } from "./i18n";
 import { useI18n } from "./i18n/context";

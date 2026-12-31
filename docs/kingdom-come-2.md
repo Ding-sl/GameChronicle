@@ -58,7 +58,7 @@ for the next run. A copy of another size than its save is made again. A save who
 is not understood is copied under the time of its file, as `<save>_<seconds>.unknown.whs`, for a
 later version to read. A copy that cannot be opened leaves its whole episode as it is; without
 its description, its hours played are estimated from the nearest save, which keeps the session
-in one piece. A damaged copy in the middle of a session does not hold its episode back: the saves
+in one piece; they are not shown as time played. A damaged copy in the middle of a session does not hold its episode back: the saves
 after it hold the same dialogue.
 
 ## Scripts

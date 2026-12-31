@@ -49,7 +49,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   narrow-window order are the same; the search is a `role="search"` region, the contents
   a `nav` and the quests an `aside`, each labelled.
 - **Tables** are native, with a `caption` and `scope` on the headings. Under a width set in `rem`
-  the rows stack, each value beside its label, rather than scroll sideways; the column headings
+  the rows stack, each value beside its label, then below it when there is less room still, rather
+  than scroll sideways; the column headings
   stay for screen readers, and the labels shown instead have an empty alternative.
 - **Collapsible sections** (episodes, chapters, "À faire", "Parcours", "Sommaire", "Quêtes en cours", "Ce
   qui est raconté" on a game's page)

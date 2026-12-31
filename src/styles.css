@@ -1620,9 +1620,11 @@ mark {
   overflow-wrap: break-word;
 }
 
-/* Dates, durations and levels stay in one piece; the title and the places share the rest. */
-.journey td:not(:last-child) {
-  white-space: nowrap;
+/* As columns, dates, durations and levels stay in one piece; the title and the places share the rest. */
+@container (width > 38rem) {
+  .journey td:not(:last-child) {
+    white-space: nowrap;
+  }
 }
 
 .journey tbody th {
@@ -1657,7 +1659,7 @@ mark {
 }
 
 /* Too narrow for the columns: each episode becomes a block, each value beside its label. */
-@container (max-width: 38rem) {
+@container (width <= 38rem) {
   .journey table,
   .journey tbody,
   .journey tr,
@@ -1699,6 +1701,15 @@ mark {
   .journey td::before {
     content: attr(data-label) / "";
     color: var(--muted);
+  }
+}
+
+/* Small window with large text: each label goes above its value. */
+@container (width <= 20rem) {
+  .journey td,
+  .journey .game-facts div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 }
 

@@ -479,6 +479,11 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; â€
   per episode and the places of the saves. `src/core/journey.ts` works it out from the episodes
   already loaded: the durations are added up, and those the saves do not give are counted, not
   guessed. A game that gives neither playtime, level nor place has no such section.
+  A duration is shown, there, on the episode's card and in the Markdown export, only when the
+  game's counter is known at both ends of the episode (`episodePlaytimeSec`): neither after a save
+  without one, nor from an estimate (`isPlaytimeEstimated`), nor when the counter also has the
+  hours of an earlier game that is not known (`isPlaytimeStartUnknown`). Estimates still cut the
+  sessions, and these marks change neither the hashes nor the prompts.
 - `TodoSection.tsx`: "Ã€ faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the

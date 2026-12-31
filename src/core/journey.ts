@@ -1,9 +1,9 @@
 /**
  * The playthrough seen as a whole, from what each episode already holds: nothing more is
  * read. Only what the saves say: a duration they do not give is counted as missing, never
- * guessed, and the places are those where the game set each save.
+ * guessed nor taken from an estimate, and the places are those where the game set each save.
  */
-import type { EpisodeSource } from "./timeline";
+import { episodePlaytimeSec, type EpisodeSource } from "./timeline";
 
 export interface JourneyPlace {
   name: string;
@@ -24,10 +24,6 @@ export interface Journey {
   level?: number;
   /** Each place once, in the order they first appear. */
   places: JourneyPlace[];
-}
-
-export function episodePlaytimeSec({ playtimeStartSec, playtimeEndSec }: EpisodeSource): number | undefined {
-  return playtimeStartSec === undefined || playtimeEndSec === undefined ? undefined : playtimeEndSec - playtimeStartSec;
 }
 
 /** Null when there is nothing to add to the episodes: neither playtime, level nor place in any of them. */

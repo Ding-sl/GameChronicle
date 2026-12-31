@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { episodePlaytimeSec, journeyOf } from "../src/core/journey";
-import { buildEpisodes } from "../src/core/timeline";
-import type { SaveInfo } from "../src/core/types";
+import { journeyOf } from "../src/core/journey";
+import { episodePrompt } from "../src/core/prompts";
+import { buildEpisodes, episodePlaytimeSec, type EpisodeSource } from "../src/core/timeline";
+import type { CharacterData, SaveInfo } from "../src/core/types";
 import { formatDuration } from "../src/ui/i18n";
 import { en } from "../src/ui/i18n/en";
 
@@ -10,12 +11,14 @@ const T0 = new Date(2026, 11, 9, 16, 0).getTime();
 
 /** One save per session, made some hours after `T0`. */
 const save = (hours: number, info: Partial<SaveInfo>): SaveInfo => ({ file: `S${hours}`, realTimeMs: T0 + hours * HOUR * 1000, ...info });
-const episodesOf = (saves: SaveInfo[]) =>
-  buildEpisodes({
-    character: { id: "0A1B2C3D", name: "Brynja", lastPlayedMs: 0, saveCount: saves.length },
-    saves,
-    historyBySave: new Map(saves.map((s) => [s.file, [{ key: s.file, gameTime: 1, gameDateLabel: "", lines: [] }]])),
-  });
+const CHARACTER = { id: "0A1B2C3D", name: "Brynja", lastPlayedMs: 0, saveCount: 1 };
+const dataOf = (saves: SaveInfo[]): CharacterData => ({
+  character: CHARACTER,
+  saves,
+  historyBySave: new Map(saves.map((s) => [s.file, [{ key: s.file, gameTime: 1, gameDateLabel: "", lines: [] }]])),
+});
+const episodesOf = (saves: SaveInfo[]) => buildEpisodes(dataOf(saves));
+const promptOf = (ep: EpisodeSource) => episodePrompt("Example", CHARACTER, ep, { chapters: [], episodes: [] }, undefined, "en");
 
 describe("journey", () => {
   it("adds up the durations and lists each place once, in the order they appear", () => {
@@ -36,13 +39,38 @@ describe("journey", () => {
   });
 
   it("says how many durations are missing instead of guessing them", () => {
-    const [first, second, third] = episodesOf([
-      save(0, { playtimeSec: HOUR }), save(24, { playtimeSec: 2 * HOUR }), save(48, { playtimeSec: 3 * HOUR }),
+    const episodes = episodesOf([save(0, { playtimeSec: HOUR }), save(24, {}), save(48, { playtimeSec: 3 * HOUR }), save(72, { playtimeSec: 5 * HOUR })]);
+    // The third one took part of the two hours after the first save: how much is not known.
+    expect(episodes.map(episodePlaytimeSec)).toEqual([HOUR, undefined, undefined, 2 * HOUR]);
+    expect(journeyOf(episodes)).toMatchObject({ playtimeSec: 3 * HOUR, unknownPlaytimeCount: 2, hasLevels: false, places: [] });
+    expect(journeyOf(episodes)!.level).toBeUndefined();
+  });
+
+  it("does not take an estimate for the game's counter, at either end of an episode", () => {
+    const episodes = episodesOf([
+      save(0, { playtimeSec: HOUR }),
+      save(24, { playtimeSec: 2 * HOUR, isPlaytimeEstimated: true }),
+      save(48, { playtimeSec: 3 * HOUR, isPlaytimeEstimated: true }),
+      save(49, { playtimeSec: 4 * HOUR }),
+      save(72, { playtimeSec: 5 * HOUR }),
     ]);
-    const { playtimeStartSec: _start, playtimeEndSec: _end, ...unknown } = second;
-    expect(episodePlaytimeSec(unknown)).toBeUndefined();
-    expect(journeyOf([first, unknown, third])).toMatchObject({ playtimeSec: 2 * HOUR, unknownPlaytimeCount: 1, hasLevels: false, places: [] });
-    expect(journeyOf([first, unknown, third])!.level).toBeUndefined();
+    expect(episodes.map((ep) => [ep.saves.length, episodePlaytimeSec(ep)])).toEqual([[1, HOUR], [1, undefined], [2, undefined], [1, HOUR]]);
+    expect(journeyOf(episodes)).toMatchObject({ playtimeSec: 2 * HOUR, unknownPlaytimeCount: 2 });
+  });
+
+  it("leaves out the first episode when the counter had run in a game before it", () => {
+    const episodes = buildEpisodes({ ...dataOf([save(0, { playtimeSec: 40 * HOUR }), save(24, { playtimeSec: 42 * HOUR })]), isPlaytimeStartUnknown: true });
+    expect(episodes.map(episodePlaytimeSec)).toEqual([undefined, 2 * HOUR]);
+  });
+
+  it("changes nothing but the duration: not the sessions, nor what the texts are written from", () => {
+    const saves = [save(0, { playtimeSec: HOUR }), save(1, { playtimeSec: 2 * HOUR }), save(24, { playtimeSec: 3 * HOUR })];
+    const counted = episodesOf(saves);
+    const estimated = buildEpisodes({ ...dataOf(saves.map((s) => ({ ...s, isPlaytimeEstimated: true }))), isPlaytimeStartUnknown: true });
+    expect(estimated.map(({ isPlaytimeUnknown, saves: own, ...ep }) => [isPlaytimeUnknown, own.map((s) => s.file), ep])).toEqual(
+      counted.map(({ saves: own, ...ep }) => [true, own.map((s) => s.file), ep]),
+    );
+    expect(estimated.map(promptOf)).toEqual(counted.map(promptOf));
   });
 
   it("leaves out the total when no duration is known, and gives the level after a new game began", () => {

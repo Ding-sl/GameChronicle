@@ -5,6 +5,7 @@ import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import type { Todo } from "../core/todos";
 import { isPlayerText, type CorrectionDraft, type EpisodeVersion } from "../core/history";
 import type { StoredEpisode } from "../core/store";
+import { episodePlaytimeSec } from "../core/timeline";
 import { CollapsibleHeading } from "./CollapsibleHeading";
 import { EpisodeEditor } from "./EpisodeEditor";
 import { EpisodeVersions } from "./EpisodeVersions";
@@ -133,6 +134,7 @@ export function EpisodeCard({
     timer.current = setTimeout(saveNote, NOTE_SAVE_DELAY_MS);
   };
 
+  const playtimeSec = episodePlaytimeSec(ep);
   const textLanguage = ep.text?.language ?? LEGACY_WRITING_LANGUAGE;
 
   return (
@@ -145,9 +147,7 @@ export function EpisodeCard({
       </CollapsibleHeading>
       <p className="muted meta">
         {formatDate(ep.endRealMs, language)}
-        {ep.playtimeStartSec !== undefined &&
-          ep.playtimeEndSec !== undefined &&
-          ` · ${t.episode.playtime(formatDuration(ep.playtimeEndSec - ep.playtimeStartSec, t))}`}
+        {playtimeSec !== undefined && ` · ${t.episode.playtime(formatDuration(playtimeSec, t))}`}
         {ep.levelStart !== undefined && ep.levelEnd !== undefined && ` · ${t.episode.levels(ep.levelStart, ep.levelEnd)}`}
         {/* Places without a name are left out; an episode may have none. */}
         {ep.locations.length > 0 && (
