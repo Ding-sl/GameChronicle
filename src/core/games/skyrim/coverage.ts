@@ -30,12 +30,12 @@ export const SKYRIM_COVERAGE: Coverage = {
   ],
   notInSaves: [
     {
-      fr: "Ce qui se passe pendant une exploration sans dialogue : il n'en reste que les lieux, le temps de jeu et les victimes qui ont un nom",
-      en: "What happens while exploring without dialogue: only the places, the playtime and the named victims remain",
-      "zh-CN": "没有对话的探索过程：只留下地点、游戏时间和有名字的被击杀者",
-      ru: "Что происходит при исследовании без диалогов: остаются только места, время игры и жертвы с именем",
-      es: "Lo que ocurre durante una exploración sin diálogos: solo quedan los lugares, el tiempo de juego y las víctimas con nombre",
-      "pt-BR": "O que acontece em uma exploração sem diálogos: restam apenas os lugares, o tempo de jogo e as vítimas com nome",
+      fr: "Ce qui se passe pendant une exploration sans dialogue : il n'en reste que l'avancée des quêtes, les lieux, le temps de jeu et les victimes qui ont un nom",
+      en: "What happens while exploring without dialogue: only the progress of the quests, the places, the playtime and the named victims remain",
+      "zh-CN": "没有对话的探索过程：只留下任务进展、地点、游戏时间和有名字的被击杀者",
+      ru: "Что происходит при исследовании без диалогов: остаются только ход заданий, места, время игры и жертвы с именем",
+      es: "Lo que ocurre durante una exploración sin diálogos: solo quedan el avance de las misiones, los lugares, el tiempo de juego y las víctimas con nombre",
+      "pt-BR": "O que acontece em uma exploração sem diálogos: restam apenas o avanço das missões, os lugares, o tempo de jogo e as vítimas com nome",
     },
   ],
   notRead: [

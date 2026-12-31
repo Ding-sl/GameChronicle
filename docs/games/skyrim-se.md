@@ -12,7 +12,7 @@
 
 ## Not in the saves
 
-- What happens while exploring without dialogue: only the places, the playtime and the named victims remain
+- What happens while exploring without dialogue: only the progress of the quests, the places, the playtime and the named victims remain
 
 ## Not read by the app yet
 

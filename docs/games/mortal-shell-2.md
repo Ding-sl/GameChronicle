@@ -25,7 +25,7 @@
 
 ## Good to know
 
-- One playthrough per save slot, another for each New Game+ and another when you start the game over in the same slot
+- One playthrough per save slot, another for each New Game+ and another when you start the game over in the same slot, if the one before had at least one more hour of play
 - Everything played before the oldest save found is told as one episode, the prologue: the game keeps only a few earlier states
 - Some characters only have an internal name, in English
 - Only the Steam version was tried

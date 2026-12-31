@@ -126,7 +126,8 @@ export function GameDetail({ io, entry, defaultId, shouldFocusHeading, onHeading
         </>
       )}
 
-      {entry.module?.coverage && <GameCoverage coverage={entry.module.coverage} />}
+      {/* One per game: closed again when another one is chosen in the sidebar. */}
+      {entry.module?.coverage && <GameCoverage key={entry.key} coverage={entry.module.coverage} />}
 
       {details.length > 0 && (
         <section aria-labelledby="game-detail-details">

@@ -12,7 +12,7 @@
 
 ## Absent des sauvegardes
 
-- Ce qui se passe pendant une exploration sans dialogue : il n'en reste que les lieux, le temps de jeu et les victimes qui ont un nom
+- Ce qui se passe pendant une exploration sans dialogue : il n'en reste que l'avancée des quêtes, les lieux, le temps de jeu et les victimes qui ont un nom
 
 ## Pas encore lu par l'application
 

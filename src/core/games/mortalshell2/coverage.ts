@@ -90,12 +90,12 @@ export const MORTAL_SHELL_2_COVERAGE: Coverage = {
   ],
   goodToKnow: [
     {
-      fr: "Une partie par emplacement de sauvegarde, une autre pour chaque New Game+ et une autre quand tu recommences le jeu dans le même emplacement",
-      en: "One playthrough per save slot, another for each New Game+ and another when you start the game over in the same slot",
-      "zh-CN": "每个存档位对应一个进度，每次 New Game+ 另计一个，在同一存档位重新开始游戏时也另计一个",
-      ru: "Одно прохождение на ячейку сохранения, ещё одно на каждую New Game+ и ещё одно, если начать игру заново в той же ячейке",
-      es: "Una partida por espacio de guardado, otra por cada New Game+ y otra cuando empiezas el juego de nuevo en el mismo espacio",
-      "pt-BR": "Uma partida por espaço de salvamento, outra para cada New Game+ e outra quando você recomeça o jogo no mesmo espaço",
+      fr: "Une partie par emplacement de sauvegarde, une autre pour chaque New Game+ et une autre quand tu recommences le jeu dans le même emplacement, si la partie précédente comptait au moins une heure de jeu de plus",
+      en: "One playthrough per save slot, another for each New Game+ and another when you start the game over in the same slot, if the one before had at least one more hour of play",
+      "zh-CN": "每个存档位对应一个进度，每次 New Game+ 另计一个，在同一存档位重新开始游戏时，若之前的进度至少多出一小时游戏时间，也另计一个",
+      ru: "Одно прохождение на ячейку сохранения, ещё одно на каждую New Game+ и ещё одно, если начать игру заново в той же ячейке, когда в прежней игре было хотя бы на час больше времени",
+      es: "Una partida por espacio de guardado, otra por cada New Game+ y otra cuando empiezas el juego de nuevo en el mismo espacio, si la anterior tenía al menos una hora más de juego",
+      "pt-BR": "Uma partida por espaço de salvamento, outra para cada New Game+ e outra quando você recomeça o jogo no mesmo espaço, se a anterior tinha pelo menos uma hora a mais de jogo",
     },
     {
       fr: "Tout ce qui a été joué avant la plus ancienne sauvegarde trouvée tient en un seul épisode, le prologue : le jeu ne garde que quelques états antérieurs",

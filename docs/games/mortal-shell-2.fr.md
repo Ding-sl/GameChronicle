@@ -25,7 +25,7 @@
 
 ## À savoir
 
-- Une partie par emplacement de sauvegarde, une autre pour chaque New Game+ et une autre quand tu recommences le jeu dans le même emplacement
+- Une partie par emplacement de sauvegarde, une autre pour chaque New Game+ et une autre quand tu recommences le jeu dans le même emplacement, si la partie précédente comptait au moins une heure de jeu de plus
 - Tout ce qui a été joué avant la plus ancienne sauvegarde trouvée tient en un seul épisode, le prologue : le jeu ne garde que quelques états antérieurs
 - Certains personnages n'ont qu'un nom interne, en anglais
 - Seule la version Steam a été essayée
