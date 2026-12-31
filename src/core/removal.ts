@@ -18,13 +18,21 @@ export interface GameDataSummary {
   backupBytes: number;
 }
 
-async function folderSize(io: Io, dir: string): Promise<number> {
-  let total = 0;
-  for (const entry of await io.listDir(dir)) {
-    total += entry.isDir ? await folderSize(io, joinPath(dir, entry.name)) : entry.size;
-  }
-  return total;
+/** Every save copy of the game, by path, with its size. */
+export async function backupFiles(io: Io, game: GameModule): Promise<Map<string, number>> {
+  const files = new Map<string, number>();
+  const addFrom = async (dir: string) => {
+    for (const entry of await io.listDir(dir)) {
+      const path = joinPath(dir, entry.name);
+      if (entry.isDir) await addFrom(path);
+      else files.set(path, entry.size);
+    }
+  };
+  for (const dir of await game.backupFolders(io)) await addFrom(dir);
+  return files;
 }
+
+export const totalBytes = (files: Map<string, number>): number => [...files.values()].reduce((sum, size) => sum + size, 0);
 
 export async function summarizeGameData(io: Io, game: GameModule): Promise<GameDataSummary> {
   const ids = await storedCharacterIds(io, game.id);
@@ -35,8 +43,7 @@ export async function summarizeGameData(io: Io, game: GameModule): Promise<GameD
     tasks += (await loadTodos(io, game.id, id)).length;
   }
   const backupFolders = await game.backupFolders(io);
-  let backupBytes = 0;
-  for (const dir of backupFolders) backupBytes += await folderSize(io, dir);
+  const backupBytes = totalBytes(await backupFiles(io, game));
   return { characters: ids.length, notes, tasks, backupFolders, backupBytes };
 }
 

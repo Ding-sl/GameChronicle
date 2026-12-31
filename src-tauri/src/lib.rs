@@ -503,19 +503,59 @@ fn backup_roots(app_data: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether a name ends as `staging_file` makes it: a copy that was cut short.
+fn is_staging_name(name: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    name.strip_suffix(".tmp")
+        .and_then(|rest| rest.rsplit_once('.'))
+        .and_then(|(_, stamp)| stamp.split_once('-'))
+        .is_some_and(|(process, nanos)| is_number(process) && is_number(nanos))
+}
+
+/// A copy of a save below the backup folder `root`, known by where the app puts it and by what
+/// it adds to its name: the backup folder may hold the game's own saves, which have neither.
+/// Skyrim: `<name>_<8 hex digits>\saves\<save>.ess` or `.skse`; the other games:
+/// `<partie>\<name with a time in seconds>.sav`, `.save` or `.whs`; and what is left of a copy
+/// cut short, in either place.
+fn is_save_copy(path: &Path, root: &Path) -> bool {
+    let Ok(below) = path.strip_prefix(root) else {
+        return false;
+    };
+    let Some(parts) = below.iter().map(|part| part.to_str()).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    let has_extension = |allowed: &[&str]| {
+        path.extension().is_some_and(|ext| allowed.iter().any(|a| ext.eq_ignore_ascii_case(a)))
+    };
+    let is_character = |folder: &str| {
+        folder
+            .rsplit_once('_')
+            .is_some_and(|(_, id)| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    let has_seconds = |name: &str| name.split(|c: char| !c.is_ascii_digit()).any(|digits| digits.len() == 10);
+    let is_known = match parts[..] {
+        [folder, "saves", name] => {
+            is_character(folder) && (has_extension(&["ess", "skse"]) || is_staging_name(name))
+        }
+        [folder, _, name] => is_character(folder) && is_staging_name(name),
+        [_, name] => (has_extension(&["sav", "save", "whs"]) && has_seconds(name)) || is_staging_name(name),
+        _ => false,
+    };
+    is_known && path.is_file()
+}
+
 /// What may go to the recycle bin: inside the app's data folder (a folder, or a file in a
-/// subfolder, never config.json and its neighbours), or a folder directly inside a backup
-/// folder the user set in config.json. A backup folder that is a drive root or holds the
-/// app's data folder is ignored. Paths are canonical.
+/// subfolder, never config.json and its neighbours), or, in a backup folder the user set in
+/// config.json, a folder directly inside or the copy of a save (`is_save_copy`). A backup
+/// folder that is a drive root or holds the app's data folder is ignored. Paths are canonical.
 fn may_trash(path: &Path, app_data: &Path, backup_roots: &[PathBuf]) -> bool {
     let in_app_data = path.starts_with(app_data)
         && path != app_data
         && (path.is_dir() || path.parent() != Some(app_data));
     let is_usable_root = |root: &PathBuf| root.parent().is_some() && !app_data.starts_with(root);
-    let in_backup_root = path.is_dir()
-        && path
-            .parent()
-            .is_some_and(|parent| backup_roots.iter().any(|root| root == parent && is_usable_root(root)));
+    let in_backup_root = backup_roots.iter().any(|root| {
+        is_usable_root(root) && ((path.is_dir() && path.parent() == Some(root)) || is_save_copy(path, root))
+    });
     in_app_data || in_backup_root
 }
 
@@ -551,11 +591,99 @@ mod trash_tests {
         assert!(!ok(&app.join("skyrim-se").join("..").join("..").join("elsewhere")));
     }
 
+    /// Whether a file at this place of the tree may go, `backups` and `root` being backup folders.
+    fn may_trash_file(name: &str, root: &str, file: &str) -> bool {
+        let (app, backups, base) = tree(name);
+        let path = base.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "save").unwrap();
+        let roots = vec![backups, plain_canonical(&base.join(root)).unwrap()];
+        may_trash(&plain_canonical(&path).unwrap(), &app, &roots)
+    }
+
+    #[test]
+    fn allows_copies_of_saves_in_a_backup_folder() {
+        for file in [
+            "backups/Brynja_0A1B2C3D/saves/Save1.ess",
+            "backups/Brynja_0A1B2C3D/saves/Save1.SKSE",
+            "backups/Brynja_0A1B2C3D/saves/Save1.ess.1234-1790000000000000000.tmp",
+            "backups/Brynja_0A1B2C3D/DialogueHistory/Save1.json.1234-1790000000000000000.tmp",
+            "backups/shade/1790000000-GriffinRun.0.6.sav",
+            "backups/kliff/slot0_1790000000-save.save",
+            "backups/playline0/autosave012_1790000000.whs",
+            "backups/kliff/slot0_1790000000-save.save.1234-1790000000000000000.tmp",
+        ] {
+            assert!(may_trash_file("copies", "backups", file), "{file}");
+        }
+    }
+
+    #[test]
+    fn refuses_anything_else_in_a_backup_folder() {
+        for file in [
+            "backups/Save1.ess",
+            "backups/1790000000-GriffinRun.0.6.sav",
+            "backups/Brynja_0A1B2C3D/Save1.ess",
+            "backups/Brynja_0A1B2C3D/saves/more/Save1.ess",
+            "backups/Brynja_0A1B2C3D/saves/notes.txt",
+            "backups/Brynja_0A1B2C3D/saves/draft.tmp",
+            "backups/Brynja_0A1B2C3D/DialogueHistory/Save1.json",
+            "backups/Brynja_0A1B2C3D/DialogueHistory/Save1.ess",
+            "backups/Brynja_0A1B2C3G/saves/Save1.ess",
+            "backups/kliff/copies.json",
+            "backups/kliff/copies.json.tmp",
+            "backups/kliff/slot0_1790000000/save.save",
+            "elsewhere/Brynja_0A1B2C3D/saves/Save1.ess",
+        ] {
+            assert!(!may_trash_file("others", "backups", file), "{file}");
+        }
+    }
+
+    /// A backup folder set above the games' own: their saves stay out of reach.
+    #[test]
+    fn refuses_the_games_own_saves() {
+        for (root, file) in [
+            ("game", "game/Skyrim Special Edition/Saves/Save1.ess"),
+            ("game/Skyrim Special Edition", "game/Skyrim Special Edition/Saves/Save1.ess"),
+            ("game/Skyrim Special Edition", "game/Skyrim Special Edition/Saves/profile/Save1.ess"),
+            ("game/account", "game/account/slot0/save.save"),
+            ("game/SaveGames", "game/SaveGames/account/GriffinSave.6.sav"),
+            ("game/saves", "game/saves/playline0/autosave012.whs"),
+        ] {
+            assert!(!may_trash_file("own", root, file), "{file}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_folder_named_like_a_copy() {
+        let (app, backups, _) = tree("folder");
+        let folder = backups.join("shade").join("1790000000-GriffinRun.0.6.sav");
+        fs::create_dir_all(&folder).unwrap();
+        assert!(!may_trash(&folder, &app, &[backups]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_copy_reached_through_a_link() {
+        let (app, backups, base) = tree("link");
+        let own = base.join("elsewhere").join("saves");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("Save1.ess"), "save").unwrap();
+        let link = backups.join("Brynja_0A1B2C3D").join("saves");
+        // A junction, as symbolic links need a privilege.
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([&link, &own]).output().unwrap();
+        assert!(made.status.success());
+        let target = plain_canonical(&link.join("Save1.ess")).unwrap();
+        assert!(!may_trash(&target, &app, &[backups]));
+    }
+
     #[test]
     fn ignores_backup_roots_that_hold_the_app_data() {
         let (app, _, base) = tree("roots");
         let roots = vec![base.clone()];
         assert!(!may_trash(&base.join("elsewhere"), &app, &roots));
+        let copy = base.join("elsewhere").join("1790000000-GriffinRun.0.6.sav");
+        fs::write(&copy, "save").unwrap();
+        assert!(!may_trash(&copy, &app, &roots));
     }
 }
 

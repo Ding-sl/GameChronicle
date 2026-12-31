@@ -82,11 +82,13 @@ export interface SaveOptions {
   formIds?: number[];
   changeForms?: number[][];
   useLz4?: boolean;
+  /** "hhh.mm.ss" */
+  playtime?: string;
 }
 
-export function save({ plugins, light = [], formIds = [], changeForms = [], useLz4 = false }: SaveOptions): Uint8Array {
+export function save({ plugins, light = [], formIds = [], changeForms = [], useLz4 = false, playtime = "001.02.03" }: SaveOptions): Uint8Array {
   const header = [
-    ...u32(12), ...u32(1), ...wstr("Brynja"), ...u32(3), ...wstr("Valbois"), ...wstr("001.02.03"),
+    ...u32(12), ...u32(1), ...wstr("Brynja"), ...u32(3), ...wstr("Valbois"), ...wstr(playtime),
     ...wstr("NordRace"), ...u16(1), ...Array(16).fill(0), ...u32(1), ...u32(1), ...u16(useLz4 ? 2 : 0),
   ];
   const prefix = 13 + 4 + header.length + 4; // magic, header size, header, 1x1 screenshot

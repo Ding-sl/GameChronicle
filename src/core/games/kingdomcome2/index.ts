@@ -6,7 +6,7 @@
 import { AppError } from "../../errors";
 import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
-import { canonicalChain, splitSessions } from "../../timeline";
+import { buildEpisodes, canonicalChain, splitSessions } from "../../timeline";
 import type {
   BackupReport,
   CharacterData,
@@ -366,7 +366,7 @@ export function createKingdomCome2Module(
     }
   }
 
-  return {
+  const game: GameModule = {
     id: KINGDOM_COME_2_ID,
     name: "Kingdom Come: Deliverance II",
     tagline: {
@@ -457,5 +457,23 @@ export function createKingdomCome2Module(
       }));
       return withGameFiles(io, language, (files) => questsBySave(files, results, language));
     },
+
+    async unneededCopies(io, characterId) {
+      const data = await game.loadCharacter(io, characterId);
+      const sessions = splitSessions(canonicalChain(data.saves));
+      // The last session may go on: what is told of it is not settled.
+      const lastStartMs = sessions[sessions.length - 1][0].realTimeMs;
+      const isTold = new Set(buildEpisodes(data).flatMap((ep) => ep.saves.map((s) => s.file)));
+      const isLive = new Set((await savesIn(io, liveDirOf(characterId), LIVE_SAVE)).map((s) => s.id));
+      const copies = await savesIn(io, backupDirOf(characterId), BACKUP_SAVE);
+      // Those of an abandoned branch, or of a session that only loaded a save.
+      const isUnneeded = (save: FoundSave) =>
+        save.header !== undefined &&
+        !isTold.has(save.id) &&
+        !isLive.has(save.id) &&
+        save.realTimeMs < lastStartMs;
+      return { files: copies.filter(isUnneeded).map((s) => s.path), liveSavesDir: settings.saveDir };
+    },
   };
+  return game;
 }

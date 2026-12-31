@@ -229,14 +229,23 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return [...found.values()].sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
+  const readCopyLog = async (io: Io): Promise<unknown> =>
+    JSON.parse((await io.readText(joinPath(backupDir, COPIES_FILE))) ?? "[]");
+
   async function copyRuns(io: Io): Promise<number[]> {
     try {
-      const runs = JSON.parse((await io.readText(joinPath(backupDir, COPIES_FILE))) ?? "[]");
+      const runs = await readCopyLog(io);
       return Array.isArray(runs) ? runs.filter((t): t is number => typeof t === "number").sort((a, b) => a - b) : [];
     } catch (error) {
       warn("saves", "Crimson Desert copy log not read", error);
       return [];
     }
+  }
+
+  /** Rank of the backup run that came after a save; the number of runs when none did yet. */
+  function runOf(save: FoundSave, runs: number[]): number {
+    const run = runs.findIndex((t) => save.realTimeMs <= t);
+    return run < 0 ? runs.length : run;
   }
 
   /**
@@ -247,8 +256,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
   function newestPerRun(saves: FoundSave[], runs: number[]): FoundSave[] {
     const newest = new Map<number, FoundSave>();
     for (const save of saves) {
-      const run = runs.findIndex((t) => save.realTimeMs <= t);
-      const group = run < 0 ? runs.length : run;
+      const group = runOf(save, runs);
       const kept = newest.get(group);
       if (!kept || save.realTimeMs >= kept.realTimeMs) newest.set(group, save);
     }
@@ -375,6 +383,25 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         }
       }
       return progress;
+    },
+
+    async unneededCopies(io) {
+      const log = await readCopyLog(io);
+      const runs = await copyRuns(io);
+      // With a time missing, two runs would pass for one, and the episode of the first would go.
+      if (!Array.isArray(log) || runs.length === 0 || runs.length !== log.length) {
+        throw new Error("Crimson Desert copy log not read: the runs cannot be told apart");
+      }
+      const isLive = new Set((await liveSaves(io)).map((save) => save.id));
+      const copies = await backedUpSaves(io);
+      const files: string[] = [];
+      for (const newest of newestPerRun(copies, runs)) {
+        // Its elders stay while it cannot be read.
+        if ((await gameClockSec(io, newest)) === undefined) continue;
+        const elders = copies.filter((s) => s !== newest && runOf(s, runs) === runOf(newest, runs));
+        files.push(...elders.filter((s) => !isLive.has(s.id)).flatMap((s) => [s.savePath, s.lobbyPath]));
+      }
+      return { files, liveSavesDir: settings.saveDir };
     },
   };
 }

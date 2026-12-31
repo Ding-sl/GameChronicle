@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { planCleanUp } from "../src/core/cleanup";
 import { createCrimsonModule } from "../src/core/games/crimson";
 import { progressItems } from "../src/core/games/crimson/progress";
 import type { SaveProgress } from "../src/core/games/crimson/saveFile";
@@ -100,6 +101,55 @@ describe("Crimson Desert module", () => {
       [`slot100_${T0 + 2 * HOUR + 60}`, undefined],
       [`slot0_${T0 + 5 * DAY}`, true],
     ]);
+  });
+
+  describe("clean-up", () => {
+    /** Two runs of copies: three states of the prologue, then two of the play that followed. */
+    async function copiedTwice() {
+      const { io, game } = setup();
+      await game.backup(io, "kliff");
+      const later = T0 + 2.5 * DAY;
+      for (const [slotName, at, clock] of [["slot0", later, 20_000_000], ["slot1", later + 60, 21_000_000]] as const) {
+        for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\${slotName}`, at, clock))) io.files.set(path, data);
+      }
+      await game.backup(io, "kliff");
+      // The first run came before the later play.
+      io.files.set(`${BACKUP}\\kliff\\copies.json`, new TextEncoder().encode(JSON.stringify([(T0 + DAY) * 1000, Date.now()])));
+      // Without archives here: what each save says is told by its own id.
+      const readProgress: typeof game.readProgress = async (_io, _id, files) => new Map(files.map((f) => [f, [{ id: f, text: f }]]));
+      return { io, game: { ...game, readProgress }, later };
+    }
+    const copyOf = (id: string) => [`${BACKUP}\\kliff\\${id}-save.save`, `${BACKUP}\\kliff\\${id}-lobby.save`];
+
+    it("removes the earlier states of a run once the game has replaced them", async () => {
+      const { io, game, later } = await copiedTwice();
+      // The game still has slot100 and the two later saves.
+      expect([...(await planCleanUp(io, game, "en")).files.keys()].sort()).toEqual(
+        [...copyOf(`slot0_${T0 + 2 * HOUR}`), ...copyOf(`slot1_${T0}`)].sort(),
+      );
+      for (const path of [...io.files.keys()].filter((p) => p.startsWith(SAVES))) io.files.delete(path);
+      const plan = await planCleanUp(io, game, "en");
+      expect(plan.isIncomplete).toBe(false);
+      expect([...plan.files.keys()]).toContain(copyOf(`slot0_${later}`)[0]);
+      expect([...plan.files.keys()]).not.toContain(copyOf(`slot1_${later + 60}`)[0]);
+      expect([...plan.files.keys()]).not.toContain(copyOf(`slot100_${T0 + 2 * HOUR + 60}`)[0]);
+    });
+
+    it("removes nothing when the runs cannot be told apart, or the state to keep cannot be read", async () => {
+      const { io, game } = await copiedTwice();
+      const log = `${BACKUP}\\kliff\\copies.json`;
+      const whole = io.files.get(log)!;
+      for (const text of ["[", "{}", "[]", '["yesterday", 1]']) {
+        io.files.set(log, new TextEncoder().encode(text));
+        expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      }
+      io.files.delete(log);
+      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      io.files.set(log, whole);
+      io.files.set(copyOf(`slot100_${T0 + 2 * HOUR + 60}`)[0], new Uint8Array(4));
+      const fresh = createCrimsonModule(io, { saveDir: SAVES, gameDir: "M:\\none", backupRoot: BACKUP });
+      expect((await fresh.unneededCopies!(io, "kliff")).files).toEqual([]);
+    });
   });
 
   it("fails clearly without any save", async () => {

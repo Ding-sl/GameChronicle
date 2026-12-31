@@ -111,6 +111,14 @@ export interface BackupReport {
   backupDir: string;
 }
 
+/** What `unneededCopies` finds for one character. */
+export interface UnneededCopies {
+  /** Files inside the folders of `backupFolders`; each may go without the others. */
+  files: string[];
+  /** The folder where the game keeps its own saves: the story is compared without them too. */
+  liveSavesDir: string;
+}
+
 /** A path or option of a game, editable in the settings screen; empty means default. */
 export interface SettingField {
   key: string;
@@ -164,6 +172,13 @@ export interface GameModule {
    * nothing else in it. Offered for deletion with the game.
    */
   backupFolders(io: Io): Promise<string[]>;
+  /**
+   * The copies this character's story does without, for good: `backup` never makes them again,
+   * and no episode, quest, death nor place depends on them, whether the game still has its own
+   * saves or not. The core checks it before offering to remove them (cleanup.ts). Throws when
+   * the story cannot be compared. Optional: without it, every copy is needed.
+   */
+  unneededCopies?(io: Io, characterId: string): Promise<UnneededCopies>;
   /**
    * `language`: of the dialogue, for games whose texts come from the game in every
    * language rather than from the saves; the others ignore it.
