@@ -73,6 +73,10 @@ it. When it goes on in a later session, the lines added are told there, under a 
 of the conversation, `+`, the number of lines already told): the first episode may be written, and
 stays as it was.
 
+Loading a save made during a conversation and answering otherwise gives other lines under the same key.
+The last save is right: in the same session, its lines replace the others; in a later one, they are
+told there from the first one that differs. Lines are compared by their text and the result of the dice.
+
 ### Quests
 
 `Quests` has, per quest, whether it is in the journal (`QuestUnlocked`), whether it is over
@@ -121,7 +125,8 @@ start is not known for sure:
   is taken out of the folder of the copies, the episode is told from what is left.
 
 The last session is marked too while a save newer than all those known, and not copied yet, cannot be
-read: it may be its end.
+read: it may be its end. So is it while such a save is not understood and was written in the last 15 seconds,
+as the game may not be done; past that, the story is told without it.
 
 Meanwhile, the saves older than the last copy that were not copied stay out of the story: the choice
 was made with the copy that is missing, and without it they would seem needed again.

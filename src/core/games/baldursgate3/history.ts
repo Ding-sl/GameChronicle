@@ -9,14 +9,32 @@ import type { SaveInfo } from "../../types";
 /** The hours played are kept in whole minutes: what is told from them is off by one at most. */
 const MINUTE_SEC = 60;
 
+/** What tells one line of a conversation from another. The names in it may change from a save to the next. */
+interface LoggedText {
+  textId: string;
+  roll?: { isSuccess: boolean };
+}
+
 /** One conversation of a save's log. */
 export interface Logged {
   key: string;
   /** On the game's clock, which starts over now and then. */
   clockSec: number;
   /** Only the first ones when the save was made meanwhile. */
-  lines: readonly unknown[];
+  lines: readonly LoggedText[];
 }
+
+/**
+ * How many lines two versions of a conversation have in common, from its beginning. Loading a save
+ * made during one and answering otherwise gives another version, under the same key.
+ */
+export function sharedLines(a: readonly LoggedText[], b: readonly LoggedText[]): number {
+  const different = a.findIndex((line, i) => line.textId !== b[i]?.textId || line.roll?.isSuccess !== b[i].roll?.isSuccess);
+  return different < 0 ? a.length : different;
+}
+
+const isSameConversation = (a: Logged, b: Logged) =>
+  a.key === b.key && a.lines.length === b.lines.length && sharedLines(a.lines, b.lines) === a.lines.length;
 
 /** What the log of a save says, and when. */
 export interface SaveLog<D extends Logged = Logged> {
@@ -127,5 +145,4 @@ const hidesAbandoned = (save: SaveInfo, next: SaveInfo, all: SaveInfo[]) =>
   );
 
 const isSameHistory = (a: History, b: History) =>
-  a.length === b.length &&
-  a.every(({ dialogue }, i) => dialogue.key === b[i].dialogue.key && dialogue.lines.length === b[i].dialogue.lines.length);
+  a.length === b.length && a.every(({ dialogue }, i) => isSameConversation(dialogue, b[i].dialogue));

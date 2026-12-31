@@ -321,7 +321,8 @@ export function createBaldursGate3Module(
   async function campaignSaves(io: Io, campaignId: string): Promise<{ saves: FoundSave[]; isNewestUnread: boolean }> {
     const unread: LiveFile[] = [];
     const onFailure = async (file: LiveFile, error: unknown) => {
-      if (error instanceof SaveNotReadError) unread.push(file);
+      // One that is not understood is not waited for, unless the game may still be writing it.
+      if (error instanceof SaveNotReadError || Date.now() - file.entry.mtimeMs < SETTLE_MS) unread.push(file);
     };
     const live = await readLive(io, await liveSavesOf(io, campaignId, onFailure), onFailure);
     const saves = chosen(await copiedSaves(io, campaignId), live);

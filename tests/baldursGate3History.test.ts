@@ -6,7 +6,7 @@ const MIN = 60;
 /** A conversation a minute; a save keeps the last ones. */
 const KEPT = 5;
 const log = (from: number, to: number, branch = "") =>
-  Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ key: `${branch}${from + i}`, clockSec: (from + i) * MIN, lines: [1] })).slice(-KEPT);
+  Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ key: `${branch}${from + i}`, clockSec: (from + i) * MIN, lines: [{ textId: "a" }] })).slice(-KEPT);
 const at = (minutes: number, clockStart = 0, kept = log(clockStart, minutes)): SaveLog => ({
   playtimeSec: minutes * MIN,
   clockSec: (minutes - clockStart) * MIN,
@@ -98,10 +98,13 @@ describe("saves Baldur's Gate 3's story needs", () => {
   });
 
   it("are kept when they alone have the end of a conversation", () => {
-    const cut = (minutes: number, lines: number[], more: ReturnType<typeof log> = []) => save(minutes, { log: [{ key: "5", clockSec: 5 * MIN, lines }, ...more] });
+    const cut = (minutes: number, texts: string, more: ReturnType<typeof log> = []) =>
+      save(minutes, { log: [{ key: "5", clockSec: 5 * MIN, lines: [...texts].map((textId) => ({ textId })) }, ...more] });
     const last = save(20, { log: log(12, 20) });
-    expect(minutesOf(neededSaves([{ ...cut(6, [1]), isCopied: true }, cut(8, [1, 2, 3]), last]))).toEqual([6, 8, 20]);
-    expect(minutesOf(neededSaves([{ ...cut(6, [1, 2, 3]), isCopied: true }, cut(8, [1, 2, 3]), last]))).toEqual([6, 20]);
+    expect(minutesOf(neededSaves([{ ...cut(6, "a"), isCopied: true }, cut(8, "abc"), last]))).toEqual([6, 8, 20]);
+    expect(minutesOf(neededSaves([{ ...cut(6, "abc"), isCopied: true }, cut(8, "abc"), last]))).toEqual([6, 20]);
+    // As long, and another answer.
+    expect(minutesOf(neededSaves([{ ...cut(6, "abc"), isCopied: true }, cut(8, "abd"), last]))).toEqual([6, 8, 20]);
   });
 
   it("still tell a branch that was abandoned, whose saves stay too", () => {

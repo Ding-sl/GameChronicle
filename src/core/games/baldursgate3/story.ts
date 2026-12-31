@@ -5,7 +5,7 @@
 import { formatTranscript } from "../../prompts";
 import type { DialogueEntry, DialogueLine, ProgressItem, Quest } from "../../types";
 import { difficultyKey, type GameData, type GameQuest } from "./gameData";
-import type { History } from "./history";
+import { sharedLines, type History } from "./history";
 import type { LoggedDialogue, LoggedLine, PartyMember, Roll, SavedQuest, SaveStory, SaveSummary } from "./saveFile";
 import type { GameTexts } from "./texts";
 
@@ -108,26 +108,31 @@ interface ToldPart {
   atSec: number;
   /** With the lines of this part only. */
   dialogue: LoggedDialogue;
-  /** Lines of the conversation told so far, this part included. */
-  end: number;
+  /** The conversation as its session leaves it, and where this part begins in it. */
+  whole: LoggedLine[];
+  start: number;
 }
 
 /**
  * The parts of each conversation, by its key. A save made during one holds the beginning of it. In
  * the same session, the next saves complete it; what is said in a later one is told there, as a part
- * of its own: the episode of the first one may be written already.
+ * of its own: the episode of the first one may be written already. The last save is right: when the
+ * player went back and answered otherwise, the part begins with the first line that differs.
  */
 function toldParts(histories: SaveHistory[], data: GameData): Map<string, ToldPart[]> {
   const parts = new Map<string, ToldPart[]>();
   for (const { session, history } of histories) {
     for (const { dialogue, atSec } of history) {
       const { key, lines } = dialogue;
-      const known = parts.get(key) ?? [];
-      if (lines.length <= (known[known.length - 1]?.end ?? 0) || !isTold(dialogue, data)) continue;
-      const earlier = known.filter((part) => part.session < session);
-      const start = earlier[earlier.length - 1]?.end ?? 0;
-      const part = { key: start > 0 ? `${key}+${start}` : key, session, atSec, dialogue: { ...dialogue, lines: lines.slice(start) }, end: lines.length };
-      parts.set(key, [...earlier, part]);
+      const earlier = (parts.get(key) ?? []).filter((part) => part.session < session);
+      const start = sharedLines(earlier[earlier.length - 1]?.whole ?? [], lines);
+      if (start === lines.length || !isTold(dialogue, data)) {
+        parts.set(key, earlier);
+        continue;
+      }
+      const others = earlier.filter((part) => part.start === start).length;
+      const partKey = `${key}${start > 0 ? `+${start}` : ""}${others > 0 ? `~${others + 1}` : ""}`;
+      parts.set(key, [...earlier, { key: partKey, session, atSec, dialogue: { ...dialogue, lines: lines.slice(start) }, whole: lines, start }]);
     }
   }
   return parts;

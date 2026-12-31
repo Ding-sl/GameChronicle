@@ -306,6 +306,31 @@ describe("Baldur's Gate 3", () => {
     ]);
   });
 
+  it("tells the answer the player went back to change, in the session where they did", async () => {
+    const [asked, find, dice, look, thanks] = talk.lines;
+    const evening = (minutes: number, time: number, lines: TalkFixture["lines"]) => save({ ...first, minutes, time, talks: [{ ...talk, lines }] });
+    const files = { [savePath("A")]: evening(10, T0, [asked, find, dice, look]), ...gameFiles() };
+    const told = async (io: Io, game = again(io)) => (await episodesOf(io, game)).map((e) => e.entries.map((x) => [x.key, x.lines.map((l) => l.text)]));
+
+    // As long as before, and longer; in the same session, the last save alone is right.
+    const { io } = setUp(files);
+    const [[[, before]]] = (await told(io)) as [[[string, string[]]]];
+    io.files.set(savePath("B"), evening(12, T0 + 120, [asked, look, dice, find]));
+    const [[[key, after]]] = (await told(io)) as [[[string, string[]]]];
+    expect(key).toBe("MILL_Ulf.lsj:60:0");
+    expect(after).not.toEqual(before);
+    expect(after[0]).toBe(before[0]);
+
+    // Another day, the episode of the first one stays, and each change has a key of its own.
+    const { io: later } = setUp(files);
+    const [written] = await episodesOf(later);
+    later.files.set(savePath("B"), evening(20, T0 + DAY, [asked, look, dice, find]));
+    later.files.set(savePath("C"), evening(30, T0 + 2 * DAY, [asked, find, dice, look, thanks]));
+    const episodes = await episodesOf(later);
+    expect(episodes[0].entries).toEqual(written.entries);
+    expect(episodes.map((e) => e.entries.map((x) => x.key))).toEqual([["MILL_Ulf.lsj:60:0"], ["MILL_Ulf.lsj:60:0+1"], ["MILL_Ulf.lsj:60:0+1~2"]]);
+  });
+
   it("tells a conversation from its start in the session where the player answers at last", async () => {
     const evening = (minutes: number, time: number, count: number) =>
       save({ ...first, minutes, time, talks: [{ ...talk, lines: talk.lines.slice(0, count) }] });
@@ -441,6 +466,16 @@ describe("Baldur's Gate 3", () => {
     const known = again(io);
     await known.listCharacters(dated);
     expect((await episodesOf(without(dated, isNewest), known)).map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, true]]);
+    // The game may still be writing one that is not understood; later on, it is told without it.
+    io.files.set(savePath("QuickSave_2"), save(soonAfter).slice(0, 200));
+    const states = async (ageMs: number) => {
+      const aged: Io = { ...dated, listDir: async (dir) =>
+        (await dated.listDir(dir)).map((e) => (e.name === "QuickSave_2.lsv" ? { ...e, mtimeMs: Date.now() - ageMs } : e)) };
+      return (await episodesOf(aged)).map((e) => e.isUnreadable);
+    };
+    expect(await states(2_000)).toEqual([true]);
+    expect(await states(60_000)).toEqual([undefined]);
+    io.files.set(savePath("QuickSave_2"), save(soonAfter));
     // One that is copied, or older, holds nothing back.
     const isOldest = (p: string) => p === savePath("AutoSave_1");
     expect((await episodesOf(without(dated, isOldest))).map((e) => e.isUnreadable)).toEqual([undefined]);
