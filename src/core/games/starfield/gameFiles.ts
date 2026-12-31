@@ -177,7 +177,7 @@ async function readPluginHeader(io: Io, path: string): Promise<PluginHeader> {
   const size = RECORD_HEADER_SIZE + new DataView(start.buffer, start.byteOffset).getUint32(4, true);
   const bytes = await io.readBytes(path, size);
   if (bytes.length < size) throw new Error("Plugin cut short");
-  return parsePluginHeader("The file", bytes);
+  return parsePluginHeader(bytes);
 }
 
 const stemOf = (plugin: string) => plugin.replace(/\.[^.]+$/, "");

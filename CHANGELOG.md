@@ -26,6 +26,7 @@ What changes for players, version by version. The numbers follow
   quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
   you played before the first copy of the save is told too, one episode per session, from the
   dates of the quests. Each New Game+ is a playthrough of its own.
+- The diagnostics you copy no longer name a Skyrim mod whose file cannot be read; the screen still does.
 - New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
   characters, with the game's own lines and your answers, the quests with the entries of your
   journal, the places you set foot in, your skills, traits and background; the quests under way

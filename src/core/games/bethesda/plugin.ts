@@ -76,9 +76,10 @@ export interface PluginHeader {
   size: number;
 }
 
-export function parsePluginHeader(name: string, bytes: Uint8Array): PluginHeader {
+/** Its errors, and those of `parsePlugin`, do not name the plugin: the copied diagnostics would tell which mods are installed. */
+export function parsePluginHeader(bytes: Uint8Array): PluginHeader {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (typeAt(bytes, 0) !== "TES4") throw new Error(`${name} is not a plugin`);
+  if (typeAt(bytes, 0) !== "TES4") throw new Error("Not a plugin");
   const size = RECORD_HEADER_SIZE + view.getUint32(4, true);
   const flags = view.getUint32(8, true);
   const masters = parseSubrecords(bytes.subarray(RECORD_HEADER_SIZE, size))
@@ -89,7 +90,7 @@ export function parsePluginHeader(name: string, bytes: Uint8Array): PluginHeader
 
 export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const { masters, isLocalized, size: headerSize } = parsePluginHeader(name, bytes);
+  const { masters, isLocalized, size: headerSize } = parsePluginHeader(bytes);
 
   // A record is the plugin's own when the index byte of its form id is not one of its
   // masters (the engine maps any higher index to the plugin itself).
@@ -101,7 +102,7 @@ export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
       const size = view.getUint32(p + 4, true);
       if (typeAt(bytes, p) === "GRUP") {
         // A group's size counts its own header; a smaller one would never move on.
-        if (size < RECORD_HEADER_SIZE) throw new Error(`${name}: malformed group at ${p}`);
+        if (size < RECORD_HEADER_SIZE) throw new Error(`Malformed group in a plugin, at ${p}`);
         stack.push([p + RECORD_HEADER_SIZE, p + size]);
         p += size;
         continue;

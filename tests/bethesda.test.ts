@@ -39,13 +39,13 @@ describe("readVsval", () => {
 describe("plugins and texts", () => {
   it("reads a plugin's header alone, and a record from its place", async () => {
     const bytes = plugin(["Base.esm"], FLAG_LOCALIZED, record("NPC_", 0x01000801, sub("FULL", zstr("Guard"))));
-    const header = parsePluginHeader("Fjell.esm", bytes.subarray(0, 200));
+    const header = parsePluginHeader(bytes.subarray(0, 200));
     expect(header).toMatchObject({ masters: ["Base.esm"], isLocalized: true });
     // The group's own header comes before its first record.
     const found = await readRecordAt(bytes, bytes.length - record("NPC_", 0, sub("FULL", zstr("Guard"))).length);
     expect(found.type).toBe("NPC_");
     expect(found.subrecords.map((s) => s.type)).toEqual(["FULL"]);
-    expect(() => parsePluginHeader("Fjell.esm", new Uint8Array(40))).toThrow(/not a plugin/);
+    expect(() => parsePluginHeader(new Uint8Array(40))).toThrow("Not a plugin");
   });
 
   it("skips the length before each text of the prefixed tables", () => {

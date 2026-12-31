@@ -67,7 +67,7 @@ describe("plugins and strings", () => {
 
   it("refuses a group too small to hold its own header", () => {
     const bytes = plugin(["Skyrim.esm"], 0, record("GRUP", 0, []));
-    expect(() => parsePlugin("Fjell.esp", bytes)).toThrow(/malformed group/);
+    expect(() => parsePlugin("Fjell.esp", bytes)).toThrow(/^Malformed group in a plugin, at \d+$/);
   });
 
   it("reads a .strings table from a BSA archive", async () => {
