@@ -125,6 +125,9 @@ function settingFields(defaults: MortalShell2Settings): SettingField[] {
 
 const backupName = (found: FoundSave) => `${savedAtSec(found)}-WorldState_${found.slot}.sav`;
 
+type SaveState = Pick<FoundSave, "cycle" | "savedAtMs">;
+const isSameState = (a: SaveState, b: SaveState) => a.cycle === b.cycle && a.savedAtMs === b.savedAtMs;
+
 /** The file could not be read, which says nothing of what it holds: the next try may work. */
 class FileNotReadError extends Error {}
 
@@ -281,10 +284,10 @@ export function createMortalShell2Module(
     };
   }
 
-  /** Whether a live file still holds the state that was read: the game may have replaced it since. */
-  async function isSameState(io: Io, { path, savedAtMs }: FoundSave): Promise<boolean> {
+  /** Whether a file holds this state: the game may replace its own at any moment, even while it is copied. */
+  async function holds(io: Io, path: string, state: SaveState): Promise<boolean> {
     try {
-      return readSave(await io.readBytes(path)).savedAtMs === savedAtMs;
+      return isSameState(readSave(await io.readBytes(path)), state);
     } catch (error) {
       warn("saves", "Mortal Shell II save not read", error, path);
       return false;
@@ -325,24 +328,27 @@ export function createMortalShell2Module(
 
     /** Every slot's saves, whatever the partie: a New Game+ starts another one in the same file. */
     async backup(io): Promise<BackupReport> {
-      const sizes = new Map<string, number>();
-      for (const folder of await backupDirs(io)) {
-        for (const { name, size } of await io.listDir(joinPath(settings.backupRoot, folder))) sizes.set(`${folder}\\${name}`, size);
-      }
+      // By what they hold, not by their name: one cut short, or taken as the game was saving, is made again.
+      const copies = new Map((await backedUpSaves(io)).map((found) => [found.path, found]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const found of await liveSaves(io)) {
-        const { size, mtimeMs } = found.entry;
-        const copy = `${backupFolder(found)}\\${backupName(found)}`;
-        // A smaller copy was cut short.
-        const isCopied = (sizes.get(copy) ?? -1) >= size;
-        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await isSameState(io, found))) {
+        const copy = joinPath(settings.backupRoot, backupFolder(found), backupName(found));
+        const known = copies.get(copy);
+        const isCopied = known?.save !== undefined && isSameState(known.save, found);
+        // One in use by another program is left for the next time: writing over it would fail.
+        const isInUse = known?.isWaiting === true;
+        if (isCopied || isInUse || now - found.entry.mtimeMs <= SETTLE_MS || !(await holds(io, found.path, found))) {
           skipped++;
           continue;
         }
-        await io.copyFile(found.path, joinPath(settings.backupRoot, copy));
-        sizes.set(copy, size);
+        await io.copyFile(found.path, copy);
+        if (!(await holds(io, copy, found))) {
+          skipped++;
+          continue;
+        }
+        copies.set(copy, found);
         copied++;
       }
       return { copied, skipped, backupDir: settings.backupRoot };
