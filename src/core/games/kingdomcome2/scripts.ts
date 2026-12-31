@@ -4,7 +4,7 @@
  * journal entries. Files are read as paths need them. See docs/kingdom-come-2.md#scripts.
  */
 import type { NodePath } from "./saveFile";
-import { childOf, descendants, parseXml, type XmlElement } from "./xml";
+import { childOf, descendants, parseXml, type XmlElement } from "../xml";
 import type { ZipArchive } from "./zip";
 
 const PROJECT_FILE = "Quests/Final/Barbora.xml";

@@ -1,7 +1,7 @@
 /** The game's texts (`Localization\<Language>_xml.pak`). See docs/kingdom-come-2.md#texts. */
 import { joinPath, type Io } from "../../io";
 import type { Language } from "../../language";
-import { detached, unescapeXml } from "./xml";
+import { detached, unescapeXml } from "../xml";
 import { ZipArchive } from "./zip";
 
 const LANGUAGE_ARCHIVE: Record<Language, string> = {
