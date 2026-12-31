@@ -735,9 +735,9 @@ const scenarios = {
         const dataDir = await invoke('plugin:path|resolve_directory', { directory: 14 });
         const dir = dataDir + '\\\\smoke-trash-test';
         await invoke('write_text', { path: dir + '\\\\note.txt', text: 'smoke' });
-        await invoke('move_to_trash', { paths: [dir] });
+        await invoke('move_to_trash', { paths: [dir], gameFolders: {} });
         const gone = !(await invoke('path_exists', { path: dir }));
-        const refused = await invoke('move_to_trash', { paths: ['C:\\\\Windows'] }).then(() => 'accepted!', (e) => String(e));
+        const refused = await invoke('move_to_trash', { paths: ['C:\\\\Windows'], gameFolders: {} }).then(() => 'accepted!', (e) => String(e));
         const outside = dataDir + '-smoke-test\\\\note.txt';
         const refusedWrite = await invoke('write_text', { path: outside, text: 'smoke' }).then(() => 'accepted!', (e) => String(e));
         const refusedCopy = await invoke('copy_file', { src: dataDir + '\\\\config.json', dst: outside, seen: { size: 0, mtimeMs: 0 } }).then(() => 'accepted!', (e) => String(e));
@@ -799,6 +799,13 @@ const scenarios = {
     const checkCleanUp = async () => {
       const card = `document.getElementById('backups-heading').parentElement`;
       const button = `${card}.querySelector('button')`;
+      // Shown once the copies are measured.
+      const size = `${card}.querySelector('p:not(.muted, .status, .error)')?.textContent`;
+      await app.waitFor(`!!${size}`, 30_000);
+      if ((await app.evaluate(size)).startsWith("Aucune copie")) {
+        console.log("clean-up: skipped, there is no copy yet; button locked:", await app.evaluate(`${button}.getAttribute('aria-disabled')`));
+        return;
+      }
       await app.waitFor(`${button}.getAttribute('aria-disabled') === 'false'`, 30_000);
       await app.evaluate(`${button}.focus(); ${button}.click()`);
       await wait(200);

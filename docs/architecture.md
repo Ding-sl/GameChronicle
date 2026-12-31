@@ -321,7 +321,9 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
    under the names the game's module gives to its copies, part by part. For the other copies of a
    game, only what an interruption left may go. These names are listed in
    `src-tauri/src/copies.rs` and nowhere else: `removable_copies` gives the plan the same answer
-   beforehand.
+   beforehand. A path that goes through a link inside the app's data or a backup folder is refused,
+   whatever goes: the file at its end would, and not the one that was checked. The backup folder
+   itself may be a link.
 7. **The game's own files**: a backup folder may overlap the folders of a game, whose saves then have
    the names and places of copies. Whatever the names, the guard refuses a path that is in one of
    these folders or holds one, links followed. It reads those the user set in `config.json`; the

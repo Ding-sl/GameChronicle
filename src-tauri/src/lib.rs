@@ -614,8 +614,10 @@ fn is_copy_of(path: &Path, game: &str, root: &Path) -> bool {
 /// The default backup folders are inside it, each named after its game's id (`<app data>/backups/<id>`).
 const DEFAULT_BACKUPS: &str = "backups";
 
-/// What the recycle bin's guard compares a path with. All of it is canonical.
+/// What the recycle bin's guard compares a path with. All of it is canonical, but for `as_named`.
 struct Places {
+    /// The app's data folder and the backup folders: as the page names them, then canonical.
+    as_named: Vec<(PathBuf, PathBuf)>,
     app_data: PathBuf,
     /// Those the user set, each with its game's id.
     backup_roots: Vec<(String, PathBuf)>,
@@ -625,13 +627,33 @@ struct Places {
 
 impl Places {
     fn read(app: &tauri::AppHandle, resolved: &HashMap<String, String>) -> Result<Self, String> {
-        let app_data = plain_canonical(&app_data_dir(app)?)?;
-        let backup_roots = backup_roots(&app_data)
-            .into_iter()
-            .filter_map(|(game, root)| Some((game, plain_canonical(&root).ok()?)))
-            .collect();
+        Self::below(app_data_dir(app)?, resolved)
+    }
+
+    /// `named`: the app's data folder, as the page names it.
+    fn below(named: PathBuf, resolved: &HashMap<String, String>) -> Result<Self, String> {
+        let app_data = plain_canonical(&named)?;
+        let mut as_named = vec![(named, app_data.clone())];
+        let mut roots = Vec::new();
+        for (game, named) in backup_roots(&app_data) {
+            let Ok(root) = plain_canonical(&named) else {
+                continue;
+            };
+            as_named.push((named, root.clone()));
+            roots.push((game, root));
+        }
         let game_folders = game_folders(&app_data, resolved)?;
-        Ok(Places { app_data, backup_roots, game_folders })
+        Ok(Places { as_named, app_data, backup_roots: roots, game_folders })
+    }
+
+    /// The canonical form of a path in one of these folders. Fails when a link inside them leads to
+    /// it: what would go is the file or folder at its end, which nobody asked about.
+    fn locate(&self, path: &Path) -> Result<PathBuf, String> {
+        let target = plain_canonical(path)?;
+        let is_itself = self.as_named.iter().any(|(named, real)| {
+            matches!((path.strip_prefix(named), target.strip_prefix(real)), (Ok(asked), Ok(found)) if asked == found)
+        });
+        is_itself.then_some(target).ok_or_else(|| "not in the app's folders, or reached through a link".into())
     }
 
     /// A backup folder that is a drive root or holds the app's data folder is ignored.
@@ -706,7 +728,8 @@ mod trash_tests {
     const RACER: &str = "star-wars-galactic-racer";
 
     fn places(app: &Path, game: &str, root: &Path) -> Places {
-        Places { app_data: app.to_path_buf(), backup_roots: vec![(game.into(), root.to_path_buf())], game_folders: vec![] }
+        let as_named = [app, root].map(|folder| (folder.to_path_buf(), folder.to_path_buf())).into();
+        Places { as_named, app_data: app.to_path_buf(), backup_roots: vec![(game.into(), root.to_path_buf())], game_folders: vec![] }
     }
 
     fn by_setting(folders: &[(&str, &str)]) -> HashMap<String, String> {
@@ -743,7 +766,7 @@ mod trash_tests {
     #[test]
     fn allows_only_copies_in_the_default_backup_folders() {
         let (app, _, _) = tree("defaults");
-        let places = Places { app_data: app.clone(), backup_roots: vec![], game_folders: vec![] };
+        let places = Places { backup_roots: vec![], ..places(&app, RACER, &app) };
         let folder = app.join("backups").join(RACER);
         assert!(places.may_trash(&write(folder.join(COPY))));
         assert!(!places.may_trash(&write(folder.join("shade/report.txt.1234-1790000000000000000.tmp"))));
@@ -887,6 +910,32 @@ mod trash_tests {
         junction(&link, &own);
         let target = plain_canonical(&link.join(name)).unwrap();
         assert!(!places(&app, RACER, &backups).may_trash(&target));
+    }
+
+    /// A copy that is really there goes by its own name only: the check of the story was made with it.
+    #[cfg(windows)]
+    #[test]
+    fn refuses_what_a_link_inside_its_folders_leads_to() {
+        let (app, backups, base) = tree("alias");
+        let copy = write(backups.join(COPY));
+        let named = base.join("my backups");
+        junction(&named, &backups);
+        junction(&backups.join("alias"), &backups.join("shade"));
+        junction(&backups.join("round"), &backups);
+        junction(&app.join("other-game"), &app.join("skyrim-se"));
+        let config = serde_json::json!({ "gameSettings": { RACER: { "backupRoot": named.to_string_lossy() } } });
+        fs::write(app.join("config.json"), config.to_string()).unwrap();
+        let places = Places::below(app.clone(), &HashMap::new()).unwrap();
+        // The backup folder itself may be a link: the user named it.
+        assert_eq!(places.locate(&named.join(COPY)).unwrap(), copy);
+        assert!(places.is_save_copy(&copy));
+        assert_eq!(places.locate(&app.join("skyrim-se")).unwrap(), app.join("skyrim-se"));
+        for alias in [named.join("alias/1790000000-GriffinRun.0.6.sav"), named.join("round").join(COPY), named.join("alias"), app.join("other-game")] {
+            assert!(alias.exists());
+            assert!(places.locate(&alias).is_err(), "{}", alias.display());
+        }
+        assert!(places.locate(&named.join("shade/../alias")).is_err());
+        assert!(places.locate(&base.join("elsewhere")).is_err());
     }
 
     #[test]
@@ -1092,7 +1141,7 @@ async fn removable_copies(
 ) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let places = Places::read(&app, &game_folders)?;
-        let is_removable = |path: &String| plain_canonical(Path::new(path)).is_ok_and(|target| places.is_save_copy(&target));
+        let is_removable = |path: &String| places.locate(Path::new(path)).is_ok_and(|target| places.is_save_copy(&target));
         Ok(paths.into_iter().filter(is_removable).collect())
     })
     .await
@@ -1100,7 +1149,7 @@ async fn removable_copies(
 }
 
 /// Moves a deleted game's files, or save copies, to the recycle bin. Refuses the whole list if one
-/// path is missing or outside what `Places::may_trash` allows, so nothing arbitrary can be deleted.
+/// path is missing, reached through a link or outside what `Places::may_trash` allows, so nothing arbitrary can be deleted.
 /// `game_folders`: the game's own, by setting, as the page found them, on top of those of
 /// config.json, which lacks the default ones. They only add to what is refused.
 #[tauri::command]
@@ -1109,7 +1158,7 @@ async fn move_to_trash(app: tauri::AppHandle, paths: Vec<String>, game_folders: 
         let places = Places::read(&app, &game_folders)?;
         let mut targets = Vec::new();
         for path in &paths {
-            let target = plain_canonical(Path::new(path))?;
+            let target = places.locate(Path::new(path)).map_err(|e| format!("refused to delete {path}: {e}"))?;
             if !places.may_trash(&target) {
                 return Err(format!("refused to delete {path}"));
             }
