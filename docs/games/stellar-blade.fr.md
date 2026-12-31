@@ -12,7 +12,7 @@
 
 ## Absent des sauvegardes
 
-- Le temps de jeu de chaque session d'avant la première copie, et le moment où les camps ont alors été trouvés
+- Le temps de jeu de chaque session d'avant la première copie et de la première session d'une « Nouvelle partie + », et le moment où les camps ont été trouvés avant cette copie
 - Les morts d'EVE : aucun compte n'en a été trouvé
 
 ## Pas encore lu par l'application

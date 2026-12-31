@@ -6,7 +6,7 @@
 import type { RunState, SavedQuest } from "./saveFile";
 
 /** Two dates further apart than this belong to two sessions. */
-export const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
+const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
 /** Quests with a title; the others are the game's own workings. */
 const TOLD_QUEST = /^Quest_/;
 /** Side quests and requests give their name to their scenes (`Subtitle_Quest_Sub_040_08`). */

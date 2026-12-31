@@ -76,7 +76,7 @@ function startOf(view: DataView, from: number): number | undefined {
  */
 function readPackage(view: DataView): Pick<SceneAsset, "ids" | "placed"> {
   const placed = new Map<bigint, number>();
-  if (view.byteLength < HEADER_SIZE) return { ids: [], placed };
+  if (view.byteLength < HEADER_SIZE) throw new Error("Stellar Blade scene cut short");
   const [importsAt, exportsAt, bundlesAt] = [AT_IMPORTS, AT_EXPORTS, AT_BUNDLES].map((at) => view.getUint32(at, true));
   const dataAt = view.getUint32(AT_GRAPH, true) + view.getUint32(AT_GRAPH_SIZE, true);
   if (importsAt > exportsAt || exportsAt > bundlesAt || bundlesAt > dataAt || dataAt > view.byteLength) throw new Error("Stellar Blade scene of an unknown form");

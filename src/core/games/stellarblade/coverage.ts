@@ -30,12 +30,12 @@ export const STELLAR_BLADE_COVERAGE: Coverage = {
   ],
   notInSaves: [
     {
-      fr: "Le temps de jeu de chaque session d'avant la première copie, et le moment où les camps ont alors été trouvés",
-      en: "The playtime of each session before the first copy, and when the camps were found then",
-      "zh-CN": "首次备份之前每次游玩的时长，以及当时发现营地的时间",
-      ru: "Время каждой игровой сессии до первой копии и когда тогда были найдены лагеря",
-      es: "El tiempo de juego de cada sesión anterior a la primera copia, y cuándo se encontraron entonces los campamentos",
-      "pt-BR": "O tempo de jogo de cada sessão anterior à primeira cópia e quando os acampamentos foram encontrados nela",
+      fr: "Le temps de jeu de chaque session d'avant la première copie et de la première session d'une « Nouvelle partie + », et le moment où les camps ont été trouvés avant cette copie",
+      en: "The playtime of each session before the first copy and of the first session of a New Game+, and when the camps were found before that copy",
+      "zh-CN": "首次备份之前每次游玩以及“新游戏+”第一次游玩的时长，以及首次备份之前发现营地的时间",
+      ru: "Время каждой игровой сессии до первой копии и первой сессии «Новой игры +», а также когда были найдены лагеря до этой копии",
+      es: "El tiempo de juego de cada sesión anterior a la primera copia y de la primera sesión de una «Partida nueva +», y cuándo se encontraron los campamentos antes de esa copia",
+      "pt-BR": "O tempo de jogo de cada sessão anterior à primeira cópia e da primeira sessão de um “Novo Jogo +”, e quando os acampamentos foram encontrados antes dessa cópia",
     },
     {
       fr: "Les morts d'EVE : aucun compte n'en a été trouvé",

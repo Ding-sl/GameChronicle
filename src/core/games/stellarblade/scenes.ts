@@ -81,7 +81,10 @@ class SceneArchives {
     }
   }
 
-  /** What a scene's asset leads to: the scenes inside it, not the ways it can go on. */
+  /**
+   * What a scene's asset leads to: the scenes inside it, not the ways it can go on. The game
+   * itself refers to some it does not have.
+   */
   private inside(path: string): string[] {
     const isPart = (other: string) => sceneName(other) === sceneName(path) || !ALTERNATIVE.test(sceneName(other));
     return this.assets.get(path)!.scenes.filter((other) => this.storeOf.has(other) && isPart(other));
@@ -111,7 +114,8 @@ class SceneArchives {
   async linesOf(names: string[]): Promise<Record<string, SceneLine[]>> {
     const pathsOf = (name: string) => this.pathsByName.get(name.toLowerCase()) ?? [];
     const absent = names.filter((name) => pathsOf(name).length === 0);
-    if (absent.length > 0) warn("texts", "Stellar Blade scenes not found in its archives", new Error("No asset of this name"), absent.join(", "));
+    // The game has them all: archives being updated, or incomplete, must not pass for silent scenes.
+    if (absent.length > 0) throw new Error(`Stellar Blade scenes not found in its archives: ${absent.join(", ")}`);
     for (let next = names.flatMap(pathsOf); next.length > 0; ) {
       await this.read(next);
       next = [...new Set(next.flatMap((path) => this.inside(path)))].filter((path) => !this.assets.has(path));

@@ -78,6 +78,9 @@ A scene also has the lines of the scenes its asset refers to, but for the transi
 Scenes named `TS_*` and `*_QTE_Fail` or `*_QTE_Success` are the ways a scene can go on. They are
 told only when the save lists them: so are the player's choices.
 
+The game itself refers to parts it does not have: they are left out. A scene the save lists always has
+its asset: without it the archives are being updated, or incomplete, and the episodes wait.
+
 The lines are read once from the archives, then kept in `cache/stellar-blade-scenes.json` of the
 app's data, until an archive changes.
 
@@ -123,8 +126,10 @@ before the oldest save known is not one prologue: `pastSessions.ts` cuts it into
    their scenes before the later sessions.
 
 These states are saves worked out from the real one. Their playtime is not known, nor that of the
-session the oldest save was made in: these episodes have none, and only the order counts. When
-the camps were found is not known either: those of the oldest save are in no episode.
+session the oldest save was made in: these episodes have none, and only the order counts. Saves of
+that session far apart are kept in one episode by repeating the state of the first between them,
+since the timeline has no playtime there to tell that it went on. When the camps were found is not
+known either: those of the oldest save are in no episode.
 
 A session without any of these dates leaves no trace: it is told with the next one.
 
@@ -140,13 +145,14 @@ A session without any of these dates leaves no trace: it is told with the next o
 - When no save of the first run is left, it is read from there as a whole, as
   `run-<seconds of the New Game+>-before`. Of a later run, what the ones before it did
   could not be told apart: it is left out.
-- Playtime is counted from the last save known of the run before, or from the beginning of the run when
-  its first save was made in the hours that followed. Without either, it is not given.
+- The playtime goes on from one run to the next, and the save does not tell what it was when a New Game+
+  began: the first session of a New Game+ has none, the next ones do.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-StellarBladeSave.sav`, `<seconds>` being the
   time written in the save. A copy smaller than the live file was cut short: it is made again.
-- A damaged copy is left out, with a warning. While a copy cannot be opened, nothing is read of
-  the partie: without that state the sessions would be cut otherwise, and episodes already
-  written would change.
+- While a copy cannot be opened, or is damaged, nothing is read of its run, nor of the run its New
+  Game+ came from: without that state the sessions would be cut otherwise, and episodes already
+  written would change. The error names the file. The other runs are read, unless that copy
+  is the only save of its run: nothing then tells which run it goes with.
 
 ## Known gaps
 

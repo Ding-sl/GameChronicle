@@ -12,7 +12,7 @@
 
 ## Not in the saves
 
-- The playtime of each session before the first copy, and when the camps were found then
+- The playtime of each session before the first copy and of the first session of a New Game+, and when the camps were found before that copy
 - EVE's deaths: no count of them was found
 
 ## Not read by the app yet

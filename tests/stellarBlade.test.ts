@@ -7,7 +7,7 @@ import { loadScenes } from "../src/core/games/stellarblade/scenes";
 import { formatTranscript } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import { filesIo } from "./skyrimFixtures";
-import { gameFiles, quest, runState, saveFile, scene, sceneArchive, sceneAsset, type SaveFixture, type SceneFixture } from "./stellarBladeFixtures";
+import { gameFiles, quest, runState, saveFile, scene, sceneArchive, sceneAsset, withUnread, type SaveFixture, type SceneFixture } from "./stellarBladeFixtures";
 import { copyBlocks, props, shortGvasFile, Writer } from "./unrealFixtures";
 
 const EVE = "Seq_Actor_EVE";
@@ -151,7 +151,6 @@ describe("Stellar Blade save", () => {
       playtimeSec: 12_000,
       cycle: 0,
       run: Number(RUN.slice(4)),
-      startedAtMs: at(0),
       state: SECOND_DAY,
       before: undefined,
     });
@@ -190,6 +189,17 @@ describe("Stellar Blade save", () => {
     for (const part of ["DataMap_SBQuest", "TheaterStorage", "UIStorage"]) {
       expect(() => readSave(saveFile({ ...SAVE_1, absent: [part] }))).toThrow(`without ${part}`);
     }
+  });
+
+  const VALUES = ["TaskGroupState", "TaskState", "LastUpdateTimestamp", "bCompleted", "DotAlias", "SoundEventAlias"];
+  it.each(VALUES)("refuses a save whose %s cannot be read, rather than counting less", (value) => {
+    expect(() => readSave(withUnread(saveFile(SAVE_2), value))).toThrow(value);
+  });
+
+  it("refuses a save whose ending before a New Game+ cannot be read", () => {
+    const ended = { ...SECOND_DAY, ending: { id: "SaveLily", atMs: at(26) } };
+    const again = saveFile({ savedAtMs: at(30), startedAtMs: at(29), playtimeSec: 13_000, cycle: 1, state: ended, before: ended });
+    expect(() => readSave(withUnread(again, "EndingTimeStamp_SaveLily"))).toThrow("EndingTimeStamp_SaveLily");
   });
 
   it("refuses another file, a save of another class, and one cut short", () => {
@@ -275,6 +285,7 @@ describe("Stellar Blade scenes made of several", () => {
 
   it("refuses an asset of another form", () => {
     expect(() => readSceneAsset(new Uint8Array(200).fill(9))).toThrow(/unknown form/);
+    expect(() => readSceneAsset(sceneAsset(scene([])).subarray(0, 40))).toThrow(/cut short/);
   });
 });
 
@@ -394,6 +405,19 @@ describe("Stellar Blade module", () => {
     expect([episode.saves.length, episode.playtimeStartSec, episode.playtimeEndSec]).toEqual([2, undefined, undefined]);
   });
 
+  it("keeps in one episode the saves of a session that went on, however far apart", async () => {
+    // Half an hour played between the first two, then a break.
+    const next = { ...SAVE_2, savedAtMs: at(26), playtimeSec: 13_800 };
+    const later = { ...SAVE_2, savedAtMs: at(30), playtimeSec: 15_600 };
+    const { io, game } = setup({ [LIVE]: later, [OLD]: next, [`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`]: SAVE_2 });
+    const episodes = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+    expect(episodes.map((e) => [e.id, e.startRealMs, e.endRealMs, e.playtimeStartSec, e.playtimeEndSec])).toEqual([
+      [fileOf(RUN, at(1)), at(1), at(1), undefined, undefined],
+      [fileOf(RUN, at(25.5)), at(25.5), at(26), undefined, undefined],
+      [fileOf(RUN, at(30)), at(29.5), at(30), 13_800, 15_600],
+    ]);
+  });
+
   it("tells once a boss beaten in two forms in one place", async () => {
     const milestones = ["Kill_Character_DED_M_Gorilla_01", "Kill_Character_DED_M_GorillaBroken_01", "Kill_Character_WLA_M_GorillaBroken_01"];
     const { told } = setup({ [LIVE]: { ...SAVE_1, state: runState({ milestones }) } });
@@ -424,6 +448,20 @@ describe("Stellar Blade module", () => {
     const readBytes = io.readBytes;
     io.readBytes = async (path, ...range) => (path === LIVE ? saveFile(SAVE_2) : readBytes(path, ...range));
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+  });
+
+  it("tells nothing of a run while one of its copies is damaged, and goes on with the others", async () => {
+    const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: FIRST_DAY };
+    const otherId = runIdAt(at(-10));
+    const { io, game, put } = setup({ [LIVE]: SAVE_2 });
+    put(`${BACKUP}\\${otherId}\\2-StellarBladeSave.sav`, other);
+    const damaged = `${BACKUP}\\${otherId}\\1-StellarBladeSave.sav`;
+    io.files.set(damaged, saveFile(other).subarray(0, 300));
+    await expect(game.loadCharacter(io, otherId, "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path: damaged } });
+    expect((await game.loadCharacter(io, RUN, "en")).saves).toHaveLength(2);
+    // Without any other save of its run, it could be the one this run is told with.
+    io.files.delete(`${BACKUP}\\${otherId}\\2-StellarBladeSave.sav`);
+    await expect(game.loadCharacter(io, RUN, "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path: damaged } });
   });
 
   it("tells nothing while a copy cannot be opened, rather than other episodes", async () => {
@@ -479,8 +517,8 @@ describe("Stellar Blade module", () => {
       ]);
       const [episode, ...others] = buildEpisodes(await game.loadCharacter(io, NEXT, "en"));
       expect(others).toEqual([]);
-      // Begun half an hour before its save: what the run before still played after its own is taken off.
-      expect([episode.playtimeStartSec, episode.playtimeEndSec]).toEqual([0, 1800]);
+      // How long the runs before it had been played when it began is not in the save.
+      expect([episode.playtimeStartSec, episode.playtimeEndSec]).toEqual([undefined, undefined]);
       expect(formatTranscript(episode.entries)).toBe("EVE (the player's character)\n  You: I leave.");
       expect(await told(NEXT)).toEqual([['Completed the main quest "First Steps"', "Reached Landing Field", 'Found the camp "Harbour Camp"']]);
     });
@@ -532,8 +570,17 @@ describe("Stellar Blade module", () => {
       ]);
       const before = buildEpisodes(await game.loadCharacter(io, `${NEXT}-before`, "en"));
       expect(before.map((e) => e.endRealMs)).toEqual([at(1), at(27)]);
-      const [episode] = buildEpisodes(await game.loadCharacter(io, NEXT, "en"));
-      expect([episode.playtimeStartSec, episode.playtimeEndSec]).toEqual([0, 1800]);
+    });
+
+    it("gives the playtime of its sessions from the second one on", async () => {
+      const { io, game, put } = setup({ [OLD]: AGAIN, [LIVE]: { ...AGAIN, savedAtMs: at(50), playtimeSec: 23_600 } });
+      const between = { ...AGAIN, savedAtMs: at(29), playtimeSec: 21_800 };
+      put(`${BACKUP}\\${NEXT}\\1-StellarBladeSave.sav`, between);
+      const episodes = buildEpisodes(await game.loadCharacter(io, NEXT, "en"));
+      expect(episodes.map((e) => [e.startRealMs, e.endRealMs, e.playtimeStartSec, e.playtimeEndSec])).toEqual([
+        [at(28.5), at(29), undefined, undefined],
+        [at(49.5), at(50), 21_800, 23_600],
+      ]);
     });
   });
 
@@ -550,6 +597,16 @@ describe("Stellar Blade module", () => {
     await io.writeText(SCENE_CACHE, JSON.stringify({ ...cache, signature: "older" }));
     await game.loadCharacter(io, RUN, "en");
     expect(reads.filter((p) => p.endsWith(".ucas")).length).toBeGreaterThan(0);
+  });
+
+  it("marks the saves unreadable while a scene is not in the archives", async () => {
+    const { io, game } = setup({ [LIVE]: SAVE_1 });
+    const { "GameDesign/Level/LevelSeq/TS_Landing_Stay": _absent, ...incomplete } = SCENES;
+    for (const [path, bytes] of Object.entries(gameFiles(PAKS, incomplete, TEXTS))) io.files.set(path, bytes);
+    expect(buildEpisodes(await game.loadCharacter(io, RUN, "en")).map((e) => e.isUnreadable)).toEqual([true]);
+    expect(io.files.has(SCENE_CACHE)).toBe(false);
+    for (const [path, bytes] of Object.entries(gameFiles(PAKS, SCENES, TEXTS))) io.files.set(path, bytes);
+    expect(buildEpisodes(await game.loadCharacter(io, RUN, "en")).map((e) => e.isUnreadable)).toEqual([undefined]);
   });
 
   it("marks the saves unreadable when the archives cannot be read", async () => {

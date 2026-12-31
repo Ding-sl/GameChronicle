@@ -49,7 +49,6 @@ export interface StellarBladeSave {
   cycle: number;
   /** When this run began: in seconds by the clock of the PC, whatever its time zone. */
   run: number;
-  startedAtMs: number;
   state: RunState;
   /** The run before, as it ended; only in a New Game+. */
   before?: RunState;
@@ -72,6 +71,21 @@ function structsOf(props: GvasProps, name: string): GvasProps[] {
 function nameOf(props: GvasProps, name: string): string {
   const value = optional(props, name);
   if (typeof value !== "string") throw new Error(`Stellar Blade save: ${name} is not a name`);
+  return value;
+}
+
+/** A name the game may leave out; "" then. */
+const optionalName = (props: GvasProps, name: string) => (optional(props, name) === undefined ? "" : nameOf(props, name));
+
+/** A date of the engine; of another type, an error: it would count as no date. */
+function ticksOf(value: GvasValue, name: string): bigint {
+  if (typeof value !== "bigint") throw new Error(`Stellar Blade save: ${name} is not a date`);
+  return value;
+}
+
+function isSet(props: GvasProps, name: string): boolean {
+  const value = optional(props, name) ?? false;
+  if (typeof value !== "boolean") throw new Error(`Stellar Blade save: ${name} is neither true nor false`);
   return value;
 }
 
@@ -109,11 +123,11 @@ function partsOf(props: GvasProps): (name: string) => GvasProps {
 /** Tasks under way of a stage under way; the stage itself when it lists none. */
 function objectivesOf(quest: GvasProps): string[] {
   return structsOf(quest, "QuestTaskGroupList")
-    .filter((stage) => IN_PROGRESS.test(String(stage.TaskGroupState)))
+    .filter((stage) => IN_PROGRESS.test(optionalName(stage, "TaskGroupState")))
     .flatMap((stage) => {
       const tasks = structsOf(stage, "TaskInfoList")
         .flatMap((info) => structsOf(info, "TaskList"))
-        .filter((task) => IN_PROGRESS.test(String(task.TaskState)))
+        .filter((task) => IN_PROGRESS.test(optionalName(task, "TaskState")))
         .map((task) => nameOf(task, "TaskAlias"));
       return tasks.length > 0 ? tasks : [nameOf(stage, "TaskGroupAlias")];
     });
@@ -123,11 +137,11 @@ function questsOf(data: GvasProps): SavedQuest[] {
   const read = (list: string, state: QuestState) =>
     structsOf(data, list)
       .map((quest): SavedQuest => {
-        const updatedAt = optional(quest, "LastUpdateTimestamp");
+        const updatedAt = optional(quest, "LastUpdateTimestamp") ?? 0n;
         return {
           id: nameOf(quest, "QuestAlias"),
           state,
-          updatedAtMs: typeof updatedAt === "bigint" ? ticksToMs(updatedAt) : 0,
+          updatedAtMs: updatedAt === 0n ? 0 : ticksToMs(ticksOf(updatedAt, "LastUpdateTimestamp")),
           objectives: state === "active" ? objectivesOf(quest) : [],
         };
       });
@@ -136,7 +150,7 @@ function questsOf(data: GvasProps): SavedQuest[] {
 
 function milestonesOf(data: GvasProps): string[] {
   const done = structsOf(data, "AchievementList")
-    .filter((a) => a.bCompleted === true)
+    .filter((a) => isSet(a, "bCompleted"))
     .map((a) => nameOf(a, "AchievementAlias"));
   return [...new Set(done)];
 }
@@ -145,7 +159,7 @@ const CAMP = /^[A-Za-z]+\d+_Camp_/;
 const campsOf = (data: GvasProps) => [
   ...new Set(
     structsOf(data, "RedDotArray")
-      .map((dot) => String(dot.DotAlias))
+      .map((dot) => optionalName(dot, "DotAlias"))
       .filter((name) => CAMP.test(name)),
   ),
 ];
@@ -153,14 +167,15 @@ const campsOf = (data: GvasProps) => [
 function endingOf(dates: [string, GvasValue][]): RunState["ending"] {
   const reached = dates.flatMap(([name, at]) => {
     const id = ENDING.exec(name)?.[1];
-    return id && typeof at === "bigint" && at > 0n ? [{ id, atMs: localToUtcMs(ticksToMs(at)) }] : [];
+    if (!id || ticksOf(at, name) === 0n) return [];
+    return [{ id, atMs: localToUtcMs(ticksToMs(ticksOf(at, name))) }];
   });
   return reached.sort((a, b) => b.atMs - a.atMs)[0];
 }
 
 function lastCampOf(player: GvasProps): string | undefined {
-  const camp = optional(player, "SoundEventAlias");
-  return typeof camp === "string" && camp !== NO_NAME && camp !== "" ? camp : undefined;
+  const camp = optionalName(player, "SoundEventAlias");
+  return camp === NO_NAME || camp === "" ? undefined : camp;
 }
 
 /** The state of the run before, which the game keeps in a New Game+ under other names. */
@@ -204,7 +219,8 @@ export function readSave(bytes: Uint8Array): StellarBladeSave {
   if (typeof savedAt !== "bigint" || typeof playtimeSec !== "number" || typeof startedAt !== "bigint") {
     throw new Error("Stellar Blade save without its dates or playtime");
   }
-  const cycle = Number(entryOf(numbers, "NewGamePlusPlayCount") ?? 0);
+  const cycle = entryOf(numbers, "NewGamePlusPlayCount") ?? 0;
+  if (typeof cycle !== "number") throw new Error("Stellar Blade save: NewGamePlusPlayCount is not a number");
   const before = cycle > 0 ? stateBefore(propsOf(props, "NewGamePlusBaseData")) : undefined;
   const part = partsOf(props);
   const state: RunState = {
@@ -215,13 +231,11 @@ export function readSave(bytes: Uint8Array): StellarBladeSave {
     lastCamp: lastCampOf(part("DataMap_SBActor")),
     ending: endingOf(dates),
   };
-  const startedAtLocalMs = ticksToMs(startedAt);
   return {
     savedAtMs: ticksToMs(savedAt),
     playtimeSec,
     cycle,
-    run: Math.floor(startedAtLocalMs / 1000),
-    startedAtMs: localToUtcMs(startedAtLocalMs),
+    run: Math.floor(ticksToMs(startedAt) / 1000),
     state: withoutCarried(state, before),
     before,
   };

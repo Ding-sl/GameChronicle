@@ -39,16 +39,13 @@ interface SaveFile {
 interface FoundSave extends SaveFile {
   save: StellarBladeSave;
 }
-
-/** The file could not be opened, which says nothing of what it holds: the next try may work. */
-class FileNotReadError extends Error {}
-
-async function readFile(io: Io, path: string): Promise<Uint8Array> {
-  try {
-    return await io.readBytes(path);
-  } catch (error) {
-    throw new FileNotReadError(error instanceof Error ? error.message : String(error));
-  }
+/** A copy, in the folder of its run. */
+interface CopiedFile extends SaveFile {
+  runId: string;
+}
+interface UnreadCopy {
+  copy: CopiedFile;
+  detail: string;
 }
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
@@ -80,22 +77,22 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
 
   // A file is read once per app run, and again when it changes.
   const parsed = new Map<string, Promise<StellarBladeSave>>();
-  /** The saves of these files; one that cannot be read, or opened, is left out, with a warning. */
-  async function readSaves(io: Io, files: SaveFile[], onNotOpened?: (path: string, error: Error) => void): Promise<FoundSave[]> {
+  /** The saves of these files; one that cannot be read is left out, with a warning. */
+  async function readSaves<T extends SaveFile>(io: Io, files: T[], onUnread?: (file: T, detail: string) => void): Promise<FoundSave[]> {
     const saves: FoundSave[] = [];
     for (const file of files) {
       const { path, mtimeMs, size } = file;
       const key = `${path}|${mtimeMs}|${size}`;
       let save = parsed.get(key);
       if (!save) {
-        save = readFile(io, path).then(readSave);
+        save = io.readBytes(path).then(readSave);
         save.catch(() => parsed.delete(key));
         parsed.set(key, save);
       }
       try {
         saves.push({ ...file, save: await save });
       } catch (error) {
-        if (error instanceof FileNotReadError) onNotOpened?.(path, error);
+        onUnread?.(file, error instanceof Error ? error.message : String(error));
         warn("saves", "Stellar Blade save not read", error, path);
       }
     }
@@ -119,31 +116,34 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && RUN_DIR.test(e.name)).map((e) => e.name);
   }
 
-  async function backedUpFiles(io: Io): Promise<SaveFile[]> {
-    const files: SaveFile[] = [];
-    for (const folder of await backupDirs(io)) {
-      const dir = joinPath(settings.backupRoot, folder);
+  async function backedUpFiles(io: Io): Promise<CopiedFile[]> {
+    const files: CopiedFile[] = [];
+    for (const runId of await backupDirs(io)) {
+      const dir = joinPath(settings.backupRoot, runId);
       for (const { name, mtimeMs, size } of await io.listDir(dir)) {
-        if (BACKUP_FILE.test(name)) files.push({ path: joinPath(dir, name), mtimeMs, size });
+        if (BACKUP_FILE.test(name)) files.push({ runId, path: joinPath(dir, name), mtimeMs, size });
       }
     }
     return files;
   }
 
-  async function allRuns(io: Io, onNotOpened?: (path: string, error: Error) => void): Promise<Run[]> {
-    const copies = await readSaves(io, await backedUpFiles(io), onNotOpened);
-    return runsOf([...copies, ...(await readSaves(io, await liveFiles(io)))].map((f) => f.save));
+  async function allRuns(io: Io): Promise<{ runs: Run[]; unread: UnreadCopy[] }> {
+    const unread: UnreadCopy[] = [];
+    const copies = await readSaves(io, await backedUpFiles(io), (copy, detail) => unread.push({ copy, detail }));
+    return { runs: runsOf([...copies, ...(await readSaves(io, await liveFiles(io)))].map((f) => f.save)), unread };
   }
 
   /**
-   * Fails while a copy cannot be opened: without it the sessions would be cut otherwise, and
-   * episodes already written would change.
+   * Fails while a copy it depends on cannot be read: without it the sessions would be cut
+   * otherwise, and episodes already written would change.
    */
   async function findRun(io: Io, id: string): Promise<Run> {
-    const runs = await allRuns(io, (path, error) => {
-      throw new AppError({ code: "unreadableFile", path, detail: error.message });
-    });
+    const { runs, unread } = await allRuns(io);
     const run = runs.find((r) => r.id === id);
+    // Of a run without any other save, nothing tells which one it came from.
+    const isKnown = (runId: string) => runs.some((r) => r.id === runId);
+    const missing = unread.find(({ copy }) => !run || run.readFrom.includes(copy.runId) || !isKnown(copy.runId));
+    if (missing) throw new AppError({ code: "unreadableFile", path: missing.copy.path, detail: missing.detail });
     if (!run) throw new AppError({ code: "noSaves", characterId: id });
     return run;
   }
@@ -176,7 +176,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
   /** Whether a live file still holds the state that was read: the game may have replaced it since. */
   async function isSameState(io: Io, { path, save }: FoundSave): Promise<boolean> {
     try {
-      return readSave(await readFile(io, path)).savedAtMs === save.savedAtMs;
+      return readSave(await io.readBytes(path)).savedAtMs === save.savedAtMs;
     } catch (error) {
       warn("saves", "Stellar Blade save not read", error, path);
       return false;
@@ -228,7 +228,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     },
 
     async listCharacters(io) {
-      return (await allRuns(io)).map(summaryOf);
+      return (await allRuns(io)).runs.map(summaryOf);
     },
 
     /** Whatever the partie: a New Game+ starts another one in the same file. */

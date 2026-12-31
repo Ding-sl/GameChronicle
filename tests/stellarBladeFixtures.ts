@@ -135,6 +135,26 @@ export function saveFile({ savedAtMs, startedAtMs, playtimeSec, cycle = 0, state
   return new Writer().bytes(new TextEncoder().encode("EVAS")).i32(1).bytes(shortGvasFile("/Script/SB.SBSaveGame", body)).done();
 }
 
+/** Makes the last property of this name one that cannot be read, of the same size. */
+export function withUnread(save: Uint8Array, property: string): Uint8Array {
+  const bytes = save.slice();
+  const view = new DataView(bytes.buffer);
+  const name = new TextDecoder("latin1").decode(string(property));
+  const typeAt = new TextDecoder("latin1").decode(bytes).lastIndexOf(name) + name.length;
+  const lengthAt = (at: number) => 4 + view.getInt32(at, true);
+  const type = new TextDecoder().decode(bytes.subarray(typeAt + 4, typeAt + lengthAt(typeAt) - 1));
+  let end = typeAt + lengthAt(typeAt);
+  const size = view.getInt32(end, true);
+  end += 8;
+  if (type === "EnumProperty" || type === "StructProperty") end += lengthAt(end);
+  if (type === "StructProperty") end += 16;
+  if (type === "BoolProperty") end += 1;
+  end += 1 + size;
+  const asText = (length: number) => shortTag(property, "StrProperty", [], new Uint8Array(length).fill(0x7f)).subarray(name.length);
+  bytes.set(asText(end - typeAt - asText(0).length), typeAt);
+  return bytes;
+}
+
 // --- Game archives
 
 export interface LineFixture {
