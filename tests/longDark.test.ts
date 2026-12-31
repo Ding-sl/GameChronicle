@@ -130,7 +130,7 @@ const hashesOf = ({ episodes }: ChronicleView) => episodes.map((ep) => ep.source
 async function writeAll(io: ReturnType<typeof filesIo>, view: ChronicleView): Promise<void> {
   const text = { title: "T", summary: "S", generatedAt: "", promptVersion: PROMPT_VERSION };
   const episodes = Object.fromEntries(view.episodes.map((ep) => [ep.id, { ...text, sourceHash: ep.sourceHash }]));
-  await saveChronicle(io, "longdark", view.character.id, { ...view.chronicle, episodes });
+  await saveChronicle(io, "the-long-dark", view.character.id, { ...view.chronicle, episodes });
 }
 
 const isLocked = (io: ReturnType<typeof filesIo>, path: string) => {

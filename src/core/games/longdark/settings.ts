@@ -4,7 +4,7 @@ import { joinPath, type Io } from "../../io";
 import type { Localized } from "../../language";
 import type { SettingField } from "../../types";
 
-export const LONG_DARK_ID = "longdark";
+export const LONG_DARK_ID = "the-long-dark";
 /** Key of the switch that lets the player's journal notes into the story. */
 export const SEND_NOTES = "sendNotes";
 export const SEND_NOTES_DEFAULT = SWITCH_ON;

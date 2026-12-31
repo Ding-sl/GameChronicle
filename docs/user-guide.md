@@ -160,7 +160,7 @@ never in the files below.
 | Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
 | Mortal Shell II backups | `%APPDATA%\dev.local.gamechronicle\backups\mortal-shell-2\slot-<n>\` (default; see `backupRoot`) |
 | Stellar Blade backups | `%APPDATA%\dev.local.gamechronicle\backups\stellar-blade\run-<n>\` (default; see `backupRoot`) |
-| The Long Dark backups | `%APPDATA%\dev.local.gamechronicle\backups\longdark\survival-<n>\` and `story-<n>\` (default; see `backupRoot`) |
+| The Long Dark backups | `%APPDATA%\dev.local.gamechronicle\backups\the-long-dark\survival-<n>\` and `story-<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -208,7 +208,7 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "gameDir": "D:\\Games\\StellarBlade",
       "backupRoot": "D:\\Backups\\Stellar Blade"
     },
-    "longdark": {
+    "the-long-dark": {
       "sendNotes": "on",
       "saveDir": "C:\\Users\\me\\AppData\\Local\\Hinterland\\TheLongDark",
       "gameDir": "D:\\Games\\TheLongDark",

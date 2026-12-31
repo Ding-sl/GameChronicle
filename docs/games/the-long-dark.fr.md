@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run game-pages` from the games' modules: change coverage.ts there, not this file. -->
 
-[Tous les jeux](README.fr.md) · [English](longdark.md)
+[Tous les jeux](README.fr.md) · [English](the-long-dark.md)
 
 ## Dans le récit
 
