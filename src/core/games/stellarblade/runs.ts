@@ -50,10 +50,10 @@ function savedRuns(saves: StellarBladeSave[]): SavedRun[] {
 
 const lastOf = <T>(items: T[]): T => items[items.length - 1];
 
-/** Whether a run ended as `end`: no two runs complete a quest at the same moment. */
+/** Whether a run ended as `end`: no two runs complete a quest at the same moment. One without a date says nothing. */
 function endsAs({ saves }: SavedRun, end: RunState): boolean {
   const known = new Map(end.quests.map((q) => [q.id, q.updatedAtMs]));
-  return lastOf(saves).state.quests.some((q) => q.state === "completed" && known.get(q.id) === q.updatedAtMs);
+  return lastOf(saves).state.quests.some((q) => q.state === "completed" && q.updatedAtMs > 0 && known.get(q.id) === q.updatedAtMs);
 }
 
 /** The run a New Game+ came from, when some of its saves are known. */
@@ -74,28 +74,28 @@ const clockOf = ({ playtimeSec, gameClockSec }: RunPoint["info"]) => playtimeSec
  * repeated between them.
  */
 function withoutFirstPlaytime(points: RunPoint[]): RunPoint[] {
-  const [session] = splitSessions(canonicalChain(points.map((p) => p.info)));
-  const lastFile = lastOf(session).file;
-  const end = points.findIndex((p) => p.info.file === lastFile);
-  const hidden = points.slice(0, end + 1).flatMap(({ info, state }): RunPoint[] => {
+  const [session] = splitSessions(points.map((p) => p.info));
+  const hidden = points.slice(0, session.length).flatMap(({ info, state }, at): RunPoint[] => {
     const { file, realTimeMs } = info;
-    const at = session.findIndex((s) => s.file === file);
-    const next = at < 0 ? undefined : session[at + 1];
+    const next = session[at + 1];
     const repeats = next ? Math.ceil((next.realTimeMs - realTimeMs) / SESSION_BREAK_MS) - 1 : 0;
     return Array.from({ length: Math.max(0, repeats) + 1 }, (_, i) => ({
       info: { file: i > 0 ? `${file}+${i}` : file, realTimeMs: realTimeMs + i * SESSION_BREAK_MS, gameClockSec: clockOf(info) },
       state,
     }));
   });
-  return [...hidden, ...points.slice(end + 1)];
+  return [...hidden, ...points.slice(session.length)];
 }
 
 /**
- * Adds the sessions before the first point. The playtime of that point's session is known in a
- * first run without any: the save counts it from the first run on, and does not say where a
- * New Game+ began.
+ * Adds the sessions before the first point, once the states the player came back from by loading
+ * an older one are left out: they say nothing of what led to the others. The playtime of that
+ * point's session is known in a first run without any: the save counts it from the first run on,
+ * and does not say where a New Game+ began.
  */
-function withPast(id: string, cycle: number, points: RunPoint[]): Pick<Run, "points" | "undatedCamps"> {
+function withPast(id: string, cycle: number, all: RunPoint[]): Pick<Run, "points" | "undatedCamps"> {
+  const kept = new Set(canonicalChain(all.map((p) => p.info)).map((info) => info.file));
+  const points = all.filter((p) => kept.has(p.info.file));
   const [first] = points;
   const past = pastSessions(first.state, first.info.realTimeMs);
   if (past.length === 0) return { points: cycle > 0 ? withoutFirstPlaytime(points) : points, undatedCamps: new Set() };

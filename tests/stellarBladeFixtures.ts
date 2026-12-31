@@ -52,7 +52,7 @@ function questData({ quests }: RunState): Uint8Array {
       .map((q) =>
         props(
           name("QuestAlias", q.id),
-          shortStruct("LastUpdateTimestamp", "DateTime", ticks(q.updatedAtMs)),
+          ...(q.updatedAtMs > 0 ? [shortStruct("LastUpdateTimestamp", "DateTime", ticks(q.updatedAtMs))] : []),
           shortStructs("QuestTaskGroupList", "TaskGroup", [
             props(name("TaskGroupAlias", `${q.id}_M00`), enumOf("TaskGroupState", "EState", "Complete")),
             ...(q.state === "active"

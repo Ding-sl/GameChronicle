@@ -256,7 +256,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     async loadCharacter(io, characterId, language = FALLBACK_LANGUAGE): Promise<CharacterData> {
       const run = await findRun(io, characterId);
       // Every state lists its scenes from the start of the run: the last one has them all, but
-      // for those of a branch the player came back from.
+      // for those of a branch that the playtime did not tell apart.
       const scenes = [...new Set([...run.points].reverse().flatMap((p) => p.state.scenes))].filter(isStoryScene);
       const game = await Promise.all([gameTexts(io, language), installedDir(io).then((dir) => loadScenes(io, dir, scenes))]).catch(
         (error: unknown): [GameTexts, Scenes] | null => {

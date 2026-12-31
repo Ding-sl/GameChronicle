@@ -125,7 +125,8 @@ before the oldest save known is not one prologue: `pastSessions.ts` cuts it into
    quests that follow the order of the sessions is kept, and the others are placed by
    their scenes before the later sessions.
 
-These states are saves worked out from the real one. Their playtime is not known, nor that of the
+A save the player came back from, by loading an older one, is left out first: the oldest one kept is
+the one read here. These states are saves worked out from it. Their playtime is not known, nor that of the
 session the oldest save was made in: these episodes have none, and only the order counts. Saves of
 that session far apart are kept in one episode by repeating the state of the first between them,
 since the timeline has no playtime there to tell that it went on. When the camps were found is not
@@ -141,7 +142,7 @@ A session without any of these dates leaves no trace: it is told with the next o
   never seen before are told. Its quests, bosses, areas and camps start over.
 - The end of the run before is in the save of the New Game+: it is added after the last save known of
   that run, with the ending, unless that save already tells it all. The run is recognised by the
-  dates of its quests.
+  dates of its quests; one without a date says nothing.
 - When no save of the first run is left, it is read from there as a whole, as
   `run-<seconds of the New Game+>-before`. Of a later run, what the ones before it did
   could not be told apart: it is left out.

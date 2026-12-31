@@ -286,6 +286,7 @@ describe("Stellar Blade scenes made of several", () => {
   it("refuses an asset of another form", () => {
     expect(() => readSceneAsset(new Uint8Array(200).fill(9))).toThrow(/unknown form/);
     expect(() => readSceneAsset(sceneAsset(scene([])).subarray(0, 40))).toThrow(/cut short/);
+    expect(() => readSceneAsset(new Uint8Array(200))).toThrow(/unknown form/);
   });
 });
 
@@ -416,6 +417,15 @@ describe("Stellar Blade module", () => {
       [fileOf(RUN, at(25.5)), at(25.5), at(26), undefined, undefined],
       [fileOf(RUN, at(30)), at(29.5), at(30), 13_800, 15_600],
     ]);
+  });
+
+  it("works out the sessions before the oldest save from one the player did not come back from", async () => {
+    // A quest lost by loading the save made just before it.
+    const abandoned = { ...SAVE_2, savedAtMs: at(49), playtimeSec: 12_200, state: { ...SECOND_DAY, quests: [...SECOND_DAY.quests.slice(0, 2), quest("Quest_Sub_018", at(35))] } };
+    const { io, game, told } = setup({ [OLD]: abandoned, [LIVE]: { ...SAVE_2, savedAtMs: at(50), playtimeSec: 12_150 } });
+    const episodes = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+    expect(episodes.map((e) => e.endRealMs)).toEqual([at(1), at(25), at(50)]);
+    expect((await told(RUN)).flat().filter((t) => t.includes("The Lost Cat"))).toEqual([]);
   });
 
   it("tells once a boss beaten in two forms in one place", async () => {
@@ -558,6 +568,15 @@ describe("Stellar Blade module", () => {
     it("does not give the end of one run to another", async () => {
       const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: runState({ quests: [quest("Quest_Epic_01", at(-9.5))] }) };
       const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: other });
+      expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([`${NEXT}-before`, runIdAt(at(-10)), NEXT]);
+      expect((await game.loadCharacter(io, runIdAt(at(-10)), "en")).saves).toHaveLength(1);
+    });
+
+    it("does not take a quest without a date for the sign of one run", async () => {
+      const undated = [quest("Quest_Epic_01", 0)];
+      const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: runState({ quests: undated }) };
+      const again = { ...AGAIN, before: { ...END, quests: [...undated, ...END.quests.slice(1)] } };
+      const { io, game } = setup({ [LIVE]: again, [OLD]: other });
       expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([`${NEXT}-before`, runIdAt(at(-10)), NEXT]);
       expect((await game.loadCharacter(io, runIdAt(at(-10)), "en")).saves).toHaveLength(1);
     });
