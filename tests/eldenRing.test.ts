@@ -754,6 +754,24 @@ describe("timeline", () => {
       expect(await all.episodes(id)).toHaveLength(1);
     });
 
+    it("keeps what was decided whichever file of a state is left, or found later", async () => {
+      // The same playtime, with something else changed.
+      const same = { ...hero, deaths: 3 };
+      const dated = await played([[T0, hero], [T0 + 60, same]], PAST);
+      const [id] = await dated.ids();
+      const before = (await dated.episodes(id)).map((e) => e.id);
+      expect(before).toHaveLength(3);
+      const [oldest] = dated.copies().sort();
+      dated.io.files.delete(`${BACKUP}\\${oldest}`);
+      expect((await dated.episodes(id)).map((e) => e.id)).toEqual(before);
+
+      const undated = await played([[T0, hero]], { [STEAM_STATS]: Uint8Array.of(0, 99, 0, 42) });
+      undated.io.files.set(STEAM_STATS, PAST[STEAM_STATS]);
+      undated.put(`${live("sl2")}.bak`, T0 - 60, saveFile({ 0: same }));
+      await undated.game.backup(undated.io, "");
+      expect(await undated.episodes(id)).toHaveLength(1);
+    });
+
     it("fails rather than telling otherwise when the dates kept cannot be read", async () => {
       const { ids, game, io } = await played([[T0, hero]], PAST);
       const [id] = await ids();

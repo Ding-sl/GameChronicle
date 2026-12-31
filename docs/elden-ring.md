@@ -141,7 +141,8 @@ date: the next save tells them, saying that when is not known, and without playt
 
 What was decided for each state is kept in `<backupRoot>\steam\dates.json` and does not change
 afterwards: another character may beat the same bosses later, and episodes already written
-must stay as they are. A state first seen while a save or Steam's file cannot be read keeps no date: its
+must stay as they are. It is kept for each content found at the same playtime, and one found later takes
+what was decided for the others. A state first seen while a save or Steam's file cannot be read keeps no date: its
 past is told in one episode.
 
 ## Copies

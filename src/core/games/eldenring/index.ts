@@ -15,8 +15,8 @@ import { ELDEN_RING_COVERAGE } from "./coverage";
 import { md5 } from "./md5";
 import { localName, placeOfMap } from "./names";
 import { formatIdentities, readIdentities, withFound } from "./identities";
-import { attributeDates, formatDecidedDates, readBossDates, readDecidedDates, STEAM_APP_ID, type DecidedDates } from "./pastDates";
-import { charactersOf, lastOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
+import { attributeDates, formatDecidedDates, readBossDates, readDecidedDates, STEAM_APP_ID, type DatedBosses, type DecidedDates } from "./pastDates";
+import { charactersOf, decidedFor, lastOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
 import { progressByPoint } from "./progress";
 import { DamagedSaveError, readSaveFile, type SaveFile, type SlotState } from "./saveFile";
 import { defaultEldenRingSettings, ELDEN_RING_ID, settingFields, type EldenRingSettings } from "./settings";
@@ -276,9 +276,18 @@ export function createEldenRingModule(
     const { lineages, needed, dispensable } = await allLineages(io);
     const decided = await decidedDates(io);
     const known = lineages.flatMap((l) => l.states);
-    const undecided = known.flatMap((s) => s.digests).filter((digest) => !decided.has(digest));
-    if (undecided.length === 0) return;
-    const dates = new Map<string, Map<number, number>>(undecided.map((digest) => [digest, new Map()]));
+    const isDecided = (digest: string) => decided.has(digest);
+    if (known.every((s) => s.digests.every(isDecided))) return;
+    const dates = new Map<string, Map<number, number>>();
+    const inherited = new Map<string, DatedBosses>();
+    for (const state of known) {
+      // Another content of a state already settled changes nothing to it.
+      const isSettled = state.digests.some(isDecided);
+      for (const digest of state.digests.filter((d) => !isDecided(d))) {
+        if (isSettled) inherited.set(digest, decidedFor(state, decided));
+        else dates.set(digest, new Map());
+      }
+    }
     // A save that cannot be read may hold another character who beat the same bosses: no date then.
     const accounts = needed.length + dispensable.length > 0 ? [] : known.flatMap((s) => s.places.map((p) => p.account));
     for (const account of new Set(accounts)) {
@@ -290,7 +299,7 @@ export function createEldenRingModule(
         for (const [flag, atSec] of bosses) dates.get(digest)?.set(flag, atSec);
       }
     }
-    await io.writeText(datesPath, formatDecidedDates(new Map([...decided, ...dates])));
+    await io.writeText(datesPath, formatDecidedDates(new Map([...decided, ...dates, ...inherited])));
   }
 
   return {

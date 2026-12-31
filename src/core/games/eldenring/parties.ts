@@ -283,6 +283,10 @@ export function chainOf(states: CharacterState[]): CharacterState[] {
   return states.filter((s) => kept.has(String(s.playtimeSec)));
 }
 
+/** What was decided for a state: the same whichever of its contents it is found by. */
+export const decidedFor = ({ digests }: CharacterState, decided: DecidedDates): DatedBosses =>
+  new Map(digests.flatMap((digest) => [...(decided.get(digest) ?? [])]));
+
 /** Sessions between two saves, each with its bosses in order: only dates clearly of neither. */
 function sessionsBetween(dates: DatedBosses, next: CharacterState, before: CharacterState | undefined): { flag: number; atSec: number }[][] {
   const playedSec = next.playtimeSec - (before?.playtimeSec ?? 0);
@@ -317,7 +321,7 @@ export function pointsOf({ id, cycle, states, before }: Partie, decided: Decided
   const chain = chainOf(states);
   const past = new Map<string, PartiePoint[]>();
   chain.forEach((next, i) => {
-    const dates: DatedBosses = new Map(next.digests.flatMap((digest) => [...(decided.get(digest) ?? [])]));
+    const dates: DatedBosses = decidedFor(next, decided);
     const sessions = sessionsBetween(dates, next, chain[i - 1]);
     if (sessions.length === 0) return;
     const told = sessions.map((bosses, at): PartiePoint => ({

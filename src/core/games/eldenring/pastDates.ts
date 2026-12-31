@@ -160,8 +160,10 @@ export function attributeDates(lineages: Lineage[], account: number, dates: Read
       candidates.every((c) => c.shownIn && (c === one || isSameVictory(c.lineage, one.lineage) || isSameVictory(one.lineage, c.lineage)));
     if (!isCertain) continue;
     for (const { shownIn } of candidates) {
-      const [digest] = shownIn!.digests;
-      attributed.set(digest, (attributed.get(digest) ?? new Map<number, number>()).set(flag, atSec));
+      // Each of its contents: any of them may be the only one left later.
+      for (const digest of shownIn!.digests) {
+        attributed.set(digest, (attributed.get(digest) ?? new Map<number, number>()).set(flag, atSec));
+      }
     }
   }
   return attributed;
