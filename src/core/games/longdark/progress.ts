@@ -5,7 +5,7 @@
  */
 import type { ProgressItem } from "../../types";
 import type { SurvivalRecord } from "./records";
-import { COUNTERS, type Counter, type DayPage, type LongDarkSave, type Place, type RunState } from "./saveFile";
+import { COUNTERS, isSamePlace, type Counter, type DayPage, type LongDarkSave, type Place, type RunState } from "./saveFile";
 import type { GameTexts } from "./texts";
 
 /** Text keys of the injuries and illnesses told. Mere risks, bonuses and pains are left out. */
@@ -131,7 +131,14 @@ const healthText = ({ conditionLow: low, conditionHigh: high }: DayPage) => (low
 
 const daySignature = (page: DayPage) =>
   signature(
-    JSON.stringify([page.places.map((place) => place.key), toldAfflictions(page), page.hoursRested, page.conditionLow, page.conditionHigh, page.note]),
+    JSON.stringify([
+      page.places.map((place) => [place.key, place.regionKey]),
+      toldAfflictions(page),
+      page.hoursRested,
+      page.conditionLow,
+      page.conditionHigh,
+      page.note,
+    ]),
   );
 
 /** None when the day is as it was at the end of the previous episode. */
@@ -139,7 +146,7 @@ function dayItems(page: DayPage, { texts, sendsNotes, known, isOver, isBrief }: 
   const now = daySignature(page);
   const before = known && daySignature(known);
   if (now === before) return [];
-  const places = addedTo(known?.places ?? [], page.places, (a, b) => a.key === b.key);
+  const places = addedTo(known?.places ?? [], page.places, isSamePlace);
   const afflictions = addedTo(known ? toldAfflictions(known) : [], toldAfflictions(page), (a, b) => a === b);
   const placesPart = placesText(places, texts);
   const afflictionsPart = afflictionsText(afflictions, texts);
@@ -162,12 +169,14 @@ function dayItems(page: DayPage, { texts, sendsNotes, known, isOver, isBrief }: 
 
 /** None when the counter has not moved up; an older save played otherwise may have a lower one. */
 function counterItems(counter: Counter, state: RunState, previous: RunState | undefined): ProgressItem[] {
-  const total = rounded(state.counters[counter]);
-  const before = rounded(previous?.counters[counter] ?? 0);
+  // The game counts the weight of the fish, not their number: a small one may add less than one.
+  const isWeight = counter === "FishCaught";
+  const valueOf = ({ counters }: RunState) => (isWeight ? counters[counter] : rounded(counters[counter]));
+  const total = valueOf(state);
+  const before = previous ? valueOf(previous) : 0;
   if (total <= before) return [];
   const id = `${counter}:${before}-${total}`;
-  // The game counts a weight, not the fish.
-  if (counter === "FishCaught") return [{ id, text: `${COUNTER_TEXTS[counter]}, how many is not recorded.` }];
+  if (isWeight) return [{ id, text: `${COUNTER_TEXTS[counter]}, how many is not recorded.` }];
   return [{ id, text: `${COUNTER_TEXTS[counter]}: ${before > 0 ? `${total - before} more (${total} since the start)` : total}.` }];
 }
 
@@ -251,7 +260,7 @@ export function progressItems(state: RunState, previous: RunState | undefined, o
   return [
     ...(mode ? [{ id: `mode:${state.mode}`, text: `Survival run, at the difficulty the game calls "${mode}".` }] : []),
     {
-      id: `survived:${rounded(state.hours * 60)}`,
+      id: `survived:${state.stamp}`,
       text: `The session ends on day ${day}, after ${rounded(state.hours)} in-game hours in all. The days below are in order; each gives the places entered, in order, region by region, then, when worth telling, what was suffered, the rest, and the health from its lowest to its highest. The game records nothing else: neither what was done at a place nor why, nor the weather, nor how a fight or an accident went. Make none of it up; when there is little, one or two sentences are enough.`,
     },
     ...pages.flatMap((page) => dayItems(page, { ...options, known: known.get(page.day), isOver: isRecord(state) || page.day < day, isBrief })),

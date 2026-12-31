@@ -394,6 +394,8 @@ describe("the end of a survival run", () => {
     const { episodes } = await view();
     expect(episodes).toHaveLength(2);
     expect(started(episodes[1], "The character died")[0]).toContain("The cause is not recorded.");
+    // Said in every episode, even when no time has passed: it tells what not to make up.
+    expect(started(episodes[1], "The session ends")).toHaveLength(1);
   });
 
   it("is not called a death when the record gives no cause of death", async () => {
@@ -442,11 +444,14 @@ describe("the end of a survival run", () => {
     expect((await warningsOf(view)).result.episodes).toHaveLength(2);
   });
 
-  it("is not given to a run it contradicts", async () => {
+  it.each<[string, PageFixture[]]>([
+    ["none of its days", []],
+    ["places of the same names in another region", [{ ...DAY_1, places: [CABIN, DAM].map(([key]): [string, string] => [key, COAST]) }, DAY_2, DAY_3]],
+  ])("is not given to a run it contradicts: %s", async (_, pages) => {
     const { copy, view, put, die, game, io } = setup();
     await copy(SECOND);
     die();
-    put(PROFILE, profileFile([{ ...RECORD, m_LogDayInfoList: [] }]));
+    put(PROFILE, profileFile([survivalRecord({ endedAt: "2026-01-12 19:30:00", hours: 70, pages })]));
     expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([PARTIE, "record-2026-01-12_19-30-00"]);
     expect((await view()).episodes).toHaveLength(1);
   });
@@ -461,15 +466,105 @@ describe("the end of a survival run", () => {
     expect(messages).toContain("The Long Dark survival record left out: its run is not certain");
   });
 
-  it("stays told while a save of another run cannot be read", async () => {
+  const isWaiting = ({ episodes }: ChronicleView) => episodes.map((ep) => ep.isUnreadable ?? false);
+
+  it.each<[string, string]>([
+    ["another run, which it may close", `survival-9\\2026-01-10_20-00-00_sandbox1`],
+    ["the last copy of its run", `${PARTIE}\\2026-01-11_21-00-00_sandbox1`],
+  ])("waits in its place while a file cannot be read: %s", async (_, file) => {
     const { copy, view, put, die, io, module } = setup();
-    await copy({ ...FIRST, seed: 9 });
+    await copy({ ...FIRST, seed: 9, pages: [{ day: 1, places: [PIER] }] });
+    await copy(FIRST);
     await copy(SECOND);
     die();
     put(PROFILE, profileFile([RECORD]));
-    isLocked(io, `${BACKUP}\\survival-9\\2026-01-10_20-00-00_sandbox1`);
-    expect((await view()).episodes).toHaveLength(2);
-    expect((await warningsOf(() => loadView(io, module(), PARTIE))).result.episodes).toHaveLength(2);
+    const written = await view();
+    expect(isWaiting(written)).toEqual([false, false, false]);
+    await writeAll(io, written);
+    const unlock = isLocked(io, `${BACKUP}\\${file}`);
+    const { result } = await warningsOf(() => loadView(io, module(), PARTIE));
+    expect(isWaiting(result).pop()).toBe(true);
+    expect(started(result.episodes[2], "The character died")).toEqual([]);
+    expect(hashesOf(result)).toEqual(hashesOf(written));
+    unlock();
+    expect(isWaiting(await loadView(io, module(), PARTIE))).toEqual([false, false, false]);
+  });
+
+  it("waits while a copy that may hold another end of the same run cannot be read", async () => {
+    const { copy, put, die, io, module } = setup();
+    await copy(SECOND);
+    die();
+    put(PROFILE, profileFile([RECORD]));
+    // The latest record of this one is in the game's profile too: it hides nothing.
+    put(`${BACKUP}\\records\\2026-01-12_19-30-00_profile_survival.123`, new Uint8Array([3, 1]));
+    expect(isWaiting((await warningsOf(() => loadView(io, module(), PARTIE))).result)).toEqual([false, false]);
+    put(`${BACKUP}\\records\\2026-01-14_10-00-00_profile_survival.123`, new Uint8Array([3, 1]));
+    const { result } = await warningsOf(() => loadView(io, module(), PARTIE));
+    expect(result.episodes.map((ep) => ep.id)).toEqual(["2026-01-11_21-00-00_sandbox1", "record-2026-01-12_19-30-00"]);
+    expect(isWaiting(result)).toEqual([false, true]);
+  });
+
+  it("waits while the game's own profile cannot be read", async () => {
+    const { copy, view, put, die, io, module, mtimes } = setup();
+    await copy(SECOND);
+    die();
+    put(PROFILE, profileFile([RECORD]));
+    mtimes.set(PROFILE, new Date(2026, 0, 12, 19, 30).getTime());
+    const written = await view();
+    await writeAll(io, written);
+    const unlock = isLocked(io, PROFILE);
+    const { result } = await warningsOf(() => loadView(io, module(), PARTIE));
+    expect(isWaiting(result)).toEqual([false, true]);
+    expect(hashesOf(result)[0]).toBe(hashesOf(written)[0]);
+    unlock();
+    const again = await loadView(io, module(), PARTIE);
+    expect([isWaiting(again), hashesOf(again)]).toEqual([[false, false], hashesOf(written)]);
+  });
+
+  describe("known by its record only", () => {
+    const old = (endedAt: string) => survivalRecord({ endedAt, hours: 26, name: "Aske", pages: [{ day: 1, places: [PIER] }], cause: "GAMEPLAY_DeathWolfAttack" });
+    const LATEST = "record-2025-03-01_10-00-00";
+    const OLDER = "record-2025-02-01_10-00-00";
+    const COPY = `${BACKUP}\\records\\2025-03-01_10-00-00_profile_survival.123`;
+
+    it("stays a partie that waits while its only copy cannot be read", async () => {
+      const { put, game, io, view, module } = setup();
+      put(PROFILE, profileFile([old("2025-02-01 10:00:00"), old("2025-03-01 10:00:00")]));
+      await game.backup(io, "");
+      io.files.delete(PROFILE);
+      const written = await view(LATEST);
+      await writeAll(io, written);
+      isLocked(io, COPY);
+      const again = module();
+      const { result: parties } = await warningsOf(() => again.listCharacters(io));
+      expect(parties).toEqual([{ id: LATEST, name: "Survival", lastPlayedMs: new Date(2025, 2, 1, 10).getTime(), saveCount: 0 }]);
+      const { result } = await warningsOf(() => loadView(io, again, LATEST));
+      expect(isWaiting(result)).toEqual([true]);
+      expect(hashesOf(result)).toEqual(hashesOf(written));
+      // Only the latest end is in the name of a copy.
+      const opened = warningsOf(() => again.loadCharacter(io, OLDER));
+      await expect(opened).rejects.toMatchObject({ info: { code: "unreadableFile", path: COPY } });
+    });
+
+    it("is not shown beside an older run it may close and that cannot be read, but says why", async () => {
+      const { copy, put, io, module } = setup();
+      await copy({ ...FIRST, savedAt: "2025-01-10 20:00:00" });
+      put(PROFILE, profileFile([old("2025-03-01 10:00:00")]));
+      expect((await module().listCharacters(io)).map(({ id }) => id)).toEqual([PARTIE, LATEST]);
+      io.files.delete(`${SURVIVAL}\\sandbox1`);
+      const path = `${BACKUP}\\${PARTIE}\\2025-01-10_20-00-00_sandbox1`;
+      const unlock = isLocked(io, path);
+      const again = module();
+      const { result: parties } = await warningsOf(() => again.listCharacters(io));
+      expect(parties.map(({ id }) => id)).toEqual([PARTIE]);
+      const opened = warningsOf(() => again.loadCharacter(io, LATEST));
+      await expect(opened).rejects.toMatchObject({ info: { code: "unreadableFile", path } });
+      // The end may be that run's.
+      const { result } = await warningsOf(() => loadView(io, again, PARTIE));
+      expect(result.episodes.map((ep) => [ep.id, ep.isUnreadable])).toEqual([["2025-01-10_20-00-00_sandbox1", true], [LATEST, true]]);
+      unlock();
+      expect((await again.listCharacters(io)).map(({ id }) => id)).toEqual([PARTIE, LATEST]);
+    });
   });
 
   it("waits, still in its place, while its only copy cannot be read", async () => {
@@ -589,6 +684,23 @@ describe("an episode already written", () => {
     expect(started((await view("survival-9")).episodes[0], "Wolves")).toEqual(["Wolves killed: 1."]);
   });
 
+  it("tells a place again when only its region has changed", async () => {
+    const { copy, view } = setup();
+    const today = (region: string): PageFixture => ({ day: 2, places: [["GAMEPLAY_Cabin", region]] });
+    await copy({ ...FIRST, today: today(LAKE) });
+    await copy({ ...FIRST, savedAt: "2026-01-10 22:00:00", hours: 32, today: today(COAST) });
+    expect(started((await view()).episodes[1], "Day 2")).toEqual(["Day 2 (not over yet), continued: Grey Coast: Trapper's Cabin; health 80 to 100%."]);
+  });
+
+  it("tells fish caught, however light", async () => {
+    const { copy, view } = setup();
+    await copy({ ...FIRST, counters: { FishCaught: 2.1 } });
+    await copy({ ...SECOND, counters: { FishCaught: 2.4 } });
+    await copy({ ...SECOND, savedAt: "2026-01-12 21:00:00", hours: 60, counters: { FishCaught: 2.4 } });
+    const { episodes } = await view();
+    expect(episodes.map((ep) => started(ep, "Fish caught").length)).toEqual([1, 1, 0]);
+  });
+
   it("tells no counter that an older save, loaded back, has lower", async () => {
     const { copy, view } = setup();
     await copy({ ...FIRST, counters: { WolvesKilled: 4 } });
@@ -631,6 +743,17 @@ describe("files that cannot be read", () => {
       ["2026-01-11_21-00-00_sandbox1", true],
       ["2026-01-12_21-00-00_sandbox1", true],
     ]);
+  });
+
+  it("are named when the partie asked for was in one of them", async () => {
+    const { io, play, module } = setup();
+    play(FIRST);
+    const path = `${SURVIVAL}\\sandbox1`;
+    const unlock = isLocked(io, path);
+    const opened = warningsOf(() => module().loadCharacter(io, PARTIE));
+    await expect(opened).rejects.toMatchObject({ info: { code: "unreadableFile", path } });
+    unlock();
+    await expect(module().loadCharacter(io, "survival-1")).rejects.toMatchObject({ info: { code: "noSaves" } });
   });
 
   it("does not stop the copy of the other saves", async () => {

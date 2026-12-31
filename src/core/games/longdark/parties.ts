@@ -22,8 +22,16 @@ export interface Partie {
   /** Oldest first; none for an ended run known by its record only. */
   saves: FoundSave[];
   record?: SurvivalRecord;
-  /** Its record may be in a copy that cannot be read: the end of the run waits, rather than being untold. */
-  unreadEnd?: { stamp: string; ms: number };
+  /** It may have ended, but a file that would tell cannot be read: its end waits, rather than being untold. */
+  unreadEnd?: UnreadEnd;
+}
+
+/** The latest end told by a profile that cannot be read, or an end that such a file puts in doubt. */
+export interface UnreadEnd {
+  /** Absent for the game's own profile, whose name does not say. */
+  stamp?: string;
+  /** For the game's own profile, when it was written. */
+  ms: number;
 }
 
 /** What a survival slot of the game's folder holds. */
@@ -39,18 +47,19 @@ const MIN_END_SEC = 120;
 export const partieIdOf = (save: LongDarkSave) => `${save.kind}-${save.seed >>> 0}`;
 /** Key of a save in the timeline, and the name of its copy; the same whatever the time zone. */
 export const saveId = ({ stamp, slot }: Pick<FoundSave, "stamp" | "slot">) => `${stamp}_${slot}`;
-const recordId = (record: Pick<SurvivalRecord, "stamp">) => `record-${record.stamp}`;
+const recordId = ({ stamp = "unread" }: { stamp?: string }) => `record-${stamp}`;
 
 /**
- * `liveSlots`: by file name. `unreadRecords`: the latest end told by each copy that cannot be read.
+ * `liveSlots`: by file name. `unreadRecords`: one for each profile that cannot be read.
  * A record is given to a run only when nothing else fits, and shown as a run of its own only when
- * it can be none of the known ones: the same run is never told twice.
+ * it can be none of the known ones: the same run is never told twice. What cannot be read counts as
+ * a doubt: an end that would be given without it waits.
  */
 export function partiesOf(
   found: FoundSave[],
   records: SurvivalRecord[],
   liveSlots: Map<string, LiveSlot>,
-  unreadRecords: { stamp: string; ms: number }[],
+  unreadRecords: UnreadEnd[],
 ): Partie[] {
   const parties = new Map<string, Partie>();
   for (const save of [...found].sort((a, b) => a.savedAtMs - b.savedAtMs)) {
@@ -67,33 +76,51 @@ export function partiesOf(
     if (!live) return false;
     return live.partieId ? live.partieId === partie.id : live.writtenMs <= endedAtMs;
   };
+  const mayEndAt = (partie: Partie, ms: number) => ms >= lastOf(partie).savedAtMs && !isLive(partie, ms);
   const closes = (record: SurvivalRecord, partie: Partie) => {
-    const { save } = lastOf(partie);
-    return save !== undefined && !isLive(partie, record.endedAtMs) && compareRun(record, save) === "same";
+    const save = partie.saves.reduce<LongDarkSave | undefined>((last, found) => found.save ?? last, undefined);
+    return save !== undefined && mayEndAt(partie, record.endedAtMs) && compareRun(record, save) === "same";
   };
   const mayBe = (record: SurvivalRecord, partie: Partie) =>
     partie.saves.some(({ save }) => save !== undefined && compareRun(record, save) !== "other");
-  /** Nothing of it can be read: it may be any run old enough. */
+  /** Nothing of it can be read: it may be any run old enough. One readable save is enough to tell. */
   const isUnknown = (record: SurvivalRecord, partie: Partie) =>
     partie.saves.every(({ save }) => save === undefined) && partie.saves[0].savedAtMs <= record.endedAtMs;
 
-  const alone: Partie[] = [];
+  // The game's profile keeps the earlier records: a copy whose latest one is known hides no other.
+  const known = new Set<string | undefined>(records.map((record) => record.stamp));
+  const unknownEnds = unreadRecords.filter(({ stamp }) => !known.has(stamp));
+
+  const alone = new Map<string, Partie>();
   for (const record of records) {
     const possible = survivals.filter((partie) => mayBe(record, partie));
-    if (possible.length === 0 && !survivals.some((partie) => isUnknown(record, partie))) {
-      alone.push({ id: recordId(record), kind: "survival", saves: [], record });
+    const unknown = survivals.filter((partie) => isUnknown(record, partie));
+    if (possible.length === 0 && unknown.length === 0) {
+      alone.set(recordId(record), { id: recordId(record), kind: "survival", saves: [], record });
       continue;
     }
     const [partie] = possible;
-    const isCertain = possible.length === 1 && closes(record, partie) && records.filter((r) => closes(r, partie)).length === 1;
-    if (isCertain) partie.record = record;
-    else warn("saves", "The Long Dark survival record left out: its run is not certain", new Error("ambiguous record"));
+    const isOnlyMatch = possible.length === 1 && closes(record, partie) && records.filter((r) => closes(r, partie)).length === 1;
+    const isDoubtful =
+      unknown.length > 0 || (isOnlyMatch && (!lastOf(partie).save || unknownEnds.some(({ ms }) => mayEndAt(partie, ms))));
+    if (isOnlyMatch && !isDoubtful) {
+      partie.record = record;
+      continue;
+    }
+    warn("saves", "The Long Dark survival record left out: its run is not certain", new Error("ambiguous record"));
+    const waiting = isOnlyMatch ? [partie] : possible.length === 0 ? unknown : [];
+    for (const run of waiting) {
+      if (mayEndAt(run, record.endedAtMs)) run.unreadEnd ??= { stamp: record.stamp, ms: record.endedAtMs };
+    }
   }
   for (const partie of survivals) {
-    const last = lastOf(partie).savedAtMs;
-    if (!partie.record) partie.unreadEnd = unreadRecords.find(({ ms }) => ms >= last && !isLive(partie, ms));
+    if (!partie.record) partie.unreadEnd ??= unreadRecords.find(({ ms }) => mayEndAt(partie, ms));
   }
-  return [...parties.values(), ...alone];
+  for (const end of unknownEnds) {
+    const isOwn = end.stamp !== undefined && !survivals.some((partie) => mayEndAt(partie, end.ms));
+    if (isOwn) alone.set(recordId(end), { id: recordId(end), kind: "survival", saves: [], unreadEnd: end });
+  }
+  return [...parties.values(), ...alone.values()];
 }
 
 /** The states of a run by save id, oldest first; the record of its end is the last one. */

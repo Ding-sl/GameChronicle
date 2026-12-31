@@ -43,6 +43,9 @@ export interface Place {
   regionKey: string;
 }
 
+/** Places of two regions may share a name. */
+export const isSamePlace = (a: Place, b: Place | undefined) => a.key === b?.key && a.regionKey === b.regionKey;
+
 /** The journal's page of one in-game day. */
 export interface DayPage {
   day: number;
@@ -77,6 +80,8 @@ export interface Objective {
 
 /** What both a save and the survival record of an ended run hold. */
 export interface RunState {
+  /** Local time of the PC, as digits (`2026-01-31_20-15-00`): when it was saved, or when the run ended. */
+  stamp: string;
   /** The game's difficulty (`Voyageur`); empty when not given. */
   mode: string;
   /** In-game hours survived. */
@@ -96,8 +101,6 @@ export interface LongDarkSave extends RunState {
   seed: number;
   /** Typed by the player, or given by the game. */
   name: string;
-  /** Local time of the PC, as digits: `2026-01-31_20-15-00`. */
-  stamp: string;
   savedAtMs: number;
   day: number;
   /** Page of the day under way; its rest is not recorded yet. */

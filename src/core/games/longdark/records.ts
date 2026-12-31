@@ -5,12 +5,10 @@
  * docs/the-long-dark.md#runs-that-have-ended.
  */
 import { asObject, readList, readNumber, readText, type JsonObject } from "./json";
-import { readCounters, readDate, readFileObject, readPages, type DayPage, type LongDarkSave, type RunState } from "./saveFile";
+import { isSamePlace, readCounters, readDate, readFileObject, readPages, type DayPage, type LongDarkSave, type RunState } from "./saveFile";
 
 export interface SurvivalRecord extends RunState {
   name: string;
-  /** Local time of the end, as digits. */
-  stamp: string;
   endedAtMs: number;
   /** Text key of the cause of death; empty when the run did not end that way. */
   causeKey: string;
@@ -67,7 +65,7 @@ export function readRecords(profile: Uint8Array): ProfileRecords {
   return { records, errors };
 }
 
-const samePlaces = (a: DayPage["places"], b: DayPage["places"]) => a.every((place, i) => place.key === b[i]?.key);
+const samePlaces = (a: DayPage["places"], b: DayPage["places"]) => a.every((place, i) => isSamePlace(place, b[i]));
 
 const samePage = (a: DayPage, b: DayPage | undefined) =>
   b !== undefined &&

@@ -92,7 +92,8 @@ episodes, the later one is told again. When that save cannot be read, the later 
   begun in the previous episode is told from where it was left. When more than 100 days are told at
   once, their usual rest and condition are left out;
 - in survival, how much each counter has moved: animals killed, struggles, blizzards, objects crafted,
-  fires. The game counts the weight of the fish caught, not their number, so only the fact is told;
+  fires. The game counts the weight of the fish caught, not their number, so only the fact is told, however
+  little it adds;
 - missions and objectives completed or under way, but for those the game keeps hidden
   (`invisibleInJournal`);
 - in survival, the documents in the pack, by their title: the text `GAMEPLAY_<object>` of an object whose
@@ -119,13 +120,24 @@ The names and types of these fields come from the game's metadata. **No filled r
 one that is not exactly as expected is left out, with a warning in the diagnostics.
 
 - A record closes a run when it can be that run only: same name and difficulty, no fewer hours, a later date,
-  the same finished days, at least two places in common, and a save that is no longer in the game's folder.
-  It then makes the last episode.
+  the same finished days with the same places and regions, at least two places in common, and a save that
+  is no longer in the game's folder. It then makes the last episode.
 - A record that contradicts every known run is a partie of its own, `record-<end date>`, with one episode
   and no save.
 - In doubt, it is neither: the same run is never told twice.
-- The profile is copied to `<backupRoot>\records\` when it holds a record not copied yet. While such a copy
-  cannot be read, the runs it may close show an end that waits.
+- The profile is copied to `<backupRoot>\records\` when it holds a record not copied yet.
+
+A file that cannot be read is a doubt too, but one that may pass, so an end it touches is not told nor taken
+away: it waits in its place, and an episode already written stays as it is. That is so when:
+
+- another run, old enough, has no readable save at all: the record may be its own. If no readable run fits,
+  the end waits on that run;
+- the last save of the run cannot be read;
+- a profile that cannot be read, or a copy of one, may hold another end. A copy is named after its latest
+  record: when that one is known from elsewhere, the copy hides nothing.
+
+The latest record of a copy that cannot be read is shown as a partie that waits, when no known run may have
+ended then. Any other partie that is not found gives an error naming the first unreadable file it may be in.
 
 ## Known gaps
 

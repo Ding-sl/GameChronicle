@@ -12,7 +12,7 @@ import { warn } from "../../warnings";
 import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { LONG_DARK_COVERAGE } from "./coverage";
-import { partieIdOf, partiesOf, saveId, statesOf, timelineOf, type FoundSave, type LiveSlot, type Partie } from "./parties";
+import { partieIdOf, partiesOf, saveId, statesOf, timelineOf, type FoundSave, type LiveSlot, type Partie, type UnreadEnd } from "./parties";
 import { locationOf, progressItems } from "./progress";
 import { readRecords, type SurvivalRecord } from "./records";
 import { readDate, readSave, type LongDarkSave, type RunState } from "./saveFile";
@@ -163,12 +163,15 @@ export function createLongDarkModule(
   const recordKey = (record: SurvivalRecord) => `${record.stamp}|${record.name}`;
   const recordsDir = joinPath(settings.backupRoot, RECORDS_DIR);
 
-  /** The profiles and their records, the latest written first: an update of the game may leave older ones. */
+  /**
+   * The profiles, the latest written first: an update of the game may leave older ones. One that
+   * cannot be read has no list of records.
+   */
   async function liveProfiles(io: Io) {
     const files = [...(await filesIn(io, survivalDir, PROFILE_FILE)), ...(await filesIn(io, settings.saveDir, PROFILE_FILE))];
     const profiles = [];
     for (const entry of files.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
-      profiles.push({ entry, records: (await parseProfile(io, entry.path, entry)) ?? [] });
+      profiles.push({ entry, records: await parseProfile(io, entry.path, entry) });
     }
     return profiles;
   }
@@ -176,7 +179,7 @@ export function createLongDarkModule(
   /** The records copied, and the date of the latest one of each copy that cannot be read. */
   async function backedUpRecords(io: Io) {
     const records: SurvivalRecord[] = [];
-    const unread: { stamp: string; ms: number }[] = [];
+    const unread: UnreadEnd[] = [];
     for (const entry of await listDirSafe(io, recordsDir)) {
       const [, date, hours, minutes, seconds] = RECORDS_FILE.exec(entry.name) ?? [];
       if (entry.isDir || !date) continue;
@@ -197,10 +200,40 @@ export function createLongDarkModule(
     }
     const records = new Map<string, SurvivalRecord>();
     const copies = await backedUpRecords(io);
-    for (const record of [...(await liveProfiles(io)).flatMap((profile) => profile.records), ...copies.records]) {
+    const profiles = await liveProfiles(io);
+    for (const record of [...profiles.flatMap((profile) => profile.records ?? []), ...copies.records]) {
       if (!records.has(recordKey(record))) records.set(recordKey(record), record);
     }
-    return partiesOf([...states.values()], [...records.values()], slots, copies.unread);
+    const unread = profiles.filter((profile) => !profile.records).map(({ entry }): UnreadEnd => ({ ms: entry.mtimeMs }));
+    return partiesOf([...states.values()], [...records.values()], slots, [...copies.unread, ...unread]);
+  }
+
+  /** The first file that cannot be read among those a partie not found may be in. */
+  async function unreadFileOf(io: Io, characterId: string): Promise<{ path: string; detail: string } | undefined> {
+    const readProfile = (bytes: Uint8Array) => {
+      const { records, errors } = readRecords(bytes);
+      if (errors.length > 0) throw errors[0];
+      return records;
+    };
+    const candidates: { files: LiveFile[]; read: (bytes: Uint8Array) => unknown }[] = [];
+    if (characterId.startsWith("story-")) candidates.push({ files: await filesIn(io, settings.saveDir, STORY_FILE), read: readSave });
+    if (characterId.startsWith("survival-")) candidates.push({ files: await filesIn(io, survivalDir, SURVIVAL_FILE), read: readSave });
+    if (characterId.startsWith("record-")) {
+      const dirs = (await backupDirs(io)).filter((name) => name.startsWith("survival-")).map((name) => joinPath(settings.backupRoot, name));
+      candidates.push({ files: await filesIn(io, recordsDir, RECORDS_FILE), read: readProfile });
+      candidates.push({ files: (await liveProfiles(io)).map((profile) => profile.entry), read: readProfile });
+      for (const dir of dirs) candidates.push({ files: await filesIn(io, dir, BACKUP_FILE), read: readSave });
+    }
+    for (const { files, read } of candidates) {
+      for (const { path } of files) {
+        try {
+          read(await io.readBytes(path));
+        } catch (error) {
+          return { path, detail: String(error) };
+        }
+      }
+    }
+    return undefined;
   }
 
   // The texts are kept as long as the game's file stays the same: the app may be left open while
@@ -225,8 +258,8 @@ export function createLongDarkModule(
     return texts;
   }
 
-  function summaryOf({ id, kind, saves, record }: Partie): CharacterSummary {
-    const last = saves[saves.length - 1];
+  function summaryOf({ id, kind, saves, record, unreadEnd }: Partie): CharacterSummary {
+    const last: FoundSave | undefined = saves[saves.length - 1];
     const latestName = (from: FoundSave[]) => from.reduce((name, { save }) => save?.name || name, "");
     // The game names the story's automatic saves itself, all alike.
     const storyName = latestName(saves.filter((found) => found.slot.startsWith("story")));
@@ -236,7 +269,7 @@ export function createLongDarkModule(
         kind === "story"
           ? `${STORY_NAME}${storyName ? ` — ${storyName}` : ""}`
           : latestName(saves) || record?.name || SURVIVAL_NAME[uiLanguage],
-      lastPlayedMs: record?.endedAtMs ?? last.savedAtMs,
+      lastPlayedMs: record?.endedAtMs ?? last?.savedAtMs ?? unreadEnd?.ms ?? 0,
       saveCount: saves.length,
     };
   }
@@ -296,7 +329,7 @@ export function createLongDarkModule(
         await copy(entry, joinPath(settings.backupRoot, found.partieId), saveId(found), (known) => known?.size !== entry.size);
       }
       const kept = new Set((await backedUpRecords(io)).records.map(recordKey));
-      for (const { entry, records } of await liveProfiles(io)) {
+      for (const { entry, records = [] } of await liveProfiles(io)) {
         const latest = records.map((record) => record.stamp).sort().pop();
         if (latest) await copy(entry, recordsDir, `${latest}_${entry.name}`, () => records.some((record) => !kept.has(recordKey(record))));
       }
@@ -305,7 +338,10 @@ export function createLongDarkModule(
 
     async loadCharacter(io, characterId, language = FALLBACK_LANGUAGE): Promise<CharacterData> {
       const partie = await findPartie(io, characterId);
-      if (!partie) throw new AppError({ code: "noSaves", characterId });
+      if (!partie) {
+        const unread = await unreadFileOf(io, characterId);
+        throw new AppError(unread ? { code: "unreadableFile", ...unread } : { code: "noSaves", characterId });
+      }
       const texts = await readTexts(io, language).catch((error: unknown): GameTexts => {
         warn("texts", "The Long Dark texts not read: no name of places", error);
         return new Map();
