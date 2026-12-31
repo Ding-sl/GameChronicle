@@ -7,12 +7,12 @@
 import { AppError } from "../../errors";
 import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
-import { canonicalChain } from "../../timeline";
-import type { BackupReport, CharacterData, CharacterSummary, DialogueEntry, GameModule, ProgressItem, SaveInfo, SettingField } from "../../types";
+import type { BackupReport, CharacterData, CharacterSummary, DialogueEntry, GameModule, SaveInfo, SettingField } from "../../types";
 import { warn } from "../../warnings";
 import { findSteamGame } from "../steam";
 import { loadGameData, loadGameTexts, PAKS_DIR, type GameData, type GameTexts } from "./gameData";
-import { dialogueEntries, NOTHING_CARRIED, placeName, progressItems, type Carried } from "./progress";
+import { backupFolder, partiesOf, readRun, savedAtSec, saveId, type FoundSave, type Partie } from "./parties";
+import { dialogueEntries, placeName, progressBySave } from "./progress";
 import { readSave, type MortalShellSave } from "./saveFile";
 
 export const MORTAL_SHELL_2_ID = "mortal-shell-2";
@@ -23,8 +23,8 @@ const RECOGNIZED_EXE = /^(.+)\\MortalShell2\\Binaries\\Win64\\MortalShell2[^\\]*
 const SAVE_FILE = /^WorldState_(?:Backup_(\d+)_\d+|(\d+))\.sav$/i;
 /** Backed-up save: `<save time in seconds>-WorldState_<slot>.sav`. */
 const BACKUP_FILE = /^(\d+)-WorldState_\d+\.sav$/i;
-/** `slot-0`, then `slot-0-ng1` for its first New Game+. */
-const PARTIE_ID = /^slot-(\d+)(?:-ng(\d+))?$/;
+/** Copies of a slot: `slot-0`, then `slot-0-ng1` for its first New Game+. */
+const BACKUP_DIR = /^slot-(\d+)(?:-ng(\d+))?$/;
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 
@@ -122,32 +122,22 @@ function settingFields(defaults: MortalShell2Settings): SettingField[] {
   ];
 }
 
-/** A state of a slot, live or backed up. */
-interface FoundSave {
-  slot: number;
-  path: string;
-  save: MortalShellSave;
-}
+const backupName = (found: FoundSave) => `${savedAtSec(found)}-WorldState_${found.slot}.sav`;
 
-/** A slot's run: the first one, or a New Game+. */
-interface Partie {
-  id: string;
-  slot: number;
-  cycle: number;
-  /** Oldest first. */
-  saves: FoundSave[];
-}
+/** The file could not be read, which says nothing of what it holds: the next try may work. */
+class FileNotReadError extends Error {}
 
-const partieId = (slot: number, cycle: number) => `slot-${slot}${cycle > 0 ? `-ng${cycle}` : ""}`;
-const savedAtSec = (save: MortalShellSave) => Math.floor(save.savedAtMs / 1000);
-const saveId = ({ slot, save }: FoundSave) => `${partieId(slot, save.cycle)}_${savedAtSec(save)}`;
-const backupName = ({ slot, save }: FoundSave) => `${savedAtSec(save)}-WorldState_${slot}.sav`;
+async function readFile(io: Io, path: string): Promise<Uint8Array> {
+  try {
+    return await io.readBytes(path);
+  } catch (error) {
+    throw new FileNotReadError(error instanceof Error ? error.message : String(error));
+  }
+}
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
-
-const inBoth = (a: string[], b: string[]) => a.filter((item) => b.includes(item));
 
 /** `overrides` come from the user's config; `uiLanguage` names the parties. */
 export function createMortalShell2Module(
@@ -178,50 +168,59 @@ export function createMortalShell2Module(
 
   // A file is read once per app run, and again when it changes.
   const parsed = new Map<string, Promise<MortalShellSave>>();
-  /** Null, with a warning, for a file that cannot be read. */
-  async function parseOrNull(io: Io, path: string, mtimeMs: number): Promise<MortalShellSave | null> {
-    const key = `${path}|${mtimeMs}`;
+  /** Without `save`, with a warning, for a file that cannot be read. */
+  async function parse(io: Io, path: string, { mtimeMs, size }: DirEntry): Promise<Pick<FoundSave, "save" | "isWaiting">> {
+    const key = `${path}|${mtimeMs}|${size}`;
     let save = parsed.get(key);
     if (!save) {
-      save = io.readBytes(path).then(readSave);
+      save = readFile(io, path).then(readSave);
       save.catch(() => parsed.delete(key));
       parsed.set(key, save);
     }
     try {
-      return await save;
+      return { save: await save };
     } catch (error) {
       warn("saves", "Mortal Shell II save not read", error, path);
-      return null;
+      return { isWaiting: error instanceof FileNotReadError };
     }
   }
 
   const liveFiles = async (io: Io) => (await listDirSafe(io, settings.saveDir)).filter((e) => !e.isDir && SAVE_FILE.test(e.name));
 
-  async function liveSaves(io: Io): Promise<(FoundSave & { mtimeMs: number })[]> {
+  async function liveSaves(io: Io): Promise<(FoundSave & { entry: DirEntry })[]> {
     const saves = [];
-    for (const { name, mtimeMs } of await liveFiles(io)) {
-      const [, copiedSlot, slot] = SAVE_FILE.exec(name)!;
-      const path = joinPath(settings.saveDir, name);
-      const save = await parseOrNull(io, path, mtimeMs);
-      if (save) saves.push({ slot: Number(copiedSlot ?? slot), path, save, mtimeMs });
+    for (const entry of await liveFiles(io)) {
+      const [, copiedSlot, slot] = SAVE_FILE.exec(entry.name)!;
+      const path = joinPath(settings.saveDir, entry.name);
+      const { save } = await parse(io, path, entry);
+      if (save) saves.push({ slot: Number(copiedSlot ?? slot), cycle: save.cycle, savedAtMs: save.savedAtMs, path, save, entry });
     }
     return saves;
   }
 
   async function backupDirs(io: Io): Promise<string[]> {
-    return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && PARTIE_ID.test(e.name)).map((e) => e.name);
+    return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && BACKUP_DIR.test(e.name)).map((e) => e.name);
   }
 
+  /** The copies; one that cannot be read keeps its place, or its episode would change. */
   async function backedUpSaves(io: Io): Promise<FoundSave[]> {
     const saves: FoundSave[] = [];
     for (const folder of await backupDirs(io)) {
-      const slot = Number(PARTIE_ID.exec(folder)![1]);
+      const [, slot, newGamePlus] = BACKUP_DIR.exec(folder)!;
       const dir = joinPath(settings.backupRoot, folder);
-      for (const { name, mtimeMs } of await io.listDir(dir)) {
-        if (!BACKUP_FILE.test(name)) continue;
-        const path = joinPath(dir, name);
-        const save = await parseOrNull(io, path, mtimeMs);
-        if (save) saves.push({ slot, path, save });
+      for (const entry of await io.listDir(dir)) {
+        const seconds = BACKUP_FILE.exec(entry.name)?.[1];
+        if (!seconds) continue;
+        const path = joinPath(dir, entry.name);
+        const { save, isWaiting } = await parse(io, path, entry);
+        saves.push({
+          slot: Number(slot),
+          cycle: save?.cycle ?? Number(newGamePlus ?? 0),
+          savedAtMs: save?.savedAtMs ?? Number(seconds) * 1000,
+          path,
+          save,
+          isWaiting,
+        });
       }
     }
     return saves;
@@ -231,49 +230,33 @@ export function createMortalShell2Module(
   async function allParties(io: Io): Promise<Partie[]> {
     const states = new Map<string, FoundSave>();
     for (const found of [...(await backedUpSaves(io)), ...(await liveSaves(io))]) {
-      if (!states.has(saveId(found))) states.set(saveId(found), found);
+      if (!states.get(saveId(found))?.save) states.set(saveId(found), found);
     }
-    const parties = new Map<string, Partie>();
-    for (const found of [...states.values()].sort((a, b) => a.save.savedAtMs - b.save.savedAtMs)) {
-      const { slot, save } = found;
-      const id = partieId(slot, save.cycle);
-      const partie = parties.get(id) ?? { id, slot, cycle: save.cycle, saves: [] };
-      partie.saves.push(found);
-      parties.set(id, partie);
-    }
-    return [...parties.values()];
+    return partiesOf([...states.values()]);
   }
 
-  /** The last state of the run a New Game+ came from, when there is one. */
-  function runBefore(parties: Partie[], { slot, cycle }: Partie): MortalShellSave | undefined {
-    const [before] = parties.filter((p) => p.slot === slot && p.cycle < cycle).sort((a, b) => b.cycle - a.cycle);
-    return before?.saves[before.saves.length - 1].save;
-  }
-
-  /** What was there at the end of the run before, and still at the start of this one. */
-  function carriedInto(parties: Partie[], partie: Partie): Carried {
-    const before = runBefore(parties, partie);
-    if (!before) return NOTHING_CARRIED;
-    const first = partie.saves[0].save;
-    return {
-      storyTags: inBoth(first.storyTags, before.storyTags),
-      places: inBoth(first.places, before.places),
-      cleansedPlaces: inBoth(first.cleansedPlaces, before.cleansedPlaces),
-      equipment: inBoth(first.equipment, before.equipment),
-      memories: inBoth(first.memories, before.memories),
-      deaths: before.deaths,
-    };
-  }
-
-  // The archives are large: what they say is read once per app run, their texts once per language.
+  // The archives are large: what they say is kept as long as they stay the same (the app may
+  // be left open while the game is updated), their texts once per language.
+  let archives = "";
   let gameData: Promise<GameData> | undefined;
   const textsByLanguage = new Map<Language, Promise<GameTexts>>();
+  async function forgetOldArchives(io: Io, dir: string): Promise<void> {
+    const files = await listDirSafe(io, joinPath(dir, ...PAKS_DIR));
+    const found = files.map((f) => `${f.name}|${f.mtimeMs}|${f.size}`).join("\n");
+    if (found === archives) return;
+    archives = found;
+    gameData = undefined;
+    textsByLanguage.clear();
+  }
+
   async function readGame(io: Io, language: Language): Promise<{ data: GameData; texts: GameTexts }> {
     const dir = await gameDir(io);
     if (!dir) throw new Error("Mortal Shell II install folder not found");
+    await forgetOldArchives(io, dir);
     if (!gameData) {
-      gameData = loadGameData(io, dir);
-      gameData.catch(() => (gameData = undefined));
+      const loading = loadGameData(io, dir);
+      loading.catch(() => gameData === loading && (gameData = undefined));
+      gameData = loading;
     }
     const data = await gameData;
     let texts = textsByLanguage.get(language);
@@ -285,30 +268,26 @@ export function createMortalShell2Module(
     return { data, texts: await texts };
   }
 
-  function summaryOf({ id, slot, cycle, saves }: Partie): CharacterSummary {
-    const { save } = saves[saves.length - 1];
+  function summaryOf({ id, slot, game, cycle, saves }: Partie): CharacterSummary {
+    const { save, savedAtMs } = saves[saves.length - 1];
     const newGamePlus = cycle > 0 ? ` — New Game+${cycle > 1 ? ` ${cycle}` : ""}` : "";
     return {
       id,
-      name: `${SLOT_WORD[uiLanguage]} ${slot + 1}${newGamePlus}`,
-      level: save.level,
-      lastPlayedMs: save.savedAtMs,
+      name: `${SLOT_WORD[uiLanguage]} ${slot + 1}${game > 1 ? ` (${game})` : ""}${newGamePlus}`,
+      level: save?.level,
+      lastPlayedMs: savedAtMs,
       saveCount: saves.length,
     };
   }
 
-  /**
-   * The story tags known at each save. The game takes some back later: those of the saves
-   * before it, on the way that leads to the last one, are kept.
-   */
-  function storyTagsBySave(infos: SaveInfo[], saves: FoundSave[], carried: Carried): Map<string, string[]> {
-    const tagsOf = new Map(saves.map((s) => [saveId(s), s.save.storyTags.filter((t) => !carried.storyTags.includes(t))]));
-    let known: string[] = [];
-    for (const { file } of canonicalChain(infos)) {
-      known = [...new Set([...known, ...tagsOf.get(file)!])];
-      tagsOf.set(file, known);
+  /** Whether a live file still holds the state that was read: the game may have replaced it since. */
+  async function isSameState(io: Io, { path, savedAtMs }: FoundSave): Promise<boolean> {
+    try {
+      return readSave(await io.readBytes(path)).savedAtMs === savedAtMs;
+    } catch (error) {
+      warn("saves", "Mortal Shell II save not read", error, path);
+      return false;
     }
-    return tagsOf;
   }
 
   return {
@@ -344,21 +323,24 @@ export function createMortalShell2Module(
 
     /** Every slot's saves, whatever the partie: a New Game+ starts another one in the same file. */
     async backup(io): Promise<BackupReport> {
-      const existing = new Set<string>();
+      const sizes = new Map<string, number>();
       for (const folder of await backupDirs(io)) {
-        for (const { name } of await io.listDir(joinPath(settings.backupRoot, folder))) existing.add(`${folder}\\${name}`);
+        for (const { name, size } of await io.listDir(joinPath(settings.backupRoot, folder))) sizes.set(`${folder}\\${name}`, size);
       }
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const found of await liveSaves(io)) {
-        const copy = `${partieId(found.slot, found.save.cycle)}\\${backupName(found)}`;
-        if (existing.has(copy) || now - found.mtimeMs <= SETTLE_MS) {
+        const { size, mtimeMs } = found.entry;
+        const copy = `${backupFolder(found)}\\${backupName(found)}`;
+        // A smaller copy was cut short.
+        const isCopied = (sizes.get(copy) ?? -1) >= size;
+        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await isSameState(io, found))) {
           skipped++;
           continue;
         }
         await io.copyFile(found.path, joinPath(settings.backupRoot, copy));
-        existing.add(copy);
+        sizes.set(copy, size);
         copied++;
       }
       return { copied, skipped, backupDir: settings.backupRoot };
@@ -372,40 +354,25 @@ export function createMortalShell2Module(
         warn("texts", "Mortal Shell II archives not read: no dialogue", error);
         return null;
       });
-      const playedBefore = runBefore(parties, partie)?.playtimeSec ?? 0;
-      // A dialogue that could not be read may record the tag of another one, whose lines are then in doubt.
-      const isUnreadable = ({ save }: FoundSave) => !game || save.storyTags.some((tag) => game.data.unreadNames.has(tag));
-      const saves = partie.saves.map((found): SaveInfo => ({
-        file: saveId(found),
-        realTimeMs: found.save.savedAtMs,
-        playtimeSec: Math.max(0, found.save.playtimeSec - playedBefore),
-        level: found.save.level,
-        location: game ? placeName(found.save.respawnPlace, game.data, game.texts) : undefined,
-        ...(isUnreadable(found) ? { isDialogueUnreadable: true } : {}),
-      }));
+      const run = readRun(parties, partie);
       const historyBySave = new Map<string, DialogueEntry[]>();
-      if (game) {
-        for (const [file, tags] of storyTagsBySave(saves, partie.saves, carriedInto(parties, partie))) {
-          historyBySave.set(file, dialogueEntries(tags, game.data, game.texts));
-        }
-      }
+      if (game) for (const [file, tags] of run.storyTags) historyBySave.set(file, dialogueEntries(tags, game.data, game.texts));
+      // A dialogue that could not be read may record the tag of another one, whose lines are then in doubt.
+      const isInDoubt = (file: string) => !game || run.storyTags.get(file)?.some((tag) => game.data.unreadNames.has(tag));
+      const saves = run.infos.map((info): SaveInfo => ({
+        ...info,
+        location: game ? placeName(run.saves.get(info.file)?.respawnPlace, game.data, game.texts) : undefined,
+        ...(isInDoubt(info.file) ? { isDialogueUnreadable: true } : {}),
+      }));
       return { character: { ...summaryOf(partie), location: saves[saves.length - 1].location }, saves, historyBySave };
     },
 
     async readProgress(io, characterId, saveFiles, language) {
-      const progress = new Map<string, ProgressItem[]>();
       const parties = await allParties(io);
       const partie = parties.find((p) => p.id === characterId);
-      if (!partie) return progress;
+      if (!partie) return new Map();
       const { data, texts } = await readGame(io, language);
-      const carried = carriedInto(parties, partie);
-      const last = partie.saves[partie.saves.length - 1];
-      const hasNewGamePlus = parties.some((p) => p.slot === partie.slot && p.cycle > partie.cycle);
-      const wanted = new Set(saveFiles);
-      for (const found of partie.saves.filter((s) => wanted.has(saveId(s)))) {
-        progress.set(saveId(found), progressItems(found.save, carried, hasNewGamePlus && found === last, data, texts));
-      }
-      return progress;
+      return progressBySave(readRun(parties, partie), saveFiles, data, texts);
     },
   };
 }

@@ -14,12 +14,13 @@ import {
   memoriesAsset,
   recordAsset,
   saveFile,
+  saveOf,
   worldAsset,
   type NodeFixture,
   type SaveFixture,
 } from "./mortalShell2Fixtures";
 import { filesIo } from "./skyrimFixtures";
-import { copyBlocks, gvasFile, props } from "./unrealFixtures";
+import { binaryStruct, copyBlocks, gvasFile, int, props, tag, Writer } from "./unrealFixtures";
 
 const NPC = "ST_Core_NpcNames";
 const SHELLS = "ST_Core_Shells";
@@ -171,6 +172,15 @@ describe("Mortal Shell II formats", () => {
     await expect(openIoStore(filesIo({ "P:\\a.utoc": utoc }), "P:\\a.utoc", () => true)).rejects.toThrow(/encrypted/);
   });
 
+  it("refuses a value of another form than the one it knows, rather than counting nothing", () => {
+    const player = (...own: Uint8Array[]) => saveOf(["BP_SpartaPlayerSaveObject_C", props(binaryStruct("LastSaveDateTime", "DateTime", new Uint8Array(8)), int("TotalPlayTimeSeconds", 60), ...own)]);
+    expect(readSave(player())).toMatchObject({ playtimeSec: 60, deaths: 0, storyTags: [] });
+    expect(() => readSave(player(tag("TotalDeaths", ["StrProperty"], new Writer().fstring("four").done())))).toThrow(/TotalDeaths/);
+    expect(() => readSave(player(int("UnlockedLandingAreas", 2)))).toThrow(/UnlockedLandingAreas/);
+    const place = new Writer().i32(1).fstring("Area_Gate").done();
+    expect(() => readSave(player(tag("UnlockedLandingAreas", ["ArrayProperty", ["NameProperty"]], place)))).toThrow(/without its story/);
+  });
+
   it("removes the game's markup from a text", () => {
     expect(plainText("The <Bold>Warden</>\r\n of the gate --")).toBe("The Warden of the gate");
   });
@@ -226,6 +236,36 @@ describe("Mortal Shell II dialogues", () => {
       {},
     ];
     expect(linesFor(nodes, "Dialogue.Done")).toEqual(["Again?", "Fine."]);
+  });
+
+  it("reads the tags recorded where the dialogue ends or is redirected", () => {
+    const nodes: NodeFixture[] = [
+      { owner: "Gate Guard", line: "Halt.", next: [1, 2] },
+      { owner: "Gate Guard", line: "Come in.", next: [3] },
+      { owner: "Gate Guard", line: "Go away.", next: [4] },
+      { tags: ["Dialogue.Welcomed"] },
+      { isProxy: true, next: [5], tags: ["Dialogue.Refused"] },
+      {},
+    ];
+    expect(linesFor(nodes, "Dialogue.Welcomed")).toEqual(["Halt.", "Come in."]);
+    expect(linesFor(nodes, "Dialogue.Refused")).toEqual(["Halt.", "Go away."]);
+  });
+
+  it("knows who speaks beside an event without an object", () => {
+    const [node] = read([{ owner: "Gate Guard", line: "Halt.", next: [1], hasEmptyEvent: true, tags: ["Dialogue.Done"] }, {}]).nodes;
+    expect(node).toMatchObject({ owner: "Gate Guard", tags: ["Dialogue.Done"] });
+  });
+
+  it("puts a line said after the tag there, even when a shorter way led to it", () => {
+    const nodes: NodeFixture[] = [
+      { owner: "Gate Guard", line: "Well?", next: [1, 4] },
+      { owner: "Gate Guard", line: "First.", next: [2] },
+      { owner: "Gate Guard", line: "Second.", next: [3], tags: ["Dialogue.Done"] },
+      { owner: "Gate Guard", line: "Third.", next: [4] },
+      { owner: "Gate Guard", line: "Farewell.", next: [5] },
+      {},
+    ];
+    expect(linesFor(nodes, "Dialogue.Done")).toEqual(["Well?", "First.", "Second.", "Third.", "Farewell."]);
   });
 
   it("refuses a dialogue one link of which it cannot read, rather than taking lines for certain", () => {
@@ -331,11 +371,132 @@ describe("Mortal Shell II module", () => {
     expect([isFinished(FIRST), isFinished(SECOND)]).toEqual([false, true]);
   });
 
-  it("carries nothing over when the run before is not known", async () => {
+  it("carries nothing over when the run before is not known, and says so", async () => {
     const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
     const data = await game.loadCharacter(io, "slot-0-ng1", "en");
     expect(data.saves[0].playtimeSec).toBe(4.5 * HOUR);
     expect(buildEpisodes(data)[0].entries).toHaveLength(2);
+    const file = fileOf(NEW_GAME_PLUS, "slot-0-ng1");
+    const items = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!;
+    expect(items.map((i) => i.id)).toContain("start-unknown");
+    expect(items.map((i) => i.text)).toContain("Deaths of the player, maybe with those of an earlier run: 7");
+  });
+
+  it("tells the end of a run even when its last save adds too little for an episode", async () => {
+    const reloaded: SaveFixture = { ...SECOND, savedAtSec: SECOND.savedAtSec + 2 * HOUR, playtimeSec: SECOND.playtimeSec + 60 };
+    const later = { ...NEW_GAME_PLUS, savedAtSec: NEW_GAME_PLUS.savedAtSec + 3 * HOUR };
+    const { io, game } = setup({ "WorldState_0.sav": later, "WorldState_Backup_0_0.sav": reloaded, "WorldState_Backup_0_1.sav": SECOND });
+    const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0", "en"));
+    expect(episodes.map((e) => e.saves.map((s) => s.file))).toEqual([[fileOf(SECOND)]]);
+    expect((await game.readProgress!(io, "slot-0", [fileOf(SECOND)], "en")).get(fileOf(SECOND))!.map((i) => i.id)).toContain("finished");
+  });
+
+  it("keeps apart the games started one after the other in a slot", async () => {
+    const restarted: SaveFixture = { savedAtSec: T0 + 9 * HOUR, playtimeSec: HOUR, deaths: 1, storyTags: ["Dialogue.Hermit.1stMeet"], places: ["Area_Gate"] };
+    const { io, game } = setup({
+      "WorldState_0.sav": restarted,
+      "WorldState_Backup_0_0.sav": NEW_GAME_PLUS,
+      "WorldState_Backup_0_1.sav": SECOND,
+    });
+    expect((await game.listCharacters(io)).map((c) => [c.id, c.name])).toEqual([
+      ["slot-0", "Game 1"],
+      ["slot-0-ng1", "Game 1 — New Game+"],
+      ["slot-0-game2", "Game 1 (2)"],
+    ]);
+    const data = await game.loadCharacter(io, "slot-0-game2", "en");
+    expect(data.saves.map((s) => [s.file, s.playtimeSec])).toEqual([[fileOf(restarted), HOUR]]);
+    // The New Game+ belongs to the first game: this one is not finished.
+    const progress = await game.readProgress!(io, "slot-0-game2", [fileOf(restarted)], "en");
+    expect(progress.get(fileOf(restarted))!.map((i) => i.id)).not.toContain("finished");
+  });
+
+  it("takes a state a little older for a reload, not for another game", async () => {
+    const reloaded = { ...SECOND, savedAtSec: SECOND.savedAtSec + 10 * HOUR, playtimeSec: SECOND.playtimeSec - 0.5 * HOUR };
+    const { io, game } = setup({ "WorldState_0.sav": reloaded, "WorldState_Backup_0_0.sav": SECOND });
+    expect((await game.listCharacters(io)).map((c) => c.id)).toEqual(["slot-0"]);
+  });
+
+  it("tells progress with the tags the game took back", async () => {
+    const taken: SaveFixture = { ...SECOND, storyTags: ["World.BridgeLowered"] };
+    const { io, game } = setup({ "WorldState_0.sav": taken, "WorldState_Backup_0_0.sav": FIRST });
+    const progress = await game.readProgress!(io, "slot-0", [fileOf(FIRST), fileOf(taken)], "en");
+    expect(progress.get(fileOf(taken))!.map((i) => i.text)).toContain("Defeated The Warden");
+  });
+
+  it("makes a copy cut short again, and none of a save replaced meanwhile", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": SECOND });
+    const copy = `${BACKUP}\\slot-0\\${SECOND.savedAtSec}-WorldState_0.sav`;
+    io.files.set(copy, saveFile(SECOND).subarray(0, 300));
+    // The live file still tells the state its copy does not.
+    expect(buildEpisodes(await game.loadCharacter(io, "slot-0", "en")).map((e) => e.isUnreadable)).toEqual([undefined]);
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 0 });
+    expect(io.files.get(copy)).toEqual(saveFile(SECOND));
+
+    io.files.delete(copy);
+    const readBytes = io.readBytes;
+    let reads = 0;
+    const other = createMortalShell2Module(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP }, "en");
+    io.readBytes = async (path, ...range) => (path.endsWith("WorldState_0.sav") && ++reads > 1 ? saveFile(NEW_GAME_PLUS) : readBytes(path, ...range));
+    expect(await other.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
+  });
+
+  describe("with a copy it cannot read", () => {
+    const THIRD: SaveFixture = { ...SECOND, savedAtSec: SECOND.savedAtSec + HOUR, playtimeSec: SECOND.playtimeSec + HOUR };
+    const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
+    const withCopies = () => {
+      const all = setup({ "WorldState_0.sav": THIRD });
+      for (const save of [FIRST, SECOND]) all.io.files.set(copyOf(save), saveFile(save));
+      return all;
+    };
+
+    it("keeps the place of a damaged one, whose episode waits", async () => {
+      const { io, game } = withCopies();
+      io.files.set(copyOf(FIRST), saveFile(FIRST).subarray(0, 300));
+      const data = await game.loadCharacter(io, "slot-0", "en");
+      expect(data.saves.map((s) => s.file)).toEqual([FIRST, SECOND, THIRD].map((s) => fileOf(s)));
+      expect(buildEpisodes(data).map((e) => [e.id, e.isUnreadable])).toEqual([
+        [fileOf(FIRST), true],
+        [fileOf(SECOND), true],
+      ]);
+      expect([...(await game.readProgress!(io, "slot-0", data.saves.map((s) => s.file), "en")).keys()]).toEqual([fileOf(SECOND), fileOf(THIRD)]);
+    });
+
+    it("leaves the whole session waiting while a file cannot be read, without cutting it in two", async () => {
+      const { io, game } = withCopies();
+      const readBytes = io.readBytes;
+      io.readBytes = async (path, ...range) => {
+        if (path === copyOf(SECOND)) throw new Error("locked");
+        return readBytes(path, ...range);
+      };
+      const data = await game.loadCharacter(io, "slot-0", "en");
+      expect(buildEpisodes(data).map((e) => [e.id, e.saves.length, e.isUnreadable ?? false])).toEqual([
+        [fileOf(FIRST), 1, false],
+        [fileOf(SECOND), 2, true],
+      ]);
+      io.readBytes = readBytes;
+      expect(buildEpisodes(await game.loadCharacter(io, "slot-0", "en")).some((e) => e.isUnreadable)).toBe(false);
+    });
+
+    it("leaves a New Game+ waiting while the end of the run before cannot be read", async () => {
+      const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
+      io.files.set(copyOf(SECOND), saveFile(SECOND));
+      const readBytes = io.readBytes;
+      io.readBytes = async (path, ...range) => {
+        if (path === copyOf(SECOND)) throw new Error("locked");
+        return readBytes(path, ...range);
+      };
+      expect(buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable)).toEqual([true]);
+    });
+  });
+
+  it("reads the archives again once the game was updated", async () => {
+    const { io, game, mtimes } = setup({ "WorldState_0.sav": FIRST });
+    const texts = async () => formatTranscript(buildEpisodes(await game.loadCharacter(io, "slot-0", "en"))[0].entries);
+    expect(await texts()).toContain("Leave me.");
+    const updated = { ...ASSETS, [`${CONTENT}/Dialogue/Dialogues/Hermit/Dlg_Hermit_Greeting.uasset`]: dialogueAsset("Dlg_Hermit_Greeting", [{ ...HERMIT[0], line: "Stay." }, {}]) };
+    for (const [path, bytes] of Object.entries(gameFiles(PAKS, updated, TEXTS))) io.files.set(path, bytes);
+    mtimes.set("pakchunk0-Windows.utoc", 1);
+    expect(await texts()).toContain("Stay.");
   });
 
   it("marks the saves unreadable when the archives cannot be read", async () => {
@@ -354,6 +515,10 @@ describe("Mortal Shell II module", () => {
     const { io, game } = setup(saves, { ...ASSETS, [BROKEN_DIALOGUE]: broken });
     const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0", "en"));
     expect(episodes.map((e) => e.isUnreadable ?? false)).toEqual([false, true]);
+    // Still in doubt once the game took the tag back: the line was told with an earlier save.
+    const later = { ...SECOND, savedAtSec: SECOND.savedAtSec + 5 * HOUR, playtimeSec: SECOND.playtimeSec + HOUR, storyTags: FIRST.storyTags };
+    const { io: laterIo, game: laterGame } = setup({ ...saves, "WorldState_0.sav": later, "WorldState_Backup_0_1.sav": SECOND }, { ...ASSETS, [BROKEN_DIALOGUE]: broken });
+    expect((await laterGame.loadCharacter(laterIo, "slot-0", "en")).saves.map((s) => s.isDialogueUnreadable ?? false)).toEqual([false, true, true]);
   });
 
   it("leaves out a save it cannot read, and refuses an unknown partie", async () => {

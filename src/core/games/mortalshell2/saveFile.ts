@@ -49,15 +49,22 @@ function optional(props: GvasProps, name: string): GvasValue {
 
 function numberOf(props: GvasProps, name: string): number | undefined {
   const value = optional(props, name);
-  return typeof value === "number" ? value : undefined;
+  if (value !== undefined && typeof value !== "number") throw new Error(`Mortal Shell II save: ${name} is not a number`);
+  return value;
 }
 
 function listOf(props: GvasProps, name: string): GvasValue[] {
   const value = optional(props, name);
-  return Array.isArray(value) ? value : [];
+  if (value !== undefined && !Array.isArray(value)) throw new Error(`Mortal Shell II save: ${name} is not a list`);
+  return value ?? [];
 }
 
-const stringsOf = (props: GvasProps, name: string) => listOf(props, name).map(String);
+function stringsOf(props: GvasProps, name: string): string[] {
+  return listOf(props, name).map((item) => {
+    if (typeof item !== "string") throw new Error(`Mortal Shell II save: ${name} does not hold names`);
+    return item;
+  });
+}
 
 /** The value of a map at a key, for maps read as `[key, value]` pairs. */
 const entryOf = (map: GvasValue, key: string): GvasValue =>
@@ -84,9 +91,9 @@ function readObjects(r: Reader, wanted: ReadonlySet<string>): Map<string, GvasPr
 function unlockedTags(state: GvasValue[]): string[] {
   const tags: string[] = [];
   for (const entry of state) {
-    if (!Array.isArray(entry)) continue;
-    const [key, isUnlocked] = entry;
-    if (isUnlocked === true && isProps(key) && typeof key.TagName === "string") tags.push(key.TagName);
+    const [key, isUnlocked] = Array.isArray(entry) ? entry : [];
+    if (!isProps(key) || typeof isUnlocked !== "boolean") throw new Error("Mortal Shell II save: equipment not read");
+    if (isUnlocked && typeof key.TagName === "string") tags.push(key.TagName);
   }
   return tags;
 }
@@ -109,14 +116,18 @@ export function readSave(bytes: Uint8Array): MortalShellSave {
   const savedAt = optional(player, "LastSaveDateTime");
   const playtimeSec = numberOf(player, "TotalPlayTimeSeconds");
   if (typeof savedAt !== "bigint" || playtimeSec === undefined) throw new Error("Mortal Shell II save without date or playtime");
+  const story = objects.get(STORY_OBJECT);
+  const places = stringsOf(player, "UnlockedLandingAreas");
+  // Absent, it is a story not begun; later on, one this reader no longer finds.
+  if (!story && places.length > 0) throw new Error("Mortal Shell II save without its story");
   return {
     savedAtMs: Number(savedAt / TICKS_PER_MS - UNIX_EPOCH_MS),
     playtimeSec,
     cycle: numberOf(player, "NewGamePlus") ?? 0,
     deaths: numberOf(player, "TotalDeaths") ?? 0,
     level: numberOf(objects.get(LEVEL_OBJECT) ?? {}, "CurrentLevel"),
-    storyTags: stringsOf(objects.get(STORY_OBJECT) ?? {}, "NarrativeTags"),
-    places: stringsOf(player, "UnlockedLandingAreas"),
+    storyTags: stringsOf(story ?? {}, "NarrativeTags"),
+    places,
     cleansedPlaces: stringsOf(player, "CleansedLandingAreas"),
     equipment: unlockedTags(listOf(player, "EquipmentUnlockState")),
     memories: stringsOf(objects.get(MEMORIES_OBJECT) ?? {}, "MemoriesWatched"),

@@ -27,7 +27,7 @@ a u32, a byte, tagged properties, a u32. Those that are read:
 
 | Object | Property | Content |
 | --- | --- | --- |
-| `BP_SpartaPlayerSaveObject_C` | `LastSaveDateTime` | when the save was made |
+| `BP_SpartaPlayerSaveObject_C` | `LastSaveDateTime` | when the save was made, in universal time |
 | | `TotalPlayTimeSeconds` | playtime, New Game+ included |
 | | `NewGamePlus` | number of the New Game+; absent in the first run |
 | | `TotalDeaths` | the player's deaths, New Game+ included |
@@ -41,8 +41,9 @@ a u32, a byte, tagged properties, a u32. Those that are read:
 The save's own property `ActorNames` holds the place where the player comes back
 (`Sparta_Player`, `RespawnPlayerStart`): the place of the episode.
 
-A property that is absent has its default value. One that is there and cannot be read makes the
-whole save unreadable, rather than counting less.
+A property that is absent has its default value. One that is there and cannot be read, or is of
+another type than expected, makes the whole save unreadable, rather than counting less. So does
+a save with places reached and no story object.
 
 ## Archives
 
@@ -84,7 +85,9 @@ its links, then the bytes `00 00 00 00 05 00`.
   node without links ends the dialogue.
 - A `DlgNode_Proxy` only leads to another node, its first property.
 - An event is `80 13 FD 00 09` and an object of the asset, or `80 13 FC 00`, a participant, `09`
-  and an object. `BP_DE_AddNarrativeTag_C` and `BP_DE_AddGameplayTag_C` record a tag in the save.
+  and an object. With `01` in place of `00`, no object was chosen and none is written. End nodes
+  and proxies may have events too. `BP_DE_AddNarrativeTag_C` and `BP_DE_AddGameplayTag_C` record
+  a tag in the save.
 
 A dialogue one part of which is not understood is left out, with a warning: a missing link
 would make lines look certain. The saves that hold one of its tags are marked as unreadable, and
@@ -95,7 +98,8 @@ their episodes wait: another dialogue may seem to be the only one to record that
 The save does not say which lines were heard, only which tags were recorded. A line is told when
 it is certain: every path from the start of the dialogue to an end that goes through a node
 recording the tag also goes through the line. Lines of a branch the player may not have
-taken are left out, and a tag that several dialogues record gives no line.
+taken are left out, and a tag that several dialogues record gives no line. The lines that lead to
+the tag come first, then those that follow it, each group in the order of the graph.
 
 Each tag makes one dialogue entry, keyed by the dialogue and the tag. A line that two tags
 confirm is told once, with the first. The shell the player wears may answer: its lines are
@@ -127,12 +131,20 @@ Someone the game has no shown name for is told under the internal, English name.
 - each place reached, and each one cleansed;
 - the player's deaths since the start of the run (an item is new when the count changes);
 - for a run that a New Game+ follows, that it reached its end. How the last fight and the ending
-  went is not recorded, and the item says so.
+  went is not recorded, and the item says so. The saves that the last one adds too little to for an
+  episode of its own have the item too;
+- for a New Game+ of which the run just before is not known, that part of what it holds may come
+  from an earlier run.
+
+Boss and story items use the tags kept from the earlier saves, like the dialogues (see below).
 
 ## Parties and timeline
 
 - A partie is a run of a save slot: `slot-0`, then `slot-0-ng1` for its first New Game+. A New
   Game+ replaces the run before in the same file.
+- Another game started in the slot is told apart by its playtime: at least one hour less than the
+  state before, and no more than the time passed since. Its parties are `slot-0-game2`,
+  `slot-0-game2-ng1`, and so on.
 - Every state known of a run, copied or still in the game's folder, is one save. The oldest one
   tells everything before it as a prologue; each later one, what was added since.
 - The game takes some story tags back. Those of the earlier saves that lead to the last one are
@@ -140,9 +152,12 @@ Someone the game has no shown name for is told under the internal, English name.
 - A New Game+ keeps the equipment, the memories, the level and part of the story tags. What was
   there at the end of the run before and is still there in the first save known of the new one is
   not told again; playtime and deaths are counted from the end of the run before. When no save of
-  the run before is known, nothing is taken as kept.
+  an earlier run is known, nothing is taken as kept.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-WorldState_<slot>.sav`, `<seconds>` being
-  the time written in the save.
+  the time written in the save. A copy smaller than the live file was cut short: it is made again.
+- A copy that cannot be read keeps its place in the timeline, by its name and folder, with an
+  estimated playtime: its episode and the next one wait. While the file itself cannot be opened,
+  its whole session waits, and so does a New Game+ that needs it to know what was kept.
 
 ## Known gaps
 
@@ -152,5 +167,6 @@ Someone the game has no shown name for is told under the internal, English name.
 - The game has no quest list in its saves: no quest panel.
 - The order of events is known inside the story tags only: not for places, equipment and memories.
 - From the command line, there is no Oodle decompression: the episodes are marked as unreadable.
+- A game started over within an hour of play is not told apart from the one before it in the slot.
 - A game update may change the save or archive formats; the readers then fail, and the episodes
   wait until the module is fixed.

@@ -43,6 +43,13 @@ const float = (value: number) => {
 const saveObject = (className: string, body: Uint8Array) =>
   new Writer().fstring(`/Game/Sparta/${className}.${className}`).zeros(16).u32(0).u8(0).bytes(body).u32(0).done();
 
+/** A save holding these objects, by class name, and nothing else. */
+export function saveOf(...objects: [className: string, body: Uint8Array][]): Uint8Array {
+  const w = new Writer().bytes(gvasFile("/Script/Sparta.SpartaSaveGame", props())).u32(1).i32(objects.length);
+  for (const object of objects) w.bytes(saveObject(...object));
+  return w.done();
+}
+
 /** A `WorldState_<slot>.sav`. */
 export function saveFile(f: SaveFixture): Uint8Array {
   const ticks = new Uint8Array(8);
@@ -143,6 +150,8 @@ export interface NodeFixture {
   /** Only leads to `next[0]`. */
   isProxy?: boolean;
   hasCondition?: boolean;
+  /** Also holds an event for which no object was chosen. */
+  hasEmptyEvent?: boolean;
 }
 
 /** A key as the engine makes them for a text written in an asset. */
@@ -166,24 +175,28 @@ export function dialogueAsset(id: string, nodes: NodeFixture[]): Uint8Array {
     }
     return w.bytes(Uint8Array.of(0, 0, 0, 0, 5, 0)).done();
   };
-  const nodeData = ({ owner, line, speaker, next = [], tags = [], hasCondition }: NodeFixture, number: number) => {
+  const nodeEvents = ({ tags = [], hasEmptyEvent }: NodeFixture) => {
+    const w = new Writer();
+    if (tags.length > 0 || hasEmptyEvent) w.i32(tags.length + (hasEmptyEvent ? 1 : 0));
+    if (hasEmptyEvent) w.bytes(Uint8Array.of(0x80, 0x13, 0xfd, 1, 9));
+    for (const recorded of tags) {
+      events.push({
+        name: `BP_DE_AddNarrativeTag_C_${events.length}`,
+        outer: 0,
+        data: new Writer().u8(0).u8(3).u8(0).u8(3).bytes(table.fname(recorded)).zeros(4).done(),
+      });
+      w.bytes(Uint8Array.of(0x80, 0x13, 0xfd, 0, 9)).i32(nodeObject(nodes.length) + events.length);
+    }
+    return w.done();
+  };
+  const nodeData = (node: NodeFixture, number: number) => {
+    const { owner, line, speaker, next = [], hasCondition } = node;
     const w = new Writer().u8(1).u8(1);
     if (speaker) w.bytes(table.tableText(...speaker));
     if (line) w.bytes(assetText(textKey(number + 1), line));
     if (owner) w.bytes(table.fname(owner));
     if (hasCondition) w.i32(1).bytes(Uint8Array.of(0x80, 0x1f, 0xfd, 0x27, 0x0b, 1, 1)).i32(2);
-    if (tags.length > 0) {
-      w.i32(tags.length);
-      for (const recorded of tags) {
-        events.push({
-          name: `BP_DE_AddNarrativeTag_C_${events.length}`,
-          outer: 0,
-          data: new Writer().u8(0).u8(3).u8(0).u8(3).bytes(table.fname(recorded)).zeros(4).done(),
-        });
-        w.bytes(Uint8Array.of(0x80, 0x13, 0xfd, 0, 9)).i32(nodeObject(nodes.length) + events.length);
-      }
-    }
-    return w.zeros(16).bytes(links(next)).done();
+    return w.bytes(nodeEvents(node)).zeros(16).bytes(links(next)).done();
   };
   const root = new Writer().zeros(6).i32(1).i32(2).i32(nodes.length);
   nodes.forEach((_, i) => root.i32(nodeObject(i) + 1));
@@ -194,7 +207,7 @@ export function dialogueAsset(id: string, nodes: NodeFixture[]): Uint8Array {
     exports.push({
       name: `DlgNode_${node.isProxy ? "Proxy" : isEnd ? "End" : "Speech"}_${i}`,
       outer: 0,
-      data: node.isProxy ? new Writer().u8(0).u8(3).i32(node.next![0]).zeros(8).done() : nodeData(node, i),
+      data: node.isProxy ? new Writer().u8(0).u8(3).i32(node.next![0]).bytes(nodeEvents(node)).zeros(8).done() : nodeData(node, i),
     });
   });
   return packageFile(table, [...exports, ...events]);

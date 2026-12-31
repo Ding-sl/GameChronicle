@@ -2,9 +2,11 @@
  * Mortal Shell II's dialogue entries and progress items, from a save and what the game's
  * archives say of it. See docs/mortal-shell-2.md.
  */
+import { MIN_EPISODE_PLAYTIME_SEC } from "../../timeline";
 import type { DialogueEntry, DialogueLine, ProgressItem } from "../../types";
 import { certainNodes, type Dialogue, type DialogueNode } from "./dialogues";
 import { NPC_TABLE, SHELL_TABLE, type GameData, type GameTexts } from "./gameData";
+import type { Run } from "./parties";
 import type { MortalShellSave } from "./saveFile";
 
 const ENEMY_TAG = /^CharacterId\.Enemy\./;
@@ -136,29 +138,61 @@ function placeItems(places: string[], id: string, done: string, data: GameData, 
 
 const without = (list: string[], carried: string[]) => list.filter((item) => !carried.includes(item));
 
-/** `isFinished`: a New Game+ was started from this run, which the game only offers at its end. */
-export function progressItems(
-  save: MortalShellSave,
-  carried: Carried,
-  isFinished: boolean,
-  data: GameData,
-  texts: GameTexts,
-): ProgressItem[] {
-  const deaths = save.deaths - carried.deaths;
-  return [
-    ...storyItems(without(save.storyTags, carried.storyTags), data, texts),
-    ...equipmentItems(without(save.equipment, carried.equipment), data, texts),
-    ...memoryItems(without(save.memories, carried.memories), data, texts),
-    ...placeItems(without(save.places, carried.places), "place", "Reached", data, texts),
-    ...placeItems(without(save.cleansedPlaces, carried.cleansedPlaces), "cleansed", "Cleansed", data, texts),
-    ...(deaths > 0 ? [{ id: `deaths-${deaths}`, text: `Deaths of the player since the start of this run: ${deaths}` }] : []),
-    ...(isFinished
-      ? [
-          {
-            id: "finished",
-            text: "Finished the story and started over in New Game+. How the last fight and the ending went is not recorded: say only that this run reached its end",
-          },
-        ]
-      : []),
-  ];
+function runItems({ carried, isStartUnknown }: Run, deaths: number, isFinished: boolean): ProgressItem[] {
+  const items: ProgressItem[] = [];
+  if (isStartUnknown) {
+    items.push({
+      id: "start-unknown",
+      text: "This is a New Game+ and the end of the run just before is not known: part of what the first save holds, and of its playtime, may come from an earlier run",
+    });
+  }
+  const count = deaths - carried.deaths;
+  if (count > 0) {
+    const since = isStartUnknown ? ", maybe with those of an earlier run" : " since the start of this run";
+    items.push({ id: `deaths-${count}`, text: `Deaths of the player${since}: ${count}` });
+  }
+  if (isFinished) {
+    items.push({
+      id: "finished",
+      text: "Finished the story and started over in New Game+. How the last fight and the ending went is not recorded: say only that this run reached its end",
+    });
+  }
+  return items;
+}
+
+/**
+ * The saves that show the end of a run: the last one, and those from which it adds too little
+ * to make an episode, since the timeline then leaves it out.
+ */
+function finishedSaves({ infos, storyTags, finishedAt }: Run, data: GameData, texts: GameTexts): Set<string> {
+  const playtimeOf = (file: string | undefined) => infos.find((i) => i.file === file)?.playtimeSec;
+  const end = playtimeOf(finishedAt);
+  if (finishedAt === undefined || end === undefined) return new Set();
+  const told = (file: string) => dialogueEntries(storyTags.get(file) ?? [], data, texts).length;
+  const isAtEnd = (file: string) => {
+    const left = end - (playtimeOf(file) ?? 0);
+    return file === finishedAt || (left >= 0 && left < MIN_EPISODE_PLAYTIME_SEC && told(file) === told(finishedAt));
+  };
+  return new Set([...storyTags.keys()].filter(isAtEnd));
+}
+
+/** What each of these saves shows of the run; those that could not be read are left out. */
+export function progressBySave(run: Run, files: string[], data: GameData, texts: GameTexts): Map<string, ProgressItem[]> {
+  const { carried } = run;
+  const finished = finishedSaves(run, data, texts);
+  return new Map(
+    files.flatMap((file): [string, ProgressItem[]][] => {
+      const save = run.saves.get(file);
+      if (!save) return [];
+      const items = [
+        ...storyItems(run.storyTags.get(file) ?? [], data, texts),
+        ...equipmentItems(without(save.equipment, carried.equipment), data, texts),
+        ...memoryItems(without(save.memories, carried.memories), data, texts),
+        ...placeItems(without(save.places, carried.places), "place", "Reached", data, texts),
+        ...placeItems(without(save.cleansedPlaces, carried.cleansedPlaces), "cleansed", "Cleansed", data, texts),
+        ...runItems(run, save.deaths, finished.has(file)),
+      ];
+      return [[file, items]];
+    }),
+  );
 }

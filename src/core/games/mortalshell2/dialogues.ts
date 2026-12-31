@@ -18,7 +18,11 @@ const MAX_LINKS = 64;
 const EVENT_HEADER = [0x80, 0x13];
 const EVENT_PLAIN = 0xfd;
 const EVENT_WITH_PARTICIPANT = 0xfc;
+const PARTICIPANT_SIZE = 8;
 const EVENT_CUSTOM = 9;
+/** After the header: whether the event has an object, or none was chosen and nothing is written of it. */
+const EVENT_WITH_OBJECT = 0;
+const EVENT_WITHOUT_OBJECT = 1;
 /** The forms a condition of a node takes: how it starts, and its size. */
 const CONDITION_FORMS: { header: number[]; size: number }[] = [
   { header: [0x80, 0x1f, 0xfd, 0x27, 0x0b], size: 11 },
@@ -134,14 +138,24 @@ function proxyTarget(data: Uint8Array, nodeCount: number): number {
   return target;
 }
 
+/** The event at a position: the object of the package it calls, by its position, and its size; null when there is none. */
+function eventAt(data: Uint8Array, at: number): { object?: number; size: number } | null {
+  const form = data[at + 2];
+  if (!startsWith(data, at, EVENT_HEADER) || (form !== EVENT_PLAIN && form !== EVENT_WITH_PARTICIPANT)) return null;
+  const kindAt = at + 4 + (form === EVENT_WITH_PARTICIPANT ? PARTICIPANT_SIZE : 0);
+  if (data[kindAt] !== EVENT_CUSTOM) return null;
+  const size = kindAt + 1 - at;
+  if (data[at + 3] === EVENT_WITHOUT_OBJECT) return { size };
+  if (data[at + 3] !== EVENT_WITH_OBJECT || kindAt + 5 > data.length) return null;
+  return { object: i32(data, kindAt + 1) - 1, size: size + 4 };
+}
+
 /** The objects of the package a node's events call, by their position. */
 function eventObjects(data: Uint8Array): number[] {
   const objects: number[] = [];
-  for (let at = 0; at + 9 <= data.length; at++) {
-    if (!startsWith(data, at, EVENT_HEADER) || data[at + 3] !== 0) continue;
-    const kindAt = data[at + 2] === EVENT_PLAIN ? at + 4 : data[at + 2] === EVENT_WITH_PARTICIPANT ? at + 12 : -1;
-    if (kindAt < 0 || kindAt + 5 > data.length || data[kindAt] !== EVENT_CUSTOM) continue;
-    objects.push(i32(data, kindAt + 1) - 1);
+  for (let at = 0; at < data.length; at++) {
+    const object = eventAt(data, at)?.object;
+    if (object !== undefined) objects.push(object);
   }
   return objects;
 }
@@ -160,11 +174,12 @@ function isEvents(data: Uint8Array, at: number, end: number): boolean {
   let left = i32(data, at);
   if (left < 1) return false;
   let p = at + 4;
-  while (left > 0 && p + 9 <= end && startsWith(data, p, EVENT_HEADER)) {
-    p += data[p + 2] === EVENT_WITH_PARTICIPANT ? 17 : 9;
-    left--;
+  for (; left > 0; left--) {
+    const event = eventAt(data, p);
+    if (!event) return false;
+    p += event.size;
   }
-  return left === 0 && p === end;
+  return p === end;
 }
 
 /** Whether conditions, an option and events, each optional, fill the data between a position and `end`. */
@@ -226,8 +241,10 @@ export function readDialogue(id: string, { names, exports }: GamePackage): Dialo
 
   const nodes = [...others, ...starts].map((object): DialogueNode => {
     const { name, data } = exports[object];
-    if (END_NODE.test(name)) return { isPlayer: false, next: [], tags: [] };
-    if (PROXY_NODE.test(name)) return { isPlayer: false, next: [proxyTarget(data, others.length)], tags: [] };
+    const events = eventObjects(data).flatMap((o) => (exports[o] && TAG_EVENT.test(exports[o].name) ? [exports[o]] : []));
+    const tags = events.map((e) => recordedTag(e.data, names));
+    if (END_NODE.test(name)) return { isPlayer: false, next: [], tags };
+    if (PROXY_NODE.test(name)) return { isPlayer: false, next: [proxyTarget(data, others.length)], tags };
     const links = linksOf(data, names, others.length);
     const texts = findTexts(data, names, links.at);
     const line = texts.find((t) => !SPEAKER_TABLES.has(t.table) && t.table !== BUTTON_TABLE);
@@ -236,14 +253,13 @@ export function readDialogue(id: string, { names, exports }: GamePackage): Dialo
     // A shell's name in someone else's node: the shell answers them.
     const isPlayer =
       owner === PLAYER || (owner !== undefined && speaker?.table === SHELL_TABLE && speaker.key !== owner);
-    const events = eventObjects(data).flatMap((o) => (exports[o] && TAG_EVENT.test(exports[o].name) ? [exports[o]] : []));
     return {
       line,
       speaker,
       owner: isPlayer ? undefined : owner,
       isPlayer,
       next: links.targets,
-      tags: events.map((e) => recordedTag(e.data, names)),
+      tags,
     };
   });
   return { id, starts: starts.map((_, i) => others.length + i), nodes };
@@ -278,8 +294,17 @@ export function certainNodes(dialogue: Dialogue, tag: string): DialogueNode[] {
   };
   if (!isPossible()) return [];
   const steps = distances(dialogue, dialogue.starts);
-  return [...steps.keys()]
-    .filter((n) => !isPossible(n))
-    .sort((a, b) => steps.get(a)! - steps.get(b)!)
-    .map((n) => dialogue.nodes[n]);
+  const certain = [...steps.keys()].filter((n) => !isPossible(n));
+  // A line after the tag may have a shorter way to it that the player did not take: it comes
+  // after those that lead to the tag, whatever its distance from the start.
+  const leadsToTag = (n: number) => {
+    const reached = distances(dialogue, dialogue.starts, n);
+    return !recording.some((r) => reached.has(r));
+  };
+  const stepsAfter = distances(dialogue, recording);
+  const inOrder = (nodes: number[], by: Map<number, number>) => nodes.sort((a, b) => (by.get(a) ?? 0) - (by.get(b) ?? 0));
+  return [
+    ...inOrder(certain.filter(leadsToTag), steps),
+    ...inOrder(certain.filter((n) => !leadsToTag(n)), stepsAfter),
+  ].map((n) => dialogue.nodes[n]);
 }
