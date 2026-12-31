@@ -29,27 +29,33 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
     clearTimeout(exits.get(gameId));
     exits.delete(gameId);
   };
-  const check = async () => {
+  const waitForExit = (gameId: string) => exits.set(gameId, setTimeout(() => void confirmExit(gameId), AFTER_EXIT_MS));
+  /** Returns the games whose state could not be known. */
+  const check = async (): Promise<ReadonlySet<string>> => {
     const found = new Set<string>();
+    const unknown = new Set<string>();
     for (const { id, processNames } of games) {
       try {
         if (await isProcessRunning(processNames)) found.add(id);
       } catch (error) {
         console.warn("Game process not checked", error);
-        if (running.has(id)) found.add(id); // not known: as it was
+        unknown.add(id);
+        if (running.has(id)) found.add(id); // as it was
       }
     }
-    if (!isWatching) return;
+    if (!isWatching) return unknown;
     for (const gameId of found) cancelExit(gameId);
-    for (const gameId of closedGames(running, found)) exits.set(gameId, setTimeout(() => void confirmExit(gameId), AFTER_EXIT_MS));
+    for (const gameId of closedGames(running, found)) waitForExit(gameId);
     running = found;
     onChecked?.(running);
+    return unknown;
   };
   /** The game may have been started again since the last check. */
   const confirmExit = async (gameId: string) => {
     const exit = exits.get(gameId);
-    await check();
+    const unknown = await check();
     if (!isWatching || exits.get(gameId) !== exit) return;
+    if (unknown.has(gameId)) return void waitForExit(gameId);
     exits.delete(gameId);
     onClosed(gameId);
   };

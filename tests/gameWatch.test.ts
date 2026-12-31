@@ -59,6 +59,19 @@ describe("watchGames", () => {
     expect(closed).toEqual([]);
   });
 
+  it("waits again when it cannot tell whether the game was started again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { state, closed } = await watching();
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS);
+    state.isFailing = true;
+    await vi.advanceTimersByTimeAsync(3 * AFTER_EXIT_MS);
+    expect(closed).toEqual([]);
+    state.isFailing = false;
+    await vi.advanceTimersByTimeAsync(AFTER_EXIT_MS);
+    expect(closed).toEqual(["game"]);
+  });
+
   it("tells nothing once stopped", async () => {
     const { state, closed, stop } = await watching();
     state.isRunning = false;
