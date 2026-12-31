@@ -19,6 +19,10 @@ What changes for players, version by version. The numbers follow
   game's own lines, the bosses defeated, the shells and their memories, the equipment, the places
   reached and your deaths. Each New Game+ is a playthrough of its own. Everything played before
   the first copy of a save is one prologue episode.
+- New game: Stellar Blade. The recap tells the scenes you played with the game's own lines, the
+  quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
+  you played before the first copy of the save is told too, one episode per session, from the
+  dates of the quests. Each New Game+ is a playthrough of its own.
 - What each game's story tells is now written down: what its saves leave out, what the app does
   not read yet, and what it needs. It is on the game's page in the app, under "What the story
   tells", even before the game is enabled, and on GitHub, with a table that compares the games.

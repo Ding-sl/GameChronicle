@@ -14,6 +14,7 @@ Game Chronicle tells what a game's saves record, so not every story has the same
 | [Mass Effect Legendary Edition](mass-effect-legendary-edition.md) | no | partly | partly | partly | yes | yes |
 | [Mortal Shell II](mortal-shell-2.md) | partly | partly | partly | partly | yes | yes |
 | [Star Wars Galactic Racer](star-wars-galactic-racer.md) | yes | partly | partly | no | no | no |
+| [Stellar Blade](stellar-blade.md) | yes | yes | partly | partly | no | partly |
 | [The Elder Scrolls V: Skyrim](skyrim-se.md) | yes | yes | yes | partly | yes | yes |
 
 - **Dialogue**: the lines heard in the game
