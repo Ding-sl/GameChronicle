@@ -136,15 +136,24 @@ function endPoint(id: string, state: RunState, clock: number, last?: RunPoint["i
   return { info: { file: `${id}_${inSeconds(endedMs)}-end`, realTimeMs: endedMs, ...time }, state };
 }
 
+/**
+ * The playtime a run cannot have passed: it goes on in the New Game+ that followed. A save that
+ * tells more was left behind by loading an older one before that New Game+.
+ */
+function playtimeLimit(run: SavedRun, nextOf: Map<SavedRun, SavedRun>): number {
+  const next = nextOf.get(run);
+  return next ? Math.min(...next.saves.map((s) => s.playtimeSec), playtimeLimit(next, nextOf)) : Infinity;
+}
+
 export function runsOf(saves: StellarBladeSave[]): Run[] {
   const saved = savedRuns(saves);
-  const ends = new Map<SavedRun, StellarBladeSave>();
+  const nextOf = new Map<SavedRun, SavedRun>();
   const runs: Run[] = [];
   for (const next of saved) {
     const [first] = next.saves;
     if (!first.before) continue;
     const before = runBefore(saved, next);
-    if (before) ends.set(before, first);
+    if (before) nextOf.set(before, next);
     // Of a New Game+ known only by its end, what the run before it did cannot be told apart.
     else if (next.cycle === 1) {
       const id = `${runId(first)}-before`;
@@ -153,11 +162,13 @@ export function runsOf(saves: StellarBladeSave[]): Run[] {
   }
   for (const run of saved) {
     const id = runId(run.saves[0]);
-    const points = savePoints(id, run);
-    const next = ends.get(run);
+    const limit = playtimeLimit(run, nextOf);
+    const points = savePoints(id, run).filter((p) => clockOf(p.info) <= limit);
+    const next = nextOf.get(run)?.saves[0];
     const end = next?.before && withoutCarried(next.before, run.saves[0].before);
-    const { info, state } = lastOf(points);
-    if (end && hasMore(end, state)) points.push(endPoint(id, end, clockOf(info) + CLOCK_STEP_SEC, info));
+    const last = points.length > 0 ? lastOf(points) : undefined;
+    if (end && !last) points.push(endPoint(id, end, limit));
+    else if (end && last && hasMore(end, last.state)) points.push(endPoint(id, end, clockOf(last.info) + CLOCK_STEP_SEC, last.info));
     const readFrom = next ? [id, runId(next)] : [id];
     runs.push({ id, cycle: run.cycle, saveCount: run.saves.length, readFrom, ...withPast(id, run.cycle, points) });
   }

@@ -601,6 +601,27 @@ describe("Stellar Blade module", () => {
       expect((await told(RUN))[2]).toEqual(['Finished the story, with the ending "A New Day"']);
     });
 
+    it("leaves out what the player gave up by loading an older save before it", async () => {
+      const gaveUp: SaveFixture = {
+        ...SAVE_2,
+        savedAtMs: at(26),
+        playtimeSec: AGAIN.playtimeSec + 1,
+        state: runState({ ...SECOND_DAY, scenes: [...SECOND_DAY.scenes, "TS_Landing_Stay"], camps: [...SECOND_DAY.camps, "DED10_Camp_01"] }),
+      };
+      const copy = `${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`;
+      const { io, game, told } = setup({ [LIVE]: AGAIN, [OLD]: SAVE_2 });
+      const [before, toldBefore] = [await game.loadCharacter(io, RUN, "en"), await told(RUN)];
+      io.files.set(copy, saveFile(gaveUp));
+      expect((await game.loadCharacter(io, RUN, "en")).saves).toEqual(before.saves);
+      expect(await told(RUN)).toEqual(toldBefore);
+
+      // The only save left of that run: its end is all there is to tell.
+      io.files.delete(OLD);
+      const alone = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+      expect(alone.map((e) => e.endRealMs)).toEqual([at(1), at(27)]);
+      expect((await told(RUN)).flat()).not.toContain('Found the camp "Harbour Camp"');
+    });
+
     it("keeps the playtime of a run whose last save is its end", async () => {
       const last = { ...SAVE_2, savedAtMs: at(27.5), state: END };
       const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: last, [`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`]: SAVE_1 });

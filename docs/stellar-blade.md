@@ -146,6 +146,8 @@ A session without any of these dates leaves no trace: it is told with the next o
 - When no save of the first run is left, it is read from there as a whole, as
   `run-<seconds of the New Game+>-before`. Of a later run, what the ones before it did
   could not be told apart: it is left out.
+- A save of a run that tells more playtime than its New Game+ was given up, by loading an older one
+  before that New Game+: it is left out.
 - The playtime goes on from one run to the next, and the save does not tell what it was when a New Game+
   began: the first session of a New Game+ has none, the next ones do.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-StellarBladeSave.sav`, `<seconds>` being the
