@@ -14,7 +14,9 @@ const HOUR = 3600;
 const DAY = 24 * HOUR;
 const T0 = Math.floor(Date.now() / 1000) - 60 * DAY;
 const SAVES = "S:\\EldenRing";
-const ACCOUNT = `${SAVES}\\1234`;
+/** Ends like the account of the saves, 4242, in its lower 32 bits. */
+const ACCOUNT = `${SAVES}\\4294971538`;
+const OTHER_ACCOUNT = `${SAVES}\\5151`;
 const BACKUP = "B:\\backup";
 const STEAM_STATS = "C:\\Program Files (x86)\\Steam\\appcache\\stats\\UserGameStats_4242_1245620.bin";
 const STEAM_APPS = { "C:\\Program Files (x86)\\Steam\\steamapps\\libraryfolders.vdf": '"path" "C:\\\\Program Files (x86)\\\\Steam"' };
@@ -267,11 +269,42 @@ describe("backup", () => {
     expect(await all.episodes(id)).toHaveLength(2);
   });
 
-  it("does not wait for a damaged file whose content was copied", async () => {
-    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO })], [live("sl2.bak")]: [T0 - DAY, new Uint8Array(10)] });
+  it("does not wait for a damaged file older than the copies of its account", async () => {
+    const damaged = new Uint8Array(10);
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO })], [live("sl2.bak")]: [T0 - DAY, damaged] });
     await all.game.backup(all.io, "");
     const [id] = await all.ids();
     expect(await all.episodes(id)).toHaveLength(1);
+    // Those of another account say nothing of it.
+    const path = `${OTHER_ACCOUNT}\\ER0000.sl2`;
+    all.put(path, T0 - DAY, damaged);
+    await expect(all.game.loadCharacter(all.io, id)).rejects.toMatchObject({ info: { code: "unreadableFile", path } });
+  });
+
+  it("waits for a file that cannot be opened, unless it has its own copy", async () => {
+    const locked = live("sl2.bak");
+    const earlier = saveFile({ 0: NEW_HERO });
+    const later = saveFile({ 0: { ...NEW_HERO, playtimeSec: 9 * HOUR } });
+    const lock = (io: ReturnType<typeof setup>["io"]) => {
+      const { readBytes } = io;
+      io.readBytes = async (p, ...rest) => {
+        if (p === locked) throw new Error("in use");
+        return readBytes(p, ...rest);
+      };
+    };
+    const saves: SaveSet = { [live("sl2")]: [T0 + DAY, later], [locked]: [T0, earlier] };
+
+    const copied = setup(saves);
+    await copied.game.backup(copied.io, "");
+    lock(copied.io);
+    const [id] = await copied.ids();
+    await expect(copied.start().loadCharacter(copied.io, id)).resolves.toMatchObject({ saves: { length: 2 } });
+
+    // The newer save was copied, not this one.
+    const uncopied = setup(saves);
+    lock(uncopied.io);
+    await uncopied.game.backup(uncopied.io, "");
+    await expect(uncopied.game.loadCharacter(uncopied.io, id)).rejects.toMatchObject({ info: { code: "unreadableFile", path: locked } });
   });
 
   it("copies a character it does not understand, and says that it cannot be read", async () => {
@@ -396,7 +429,7 @@ describe("timeline", () => {
 
     it("goes on when the character is played in another account, or its file is gone", async () => {
       const all = await played([[T0, early]]);
-      const other = `${SAVES}\\5678\\ER0000.sl2`;
+      const other = `${OTHER_ACCOUNT}\\ER0000.sl2`;
       all.put(other, T0 + DAY, saveFile({ 0: late }, 5151));
       await all.game.backup(all.io, "");
       const [id] = await all.ids();

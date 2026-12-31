@@ -128,7 +128,9 @@ state that was told must have its copy.
 
 A copy that can no longer be read is made again while the game still has the save; until then, the
 parties of its kind wait, rather than being told without it. They also wait for a file of the game's
-folder that cannot be read, unless a copy at least as recent holds what it had.
+folder that cannot be opened, unless it has its own copy: one of the same account, kind and date. A
+damaged one, which could never be told, is waited for only while no copy of its account is as recent:
+the game may still be writing it.
 
 ## Progress
 

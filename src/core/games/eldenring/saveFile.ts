@@ -88,8 +88,11 @@ export interface SaveFile {
   slots: FileSlot[];
 }
 
+/** What the file holds is wrong, as opposed to a file that could not be opened. */
+export class DamagedSaveError extends Error {}
+
 function check(isTrue: boolean, message: string): asserts isTrue {
-  if (!isTrue) throw new Error(`Elden Ring save: ${message}`);
+  if (!isTrue) throw new DamagedSaveError(`Elden Ring save: ${message}`);
 }
 
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
