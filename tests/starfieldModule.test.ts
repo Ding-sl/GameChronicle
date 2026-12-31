@@ -151,7 +151,7 @@ describe("Starfield", () => {
       { id: "skill:starfield.esm|300", text: "Skill learned: Piloting" },
       { id: "log:starfield.esm|500/10", text: 'Journal entry, quest "The Lost Relay"', detail: "I must find Fjell Station." },
       { id: "place:starfield.esm|200", text: "Place entered for the first time: Fjell Station" },
-      { id: "counters:2/0/0/0/0/0", text: "Counted by the game during the session: people killed 2" },
+      { id: "counters:0/0/0/0/0/0>2/0/0/0/0/0", text: "Counted by the game during the session: people killed 2" },
     ]);
     const before = new Set(progress.get(S2)!.map((i) => i.id));
     // Two stages with the same entry count once; those with several entries are left out.
@@ -159,7 +159,7 @@ describe("Starfield", () => {
       { id: "log:starfield.esm|500/40", text: 'Journal entry, quest "The Lost Relay"', detail: "The relay is mine." },
       { id: "activity:starfield.esm|700/10", text: "Activity done: Talk to the barkeeper" },
       { id: "place:starfield.esm|203", text: "Place entered for the first time: Fjell Orbit" },
-      { id: "counters:5/0/1/0/0/0", text: "Counted by the game during the session: people killed 3, ships destroyed 1" },
+      { id: "counters:2/0/0/0/0/0>5/0/1/0/0/0", text: "Counted by the game during the session: people killed 3, ships destroyed 1" },
     ]);
     const quests = (await game.readJournals!(io, ID, [S3], "fr")).get(S3);
     expect(quests).toEqual([

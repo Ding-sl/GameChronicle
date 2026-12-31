@@ -264,7 +264,10 @@ const COUNTERS: [name: string, label: string][] = [
   ["Planets Fully Surveyed", "planets fully surveyed"],
 ];
 
-/** One line for all the counters that moved since the session before. */
+/**
+ * One line for all the counters that moved since the session before. Its id holds both ends: were
+ * the session before to end on another save, what is said here would no longer be right.
+ */
 function counterItems({ statistics }: JournalState, before: JournalState | undefined): ProgressItem[] {
   const added = COUNTERS.flatMap(([name, label]) => {
     const value = statistics[name] ?? 0;
@@ -274,7 +277,8 @@ function counterItems({ statistics }: JournalState, before: JournalState | undef
     return difference > 0 ? [`${label} ${difference}`] : [];
   });
   if (added.length === 0) return [];
-  const id = `counters:${COUNTERS.map(([name]) => statistics[name] ?? 0).join("/")}`;
+  const totals = (counted: Record<string, number> = {}) => COUNTERS.map(([name]) => counted[name] ?? 0).join("/");
+  const id = `counters:${totals(before?.statistics)}>${totals(statistics)}`;
   return [{ id, text: `Counted by the game during the session: ${added.join(", ")}` }];
 }
 
