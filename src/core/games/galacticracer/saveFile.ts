@@ -3,6 +3,7 @@
  * the act reached, the runs and the planets raced on. See docs/galactic-racer.md.
  */
 import { Reader, readGvas, readProps, type GvasProps, type GvasValue } from "../unreal/gvas";
+import { isProps, listOf, numberOf, optional } from "../unreal/values";
 
 export const PROFILE_CLASS = "/Script/Griffin.CampaignMetaSaveData";
 
@@ -28,22 +29,7 @@ export interface Profile {
   mysteries: string[];
 }
 
-const isProps = (value: GvasValue): value is GvasProps =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array);
-
-/** A property the game leaves out when it has its default value; one that could not be read is an error. */
-function optional(props: GvasProps, name: string): GvasValue {
-  if (name in props && props[name] === undefined) throw new Error(`Galactic Racer profile: ${name} not read`);
-  return props[name];
-}
-const numberOf = (props: GvasProps, name: string) => {
-  const value = optional(props, name);
-  return typeof value === "number" ? value : 0;
-};
-const listOf = (props: GvasProps, name: string) => {
-  const value = optional(props, name);
-  return Array.isArray(value) ? value : [];
-};
+const countOf = (props: GvasProps, name: string) => numberOf(props, name) ?? 0;
 const textOf = (props: GvasProps, name: string) => String(optional(props, name) ?? "");
 const asBytes = (value: GvasValue, name: string) => {
   if (!(value instanceof Uint8Array)) throw new Error(`Galactic Racer profile without ${name}`);
@@ -77,7 +63,7 @@ function planetRaces(trackers: GvasValue[]): PlanetRaces[] {
     const act = /Tour_?(\d+)/.exec(assetName(textOf(tracker, "Tour")))?.[1];
     const planet = assetName(textOf(tracker, "Planet")).replace(/^PLA_/, "");
     if (!act || !planet) continue;
-    races.push({ act: Number(act), planet, eventsStarted: numberOf(tracker, "NumEventsStarted") });
+    races.push({ act: Number(act), planet, eventsStarted: countOf(tracker, "NumEventsStarted") });
   }
   return races;
 }
@@ -90,9 +76,9 @@ export function readProfile(bytes: Uint8Array): Profile {
   return {
     conversations: stringList(asBytes(props.NarrativeContextData, "NarrativeContextData")),
     unlocks: stringList(asBytes(props.UnlockSystemData, "UnlockSystemData")),
-    currentAct: numberOf(meta, "MainCampaignCurrentTourIx") + 1,
-    runsFinished: runs.reduce((sum, run) => sum + numberOf(run, "NumRunsFinished"), 0),
-    runsFailed: runs.reduce((sum, run) => sum + numberOf(run, "NumRunsFailed"), 0),
+    currentAct: countOf(meta, "MainCampaignCurrentTourIx") + 1,
+    runsFinished: runs.reduce((sum, run) => sum + countOf(run, "NumRunsFinished"), 0),
+    runsFailed: runs.reduce((sum, run) => sum + countOf(run, "NumRunsFailed"), 0),
     planets: planetRaces(listOf(meta, "PlanetPlayTrackers")),
     mysteries: listOf(meta, "MysteryInteractionsCompleted").map((m) => assetName(String(m))),
   };

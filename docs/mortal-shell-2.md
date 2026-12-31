@@ -48,17 +48,8 @@ a save with places reached and no story object.
 ## Archives
 
 `MortalShell2\Content\Paks` holds `.pak` archives for the texts
-([unreal-engine.md](unreal-engine.md#archives)) and IoStore archives, a `.utoc` index beside a
-`.ucas` data file, for the assets (`ioStore.ts`). They are neither encrypted nor signed; an
-archive that is, or that is split into several data files, is refused.
-
-A `.utoc` holds a header of 144 bytes (magic `-==--==--==--==-`, header size at 20, then the
-counts and sizes of what follows), the files' ids (12 bytes each), their offsets and sizes in
-the decompressed data (5 bytes each, highest first), hash tables, the blocks (offset 5 bytes,
-compressed size 3, size 3, method 1, lowest first), the names of the compression methods, then the
-directory index: a mount point, folders and files as linked lists, and their names. Blocks are
-of 64 KiB, stored as they are or compressed with Oodle, which `Io.decompressOodle`
-decompresses. Only the blocks of the wanted files are read, close ones together.
+and IoStore archives for the assets ([unreal-engine.md](unreal-engine.md#archives)). They are
+neither encrypted nor signed.
 
 An asset (`package.ts`) starts with its header size at 4, its export table at 32 and its names at
 60. An export's properties carry no name: the module looks for the few things it

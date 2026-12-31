@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { readGvas } from "../src/core/games/unreal/gvas";
+import { openIoStore, readIoStoreFiles } from "../src/core/games/unreal/ioStore";
 import { readLocres } from "../src/core/games/unreal/locres";
 import { readPakFile, readPakIndex } from "../src/core/games/unreal/pak";
 import { filesIo } from "./skyrimFixtures";
-import { binaryStruct, copyBlocks, gvasFile, int, locresFile, pakFile, props, structs, tag, Writer } from "./unrealFixtures";
+import {
+  binaryStruct,
+  copyBlocks,
+  gvasFile,
+  int,
+  ioStore,
+  locresFile,
+  pakFile,
+  props,
+  shortGvasFile,
+  shortInt,
+  shortStruct,
+  shortStructs,
+  shortTag,
+  structs,
+  tag,
+  Writer,
+} from "./unrealFixtures";
 
 describe("Unreal Engine files", () => {
   it("reads the properties of a save, nested ones included", () => {
@@ -40,6 +58,47 @@ describe("Unreal Engine files", () => {
     });
   });
 
+  it("reads the properties of an Unreal Engine 4 save", () => {
+    const map = new Writer().i32(0).i32(1).i32(4).bytes(props(shortInt("Count", 9))).done();
+    const body = props(
+      shortInt("Level", 12),
+      shortTag("IsHard", "BoolProperty", [], Uint8Array.of(1)),
+      shortTag("State", "EnumProperty", ["EState"], new Writer().fstring("EState::Done").done()),
+      shortTag("Kind", "ByteProperty", ["None"], Uint8Array.of(5)),
+      shortTag("Raw", "ArrayProperty", ["ByteProperty"], new Writer().i32(2).u8(1).u8(2).done()),
+      shortTag("Seen", "SetProperty", ["NameProperty"], new Writer().i32(0).i32(2).fstring("One").fstring("Two").done()),
+      shortStruct("Where", "Vector", new Writer().zeros(12).done()),
+      shortStruct("SavedAt", "DateTime", new Writer().u64(638_000_000_000_000_000).done()),
+      shortStructs("Trackers", "Tracker", [props(shortInt("Count", 3)), props(shortInt("Count", 5))]),
+      shortTag("ByNumber", "MapProperty", ["IntProperty", "StructProperty"], map),
+      shortTag("Name", "StrProperty", [], new Writer().fstring("Brynja").done()),
+    );
+    const file = shortGvasFile("/Script/Test.TestSave", body);
+    expect(readGvas(file)).toEqual({
+      className: "/Script/Test.TestSave",
+      end: file.length,
+      props: {
+        Level: 12,
+        IsHard: true,
+        State: "EState::Done",
+        Kind: 5,
+        Raw: Uint8Array.of(1, 2),
+        Seen: ["One", "Two"],
+        Where: undefined,
+        SavedAt: 638_000_000_000_000_000n,
+        Trackers: [{ Count: 3 }, { Count: 5 }],
+        ByNumber: [[4, { Count: 9 }]],
+        Name: "Brynja",
+      },
+    });
+  });
+
+  it("leaves without a value what an Unreal Engine 4 tag does not say enough about", () => {
+    const vectors = new Writer().i32(0).i32(1).zeros(12).done();
+    const body = props(shortTag("Points", "SetProperty", ["StructProperty"], vectors), shortInt("Level", 12));
+    expect(readGvas(shortGvasFile("/Script/Test.TestSave", body)).props).toEqual({ Points: undefined, Level: 12 });
+  });
+
   it("gives no value to a property cut short, and keeps the ones after it", () => {
     const body = props(
       binaryStruct("SavedAt", "DateTime", new Writer().zeros(4).done()),
@@ -68,6 +127,7 @@ describe("Unreal Engine files", () => {
     const texts = readLocres(locres, new Set(["Names"]));
     expect([...texts.keys()]).toEqual(["Names"]);
     expect(Object.fromEntries(texts.get("Names")!)).toEqual({ Hero: "Brynja", Place: "Храм" });
+    expect(readLocres(locresFile({ Names: { Hero: "Brynja", Place: "Храм" } }, 4), new Set(["Names"]))).toEqual(texts);
   });
 
   it("reads stored and Oodle files from a pak", async () => {
@@ -83,5 +143,27 @@ describe("Unreal Engine files", () => {
     expect(await readPakFile(io, index, "Game/Missing.txt")).toBeNull();
     const withoutOodle = filesIo({ "P:\\a.pak": pak });
     await expect(readPakFile(withoutOodle, index, "Game/Content/Localization/Game/en/Game.locres")).rejects.toThrow(/only available in the app/);
+  });
+
+  it("reads the files asked for from an IoStore archive, over several blocks", async () => {
+    const files = {
+      "Game/A/One.uasset": Uint8Array.from({ length: 1000 }, (_, i) => i % 251),
+      "Game/A/B/Two.uasset": Uint8Array.of(1, 2, 3),
+      "Game/C/Three.uasset": new Uint8Array(300).fill(9),
+      "Game/C/Unused.uasset": new Uint8Array(10),
+    };
+    const { utoc, ucas } = ioStore(files);
+    const io = { ...filesIo({ "P:\\a.utoc": utoc, "P:\\a.ucas": ucas }), decompressOodle: copyBlocks };
+    const read = await readIoStoreFiles(io, await openIoStore(io, "P:\\a.utoc", (path) => !path.includes("Unused")));
+    const { "Game/C/Unused.uasset": _, ...wanted } = files;
+    expect(Object.fromEntries([...read].sort())).toEqual(Object.fromEntries(Object.entries(wanted).sort()));
+    const store = await openIoStore(io, "P:\\a.utoc", () => true);
+    expect([...(await readIoStoreFiles(io, store, ["Game/A/B/Two.uasset"]))]).toEqual([["Game/A/B/Two.uasset", Uint8Array.of(1, 2, 3)]]);
+    await expect(readIoStoreFiles(io, store, ["Game/Missing.uasset"])).rejects.toThrow(/missing/);
+  });
+
+  it("refuses an encrypted archive", async () => {
+    const { utoc } = ioStore({ "Game/A.uasset": Uint8Array.of(1) }, { flags: 2 });
+    await expect(openIoStore(filesIo({ "P:\\a.utoc": utoc }), "P:\\a.utoc", () => true)).rejects.toThrow(/encrypted/);
   });
 });

@@ -3,6 +3,7 @@
  * shell memories, deaths and playtime. See docs/mortal-shell-2.md.
  */
 import { Reader, readGvas, readProps, type GvasProps, type GvasValue } from "../unreal/gvas";
+import { entryOf, isProps, listOf, numberOf, optional, stringsOf, ticksToMs } from "../unreal/values";
 
 export const SAVE_CLASS = "/Script/Sparta.SpartaSaveGame";
 const PLAYER_OBJECT = "BP_SpartaPlayerSaveObject_C";
@@ -11,9 +12,6 @@ const LEVEL_OBJECT = "BPSO_Progression_C";
 const MEMORIES_OBJECT = "BPSO_ShellMemories_C";
 const PLAYER_ACTOR = "Sparta_Player";
 const NO_NAME = "None";
-const TICKS_PER_MS = 10_000n;
-/** 1 January 1970 in milliseconds since the year 1, where the engine's dates start. */
-const UNIX_EPOCH_MS = 62_135_596_800_000n;
 
 export interface MortalShellSave {
   savedAtMs: number;
@@ -37,38 +35,6 @@ export interface MortalShellSave {
   /** Internal name of the place where the player comes back. */
   respawnPlace?: string;
 }
-
-const isProps = (value: GvasValue): value is GvasProps =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array);
-
-/** A property the game leaves out when it has its default value; one that could not be read is an error. */
-function optional(props: GvasProps, name: string): GvasValue {
-  if (name in props && props[name] === undefined) throw new Error(`Mortal Shell II save: ${name} not read`);
-  return props[name];
-}
-
-function numberOf(props: GvasProps, name: string): number | undefined {
-  const value = optional(props, name);
-  if (value !== undefined && typeof value !== "number") throw new Error(`Mortal Shell II save: ${name} is not a number`);
-  return value;
-}
-
-function listOf(props: GvasProps, name: string): GvasValue[] {
-  const value = optional(props, name);
-  if (value !== undefined && !Array.isArray(value)) throw new Error(`Mortal Shell II save: ${name} is not a list`);
-  return value ?? [];
-}
-
-function stringsOf(props: GvasProps, name: string): string[] {
-  return listOf(props, name).map((item) => {
-    if (typeof item !== "string") throw new Error(`Mortal Shell II save: ${name} does not hold names`);
-    return item;
-  });
-}
-
-/** The value of a map at a key, for maps read as `[key, value]` pairs. */
-const entryOf = (map: GvasValue, key: string): GvasValue =>
-  Array.isArray(map) ? map.find((e): e is GvasValue[] => Array.isArray(e) && e[0] === key)?.[1] : undefined;
 
 /** The objects written after the save's own properties, by class name; the first of each class. */
 function readObjects(r: Reader, wanted: ReadonlySet<string>): Map<string, GvasProps> {
@@ -121,7 +87,7 @@ export function readSave(bytes: Uint8Array): MortalShellSave {
   // Absent, it is a story not begun; later on, one this reader no longer finds.
   if (!story && places.length > 0) throw new Error("Mortal Shell II save without its story");
   return {
-    savedAtMs: Number(savedAt / TICKS_PER_MS - UNIX_EPOCH_MS),
+    savedAtMs: ticksToMs(savedAt),
     playtimeSec,
     cycle: numberOf(player, "NewGamePlus") ?? 0,
     deaths: numberOf(player, "TotalDeaths") ?? 0,

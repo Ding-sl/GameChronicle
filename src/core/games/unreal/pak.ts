@@ -3,7 +3,7 @@
  * the files asked for are read; Oodle blocks are decompressed by `Io.decompressOodle`. See
  * docs/unreal-engine.md.
  */
-import type { Io, OodleBlock } from "../../io";
+import { joinPath, type Io, type OodleBlock } from "../../io";
 import { Reader } from "./gvas";
 
 const MAGIC = 0x5a6f12e1;
@@ -124,4 +124,19 @@ export async function readPakFile(io: Io, pak: PakIndex, path: string): Promise<
   }
   if (left !== 0) throw new Error(`Pak blocks do not cover the file: ${path}`);
   return io.decompressOodle(blocks);
+}
+
+/** A file from the first archive of a folder that has it; `firstPak` is tried before the others. */
+export async function readFromPaks(io: Io, dir: string, path: string, firstPak: string): Promise<Uint8Array | null> {
+  const target = path.toLowerCase();
+  const isFirst = (name: string) => Number(name.toLowerCase() === firstPak.toLowerCase());
+  const paks = (await io.listDir(dir))
+    .filter((e) => !e.isDir && e.name.toLowerCase().endsWith(".pak"))
+    .sort((a, b) => isFirst(b.name) - isFirst(a.name));
+  for (const pak of paks) {
+    const index = await readPakIndex(io, joinPath(dir, pak.name), pak.size, (file) => file === target);
+    const bytes = await readPakFile(io, index, target);
+    if (bytes) return bytes;
+  }
+  return null;
 }

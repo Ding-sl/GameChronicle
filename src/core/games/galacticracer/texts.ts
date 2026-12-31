@@ -5,7 +5,7 @@
 import { joinPath, type Io } from "../../io";
 import type { Language } from "../../language";
 import { readLocres, type LocresTexts } from "../unreal/locres";
-import { readPakFile, readPakIndex } from "../unreal/pak";
+import { readFromPaks } from "../unreal/pak";
 
 /** The game's folder for each writing language; it has no Russian texts, English stands in. */
 export const GAME_LOCALE: Record<Language, string> = {
@@ -77,15 +77,8 @@ export function gameTexts(texts: LocresTexts): GameTexts {
 }
 
 export async function loadGameTexts(io: Io, gameDir: string, language: Language): Promise<GameTexts> {
-  const target = `griffin/content/localization/game/${GAME_LOCALE[language]}/game.locres`.toLowerCase();
-  const paksDir = joinPath(gameDir, ...PAKS_DIR);
-  const paks = (await io.listDir(paksDir))
-    .filter((e) => !e.isDir && e.name.toLowerCase().endsWith(".pak"))
-    .sort((a, b) => Number(b.name.toLowerCase() === FIRST_PAK) - Number(a.name.toLowerCase() === FIRST_PAK));
-  for (const pak of paks) {
-    const index = await readPakIndex(io, joinPath(paksDir, pak.name), pak.size, (path) => path === target);
-    const bytes = await readPakFile(io, index, target);
-    if (bytes) return gameTexts(readLocres(bytes, NAMESPACES));
-  }
-  throw new Error(`Galactic Racer texts not found for ${GAME_LOCALE[language]}`);
+  const path = `Griffin/Content/Localization/Game/${GAME_LOCALE[language]}/Game.locres`;
+  const bytes = await readFromPaks(io, joinPath(gameDir, ...PAKS_DIR), path, FIRST_PAK);
+  if (!bytes) throw new Error(`Galactic Racer texts not found for ${GAME_LOCALE[language]}`);
+  return gameTexts(readLocres(bytes, NAMESPACES));
 }

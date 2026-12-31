@@ -5,10 +5,10 @@
 import { joinPath, type Io } from "../../io";
 import type { Language } from "../../language";
 import { warn } from "../../warnings";
+import { openIoStore, readIoStoreFiles } from "../unreal/ioStore";
 import { readLocres } from "../unreal/locres";
-import { readPakFile, readPakIndex } from "../unreal/pak";
+import { readFromPaks } from "../unreal/pak";
 import { readDialogue, type Dialogue } from "./dialogues";
-import { openIoStore, readIoStoreFiles } from "./ioStore";
 import { findTexts, nameAt, readPackage, readTextAt, type GamePackage, type TextRef } from "./package";
 
 export const PAKS_DIR = ["MortalShell2", "Content", "Paks"];
@@ -209,20 +209,12 @@ function tablesOf({ dialogues, names, memories }: GameData): Set<string> {
 }
 
 export async function loadGameTexts(io: Io, gameDir: string, data: GameData, language: Language): Promise<GameTexts> {
-  const target = `mortalshell2/content/localization/game/${GAME_LOCALE[language]}/game.locres`.toLowerCase();
-  const dir = joinPath(gameDir, ...PAKS_DIR);
-  const paks = (await io.listDir(dir))
-    .filter((e) => !e.isDir && e.name.toLowerCase().endsWith(".pak"))
-    .sort((a, b) => Number(b.name.toLowerCase() === FIRST_PAK) - Number(a.name.toLowerCase() === FIRST_PAK));
-  for (const pak of paks) {
-    const index = await readPakIndex(io, joinPath(dir, pak.name), pak.size, (path) => path === target);
-    const bytes = await readPakFile(io, index, target);
-    if (!bytes) continue;
-    const texts = readLocres(bytes, tablesOf(data));
-    return (ref) => {
-      const text = ref && (texts.get(translationsOf(ref.table))?.get(ref.key) ?? ref.source);
-      return (text && plainText(text)) || undefined;
-    };
-  }
-  throw new Error(`Mortal Shell II texts not found for ${GAME_LOCALE[language]}`);
+  const path = `MortalShell2/Content/Localization/Game/${GAME_LOCALE[language]}/Game.locres`;
+  const bytes = await readFromPaks(io, joinPath(gameDir, ...PAKS_DIR), path, FIRST_PAK);
+  if (!bytes) throw new Error(`Mortal Shell II texts not found for ${GAME_LOCALE[language]}`);
+  const texts = readLocres(bytes, tablesOf(data));
+  return (ref) => {
+    const text = ref && (texts.get(translationsOf(ref.table))?.get(ref.key) ?? ref.source);
+    return (text && plainText(text)) || undefined;
+  };
 }

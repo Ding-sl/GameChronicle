@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createMortalShell2Module } from "../src/core/games/mortalshell2";
 import { certainNodes, readDialogue } from "../src/core/games/mortalshell2/dialogues";
 import { loadGameData, namesByTag, plainText } from "../src/core/games/mortalshell2/gameData";
-import { openIoStore, readIoStoreFiles } from "../src/core/games/mortalshell2/ioStore";
 import { readPackage } from "../src/core/games/mortalshell2/package";
 import { readSave } from "../src/core/games/mortalshell2/saveFile";
 import { formatTranscript } from "../src/core/prompts";
@@ -10,7 +9,6 @@ import { buildEpisodes } from "../src/core/timeline";
 import {
   dialogueAsset,
   gameFiles,
-  ioStore,
   memoriesAsset,
   recordAsset,
   saveFile,
@@ -151,25 +149,6 @@ describe("Mortal Shell II formats", () => {
     expect(() => readSave(gvasFile("/Script/Sparta.Other", props()))).toThrow(/Not a Mortal Shell II save/);
     const bytes = saveFile(FIRST);
     expect(() => readSave(bytes.subarray(0, bytes.length - 40))).toThrow();
-  });
-
-  it("reads the files asked for from an IoStore archive, over several blocks", async () => {
-    const files = {
-      "Game/A/One.uasset": Uint8Array.from({ length: 1000 }, (_, i) => i % 251),
-      "Game/A/B/Two.uasset": Uint8Array.of(1, 2, 3),
-      "Game/C/Three.uasset": new Uint8Array(300).fill(9),
-      "Game/C/Unused.uasset": new Uint8Array(10),
-    };
-    const { utoc, ucas } = ioStore(files);
-    const io = { ...filesIo({ "P:\\a.utoc": utoc, "P:\\a.ucas": ucas }), decompressOodle: copyBlocks };
-    const read = await readIoStoreFiles(io, await openIoStore(io, "P:\\a.utoc", (path) => !path.includes("Unused")));
-    const { "Game/C/Unused.uasset": _, ...wanted } = files;
-    expect(Object.fromEntries([...read].sort())).toEqual(Object.fromEntries(Object.entries(wanted).sort()));
-  });
-
-  it("refuses an encrypted archive", async () => {
-    const { utoc } = ioStore({ "Game/A.uasset": Uint8Array.of(1) }, { flags: 2 });
-    await expect(openIoStore(filesIo({ "P:\\a.utoc": utoc }), "P:\\a.utoc", () => true)).rejects.toThrow(/encrypted/);
   });
 
   it("refuses a value of another form than the one it knows, rather than counting nothing", () => {
