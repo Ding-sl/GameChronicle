@@ -281,9 +281,9 @@ always stay: a save without its `.ess` is still in the timeline through its hist
   which the game no longer has. The first and last saves of a session stay (the episode's id, its
   exact playtime, its quests and deaths), and so does the whole last session, which may go on.
 - Without its `.ess`, a save's playtime comes from its name, to the minute. The `.ess` goes only
-  when that changes neither the order nor the sessions, comparing the save with each other one:
-  a rounded playtime could otherwise drop a save, or cut a session in two, once an earlier save is
-  loaded again.
+  when that changes neither the order nor the sessions, against each other save the rounding may
+  concern (`savesWithoutEss`): a rounded playtime could otherwise drop a save, or cut a session in
+  two, once an earlier save is loaded again.
 
 Nothing is proposed without the game's Data folder: the names in the story come from it, so the
 comparison would prove nothing.

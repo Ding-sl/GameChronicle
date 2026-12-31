@@ -34,10 +34,10 @@ export async function backupFiles(io: Io, game: GameModule): Promise<Map<string,
 
 export const totalBytes = (files: Map<string, number>): number => [...files.values()].reduce((sum, size) => sum + size, 0);
 
-/** Where the game keeps its own files, the default folders included: nothing of it is ever removed. */
-export async function gameFoldersOf(io: Io, game: GameModule): Promise<string[]> {
+/** Where the game keeps its own files, by setting, the default folders included: nothing of it is ever removed. */
+export async function gameFoldersOf(io: Io, game: GameModule): Promise<Record<string, string>> {
   const folders = Object.entries(await game.resolveFolders(io));
-  return folders.flatMap(([key, path]) => (key !== BACKUP_SETTING && path ? [path] : []));
+  return Object.fromEntries(folders.flatMap(([key, path]) => (key !== BACKUP_SETTING && path ? [[key, path]] : [])));
 }
 
 export async function summarizeGameData(io: Io, game: GameModule): Promise<GameDataSummary> {

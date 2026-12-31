@@ -402,11 +402,12 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
       }
       const isLive = new Set(live.map((save) => save.id));
       const copies = await backedUpSaves(io);
+      const runByCopy = new Map(copies.map((save) => [save, runOf(save, runs)]));
       const files: string[] = [];
       for (const newest of newestPerRun(copies, runs)) {
         // Its elders stay while it cannot be read.
         if ((await gameClockSec(io, newest)) === undefined) continue;
-        const elders = copies.filter((s) => s !== newest && runOf(s, runs) === runOf(newest, runs));
+        const elders = copies.filter((s) => s !== newest && runByCopy.get(s) === runByCopy.get(newest));
         files.push(...elders.filter((s) => !isLive.has(s.id)).flatMap((s) => [s.savePath, s.lobbyPath]));
       }
       return { files, liveSavesDir: settings.saveDir };

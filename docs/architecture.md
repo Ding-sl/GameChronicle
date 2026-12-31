@@ -302,30 +302,36 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
 2. **Not copied again**: the next backup is simulated without the candidates, its writes kept in
    memory and its copies said to be done, for one that stops at the first failure to go through its
    whole list. If it would copy one again, the playthrough keeps them all.
-3. **Proof**: the playthrough is loaded with and without the candidates, with the game's folder and
-   without it, as when the game is uninstalled. Everything must be the same: the episodes and their
-   order, their hashes, quests, deaths, places and playtime, the journal and the saves before each
-   episode. Only the number of saves behind an episode may fall. A difference, an error or an
-   episode that cannot be read drops the whole playthrough, and the app says it could not check it.
-   So does anything that could not be read on the way, a call to `warn()` during these steps, caches
-   aside: optional material such as the quests is otherwise left out in silence, and would look the
-   same. The list of the playthroughs is watched in the same way: one that cannot be listed is said
-   not to be checked. So does a missing save folder of the game: its drive may not be there.
+3. **Proof**: the playthrough is loaded with and without the candidates, with the game's folder
+   and without it, as when the game is uninstalled. Everything must be the same: the episodes and
+   their order, their hashes, quests, deaths, places and playtime, the journal and the saves
+   before each episode. The window gets its turn before each of these readings. Only the number of
+   saves behind an episode may fall. A difference, an error or an episode that cannot be read
+   drops the whole playthrough, and the app says it could not check it. So does anything that
+   could not be read on the way, a call to `warn()` during these steps, caches aside: optional
+   material such as the quests is otherwise left out in silence, and would look the same. The list
+   of the playthroughs is watched in the same way: one that cannot be listed is said not to be
+   checked. So does a missing save folder of the game: its drive may not be there.
 4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
    their name, when the guard knows the name before it as that of a copy.
 5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out
    again: if its files, their sizes or what could not be checked are no longer those agreed to, the
    new one is shown and nothing has gone.
-6. **Guard**: `move_to_trash` accepts a file of a backup folder, set by the user or not, only under
-   the names the game's module gives to its copies. For the other copies of a game, only what an
-   interruption left may go. These names are listed in `src-tauri/src/copies.rs` and nowhere else:
-   `removable_copies` gives the plan the same answer beforehand.
+6. **Guard**: `move_to_trash` accepts a file of a backup folder, set by the user or not, only
+   under the names the game's module gives to its copies, part by part. For the other copies of a
+   game, only what an interruption left may go. These names are listed in
+   `src-tauri/src/copies.rs` and nowhere else: `removable_copies` gives the plan the same answer
+   beforehand.
 7. **The game's own files**: a backup folder may overlap the folders of a game, whose saves then have
    the names and places of copies. Whatever the names, the guard refuses a path that is in one of
    these folders or holds one, links followed. It reads those the user set in `config.json`; the
    default ones, or found automatically, are not there: the page gives them (`resolveFolders`), and
-   the plan leaves out by itself any file inside them. This also holds for the folders of copies that
-   go with a deleted game.
+   the plan leaves out by itself any file inside them. The folder of the saves, of a profile or of an
+   account may itself be a link: the guard looks for links at any depth of these folders and refuses
+   what they lead to as well. Only the install folders (`gameDir`, `gameDataDir`), which can be huge
+   and hold no save, are not searched. When one of these places cannot be located, unless it is
+   simply not there, nothing goes. All this also holds for the folders of copies that go with a
+   deleted game.
 
 Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
 

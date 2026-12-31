@@ -46,7 +46,7 @@ function setup() {
     },
   };
   const trashed: string[][] = [];
-  const spared: string[][] = [];
+  const spared: Record<string, string>[] = [];
   io.moveToTrash = async (paths, gameFolders) => {
     trashed.push(paths);
     spared.push(gameFolders);
@@ -84,7 +84,7 @@ describe("game deletion", () => {
     expect(trashed[1]).toContain(`${BACKUP}\\Brynja_0A1B2C3D`);
     expect(trashed.flat()).not.toContain(BACKUP);
     // The recycle bin's guard is told where the game's own files are: a backup folder may overlap them.
-    expect(spared).toEqual([["S:\\Documents"], ["S:\\Documents"]]);
+    expect(spared).toEqual([{ documentsDir: "S:\\Documents" }, { documentsDir: "S:\\Documents" }]);
   });
 });
 

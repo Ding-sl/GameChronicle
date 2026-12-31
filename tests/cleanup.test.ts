@@ -4,7 +4,10 @@ import { loadView } from "../src/core/chronicle";
 import { cleanUp, planCleanUp } from "../src/core/cleanup";
 import { createGames } from "../src/core/games";
 import { createSkyrimModule } from "../src/core/games/skyrim";
-import type { GameModule } from "../src/core/types";
+import { savesWithoutEss } from "../src/core/games/skyrim/cleanup";
+import { parseSaveName } from "../src/core/games/skyrim/saveFile";
+import { canonicalChain, splitSessions } from "../src/core/timeline";
+import type { GameModule, SaveInfo } from "../src/core/types";
 import { warn } from "../src/core/warnings";
 import { filesIo, plugin, record, save, sub, zstr } from "./skyrimFixtures";
 
@@ -144,6 +147,68 @@ describe("Skyrim clean-up", () => {
   });
 });
 
+describe("Skyrim saves without their .ess", () => {
+  /** The rule as it is written: every pair of saves compared, with the playtimes of the .ess and of the names. */
+  function comparingAllPairs(saves: SaveInfo[], candidates: Set<string>): string[] {
+    const rounded = (s: SaveInfo) => ({ ...s, playtimeSec: parseSaveName(s.file)!.playtimeSec });
+    const cut = (a: SaveInfo, b: SaveInfo) => splitSessions(canonicalChain([a, b])).map((s) => s.length).join();
+    const sessions = splitSessions(canonicalChain(saves));
+    const ends = sessions.flatMap((s) => [s[0].file, s[s.length - 1].file]);
+    const removed: string[] = [];
+    for (const save of saves) {
+      if (!candidates.has(save.file) || ends.includes(save.file) || save.realTimeMs >= sessions[sessions.length - 1][0].realTimeMs) continue;
+      const isSame = (other: SaveInfo) => cut(other, save) === cut(other, rounded(save));
+      const others = saves.filter((s) => s !== save);
+      if (others.every((s) => isSame(s) && (!removed.includes(s.file) || isSame(rounded(s))))) removed.push(save.file);
+    }
+    return removed;
+  }
+
+  /** The same playthroughs at each run; between two saves, a few seconds to a minute and a half. */
+  function playthroughs(seed: number) {
+    let state = seed;
+    const below = (n: number) => ((state = (state * 48271) % 2147483647) % n);
+    return (count: number): SaveInfo[] => {
+      let realSec = Date.UTC(2026, 10, 1) / 1000;
+      let playtimeSec = 3600;
+      return Array.from({ length: count }, (_, i) => {
+        const played = below(90);
+        const kind = below(10);
+        if (kind < 6) [realSec, playtimeSec] = [realSec + played + below(3), playtimeSec + played];
+        else if (kind < 8) [realSec, playtimeSec] = [realSec + played + 1200 + below(130) - 65, playtimeSec + played]; // about a break
+        else if (kind < 9) [realSec, playtimeSec] = [realSec + below(4), playtimeSec - below(100)]; // played again from before
+        else playtimeSec += below(3) - 1; // at the same second
+        const clock = `${Math.floor(playtimeSec / 3600)}`.padStart(4, "0") + `${Math.floor(playtimeSec / 60) % 60}`.padStart(2, "0");
+        return { file: `Save${i}_${ID}_0_4272796E6A61_Cell_${clock}_20261101000000_3_1`, realTimeMs: realSec * 1000, playtimeSec };
+      });
+    };
+  }
+
+  it("are those found by comparing every pair of saves", () => {
+    const playthrough = playthroughs(7);
+    let removed = 0;
+    let kept = 0;
+    for (let i = 0; i < 400; i++) {
+      const saves = playthrough(2 + (i % 40));
+      const candidates = new Set(saves.filter((_, n) => (n + i) % 7 !== 0).map((s) => s.file));
+      const expected = comparingAllPairs(saves, candidates);
+      expect([...savesWithoutEss(saves, candidates)]).toEqual(expected);
+      removed += expected.length;
+      kept += candidates.size - expected.length;
+    }
+    expect(Math.min(removed, kept)).toBeGreaterThan(1000);
+  });
+
+  it("are found at once among thousands of saves", () => {
+    const saves = playthroughs(11)(20_000);
+    const candidates = new Set(saves.map((s) => s.file));
+    const start = performance.now();
+    expect(savesWithoutEss(saves, candidates).size).toBeGreaterThan(1000);
+    // Comparing every pair takes minutes.
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+});
+
 describe("clean-up", () => {
   /** Skyrim, but for what its module would remove. */
   const naming = (game: GameModule, files: string[]): GameModule => ({
@@ -244,6 +309,25 @@ describe("clean-up", () => {
     const warned = await planCleanUp(io, { ...game, listCharacters: async (io) => (warn("saves", "not read", failure), game.listCharacters(io)) }, "en");
     expect(warned.isIncomplete).toBe(true);
     expect([...warned.files.keys()].sort()).toEqual(UNNEEDED); // the parties listed are checked by themselves
+  });
+
+  it("lets the window answer before each reading of a partie", async () => {
+    const { io, game } = setUp();
+    let hasAnswered = false;
+    const inTurns: boolean[] = [];
+    const watched: GameModule = {
+      ...naming(game, [copy(ORPHAN, ".skse")]),
+      loadCharacter: async (...args) => {
+        inTurns.push(hasAnswered);
+        hasAnswered = false;
+        const data = await game.loadCharacter(...args);
+        setTimeout(() => (hasAnswered = true));
+        return data;
+      },
+    };
+    setTimeout(() => (hasAnswered = true));
+    expect((await planCleanUp(io, watched, "en")).files.size).toBe(1);
+    expect(inTurns).toEqual([true, true, true, true]);
   });
 
   it("writes nothing while it looks", async () => {

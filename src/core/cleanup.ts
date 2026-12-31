@@ -42,9 +42,9 @@ function isInside(path: string, dir: string): boolean {
 }
 
 /** Those of `paths` that are save copies, and in none of the game's own folders, whatever they are named. */
-async function copiesAmong(io: Io, paths: string[], gameFolders: string[]): Promise<string[]> {
+async function copiesAmong(io: Io, paths: string[], gameFolders: Record<string, string>): Promise<string[]> {
   if (!io.removableCopies) throw new Error("Cleaning up needs the app's recycle bin access");
-  const others = paths.filter((path) => !gameFolders.some((dir) => isInside(path, dir)));
+  const others = paths.filter((path) => !Object.values(gameFolders).some((dir) => isInside(path, dir)));
   return others.length > 0 ? io.removableCopies(others, gameFolders) : [];
 }
 
@@ -90,6 +90,9 @@ function storyOf({ character, episodes, orphanNotes, isStatusOutdated }: Chronic
   });
 }
 
+/** Lets the window draw and answer the keyboard: a long playthrough takes a while to read. */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve));
+
 /** Whether the partie reads the same without `files`; false too when part of it cannot be read. */
 async function isStorySame(
   io: Io,
@@ -99,11 +102,15 @@ async function isStorySame(
   liveSavesDir: string,
   language: Language,
 ): Promise<boolean> {
+  const read = async (hiddenFiles: string[], hiddenDir: string | undefined) => {
+    await nextTask();
+    return loadView(ioWithout(io, hiddenFiles, hiddenDir), game, characterId, language);
+  };
   for (const hiddenDir of [undefined, liveSavesDir]) {
-    const before = await loadView(ioWithout(io, [], hiddenDir), game, characterId, language);
+    const before = await read([], hiddenDir);
     // What was not read could not be seen to change.
     if (before.episodes.some((ep) => ep.isUnreadable)) return false;
-    const after = await loadView(ioWithout(io, files, hiddenDir), game, characterId, language);
+    const after = await read(files, hiddenDir);
     if (storyOf(before) !== storyOf(after)) return false;
   }
   return true;
@@ -128,13 +135,13 @@ async function checkedCopies(
   game: GameModule,
   characterId: string,
   copies: Map<string, number>,
-  gameFolders: string[],
+  gameFolders: Record<string, string>,
   language: Language,
 ): Promise<string[]> {
   if (!game.unneededCopies) return [];
   const { files, liveSavesDir } = await game.unneededCopies(io, characterId);
   if (files.length === 0) return [];
-  if (!gameFolders.some((dir) => isInside(liveSavesDir, dir))) throw new Error("The game's save folder is not one of its folders");
+  if (!Object.values(gameFolders).some((dir) => isInside(liveSavesDir, dir))) throw new Error("The game's save folder is not one of its folders");
   // Whatever a module says: only its copies.
   const known = await copiesAmong(io, files.filter((path) => copies.has(path)), gameFolders);
   if (known.length < files.length) throw new Error("A file to clean up is not a save copy");

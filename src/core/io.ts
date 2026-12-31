@@ -109,14 +109,15 @@ export interface Io {
   /**
    * Moves to the recycle bin a deleted game's files, in the app's data folder, its folders in the
    * backup folder, or save copies one by one. Refuses anything else, and whatever is in one of
-   * `gameFolders`, the game's own, or holds one. Only the app has it.
+   * `gameFolders`, the game's own by setting, or where a link inside them leads, or holds one.
+   * Only the app has it.
    */
-  moveToTrash?(paths: string[], gameFolders: string[]): Promise<void>;
+  moveToTrash?(paths: string[], gameFolders: Record<string, string>): Promise<void>;
   /**
    * Which of these files `moveToTrash` would take as save copies: the names of the copies are only
    * known there (src-tauri/src/copies.rs). Only looks. Only the app has it.
    */
-  removableCopies?(paths: string[], gameFolders: string[]): Promise<string[]>;
+  removableCopies?(paths: string[], gameFolders: Record<string, string>): Promise<string[]>;
   /** Main icon of an existing `.exe` (never started). Only the app has it. */
   readExeIcon?(path: string): Promise<IconPixels>;
   /** Shows an existing local folder in the Windows explorer; refuses files. Only the app has it. */

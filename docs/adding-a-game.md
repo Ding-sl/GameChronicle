@@ -116,7 +116,10 @@ blocks.
 - a save of the game that cannot be read or identified may be the one of any copy: throw. Never
   take it for one the game no longer has;
 - every read that fails without stopping calls `warn()`: the core then removes nothing;
-- `liveSavesDir` is in one of the folders of `resolveFolders`: nothing inside those is ever removed.
+- `liveSavesDir` is in one of the folders of `resolveFolders`: nothing inside those is ever removed,
+  nor what a link in them leads to. The setting of the install folder is named `gameDir`: it is the
+  only one where links are not looked for;
+- a playthrough may have thousands of saves: do not compare each one with all the others.
 
 The recycle bin command does not trust the module. In the backup folder, it only
 takes the names listed in `src-tauri/src/copies.rs`, where each game has one entry: its id, the names
@@ -124,14 +127,25 @@ of the copies that may go (`unneeded`) and those of its other copies (`kept`), o
 interrupted copy left may go. A name is written as its path from the backup folder:
 
 ```text
-playline{n}/{name}_{s}.whs
+playline{n}/{w}_{s}.whs
 ```
 
-`{n}` stands for digits, `{s}` for a time in seconds, `{hex}` for hexadecimal digits, `{id}` for 8 of
-them that must be the same each time, `{name}` for anything within one name. Be as narrow as the
-names `backup` gives, and add each of them to the tests of that file. This entry is a change to the
-core ([below](#when-the-core-has-to-change)). A game without an entry works, but what an interrupted
-copy left stays.
+| In a name | Stands for |
+| --- | --- |
+| `{n}` | digits; `{n:14}`, exactly 14 of them (any of these can have a length) |
+| `{s}` | a time in seconds: 10 digits |
+| `{a}` | letters |
+| `{w}` | letters, digits, `_` and `-` |
+| `{hex}`, `{HEX}` | hexadecimal digits, in lower or upper case |
+| `{id}` | 8 hexadecimal digits in upper case, the same each time |
+| `{name}` | anything within one name: only for what the player or the game may name freely |
+| `{HEX?}` | the same, or nothing (any of these can end with `?`) |
+| `{save\|lobby}` | one of these words |
+
+Be as narrow as the regular expression your module knows its copies with, and add to the tests of
+that file each name `backup` gives, and some close to them that it never gives. This entry is a
+change to the core ([below](#when-the-core-has-to-change)). A game without an entry works, but
+what an interrupted copy left stays.
 
 ## Try it
 
