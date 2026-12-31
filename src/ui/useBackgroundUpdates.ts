@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { backgroundParty, closedGames, lastPlayedGame, latestParty } from "../core/background";
+import { backgroundParty, lastPlayedGame, latestParty } from "../core/background";
+import { watchGames } from "../core/gameWatch";
 import { UpdateCancelled, updateChronicle, type Progress } from "../core/chronicle";
 import type { Io } from "../core/io";
 import type { Language } from "../core/language";
@@ -8,7 +9,6 @@ import type { GameModule } from "../core/types";
 import { errorText, type Messages } from "./i18n";
 import { progressLabel } from "./progressLabel";
 import type { NoticeTarget, UpdateNotice } from "./updateNotice";
-import { AFTER_EXIT_MS, GAME_POLL_MS } from "./useGameExit";
 
 /** The chronicle on screen: it updates its own game, as it always has. */
 export interface ChronicleHandle {
@@ -113,38 +113,13 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
   // the wait; `run` leaves the party to that screen if it is still there.
   useEffect(() => {
     const isProcessRunning = io?.isProcessRunning;
-    const watched = games.filter((g) => g.processNames?.length);
+    const watched = games.flatMap(({ id, processNames }) => (processNames?.length ? [{ id, processNames }] : []));
     if (!isProcessRunning || watched.length === 0) return;
-    let wasRunning = new Set<string>();
-    let isWatching = true;
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-    const check = async () => {
-      const isRunning = new Set<string>();
-      for (const game of watched) {
-        try {
-          if (await isProcessRunning(game.processNames ?? [])) isRunning.add(game.id);
-        } catch (error) {
-          console.warn("Game process not checked", error);
-          if (wasRunning.has(game.id)) isRunning.add(game.id); // not known: as it was
-        }
-      }
-      if (!isWatching) return;
-      for (const gameId of closedGames(wasRunning, isRunning)) {
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          enqueue({ gameId, isAsked: false, isClosed: true });
-        }, AFTER_EXIT_MS);
-        timers.add(timer);
-      }
-      wasRunning = isRunning;
-    };
-    void check();
-    const interval = setInterval(check, GAME_POLL_MS);
-    return () => {
-      isWatching = false;
-      clearInterval(interval);
-      for (const timer of timers) clearTimeout(timer);
-    };
+    return watchGames({
+      games: watched,
+      isProcessRunning,
+      onClosed: (gameId) => enqueue({ gameId, isAsked: false, isClosed: true }),
+    });
   }, [io, games, enqueue]);
 
   const run = useCallback(async ({ gameId, isAsked, isClosed }: Request) => {

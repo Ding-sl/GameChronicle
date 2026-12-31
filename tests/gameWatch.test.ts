@@ -1,0 +1,70 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AFTER_EXIT_MS, GAME_POLL_MS, watchGames } from "../src/core/gameWatch";
+
+describe("watchGames", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A game that is running when the watch starts. */
+  async function watching() {
+    const state = { isRunning: true, isFailing: false };
+    const closed: string[] = [];
+    const stop = watchGames({
+      games: [{ id: "game", processNames: ["Game.exe"] }],
+      isProcessRunning: async () => {
+        if (state.isFailing) throw new Error("no process list");
+        return state.isRunning;
+      },
+      onClosed: (id) => closed.push(id),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    return { state, closed, stop };
+  }
+
+  it("tells a closed game once, after the wait", async () => {
+    const { state, closed } = await watching();
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS + AFTER_EXIT_MS - 1);
+    expect(closed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(closed).toEqual(["game"]);
+    await vi.advanceTimersByTimeAsync(10 * GAME_POLL_MS);
+    expect(closed).toEqual(["game"]);
+  });
+
+  it.each([
+    ["seen by the next check", 1000],
+    ["just before the end of the wait", AFTER_EXIT_MS - 1000],
+  ])("does not tell a game started again during the wait, %s", async (_, delay) => {
+    const { state, closed } = await watching();
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS + delay);
+    state.isRunning = true;
+    await vi.advanceTimersByTimeAsync(10 * GAME_POLL_MS);
+    expect(closed).toEqual([]);
+    // Its next exit counts.
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS + AFTER_EXIT_MS);
+    expect(closed).toEqual(["game"]);
+  });
+
+  it("does not take a failed check for an exit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { state, closed } = await watching();
+    state.isFailing = true;
+    await vi.advanceTimersByTimeAsync(10 * GAME_POLL_MS);
+    expect(closed).toEqual([]);
+  });
+
+  it("tells nothing once stopped", async () => {
+    const { state, closed, stop } = await watching();
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS);
+    stop();
+    await vi.advanceTimersByTimeAsync(10 * GAME_POLL_MS);
+    expect(closed).toEqual([]);
+  });
+});
