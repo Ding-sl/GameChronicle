@@ -7,6 +7,9 @@ export interface DirEntry {
   mtimeMs: number;
 }
 
+/** What a folder's list said of a file. */
+export type SeenFile = Pick<DirEntry, "size" | "mtimeMs">;
+
 /** A text to write, whatever the service. */
 export interface WritingRequest {
   prompt: string;
@@ -60,8 +63,12 @@ export interface Io {
   readText(path: string): Promise<string | null>;
   /** Creates parent folders and replaces the file atomically. */
   writeText(path: string, text: string): Promise<void>;
-  /** Creates parent folders; overwrites the destination. */
-  copyFile(src: string, dst: string): Promise<void>;
+  /**
+   * Creates parent folders and replaces the destination atomically: a copy cut short is never
+   * left there. False, with nothing written, when the source is gone, no longer as `seen` in its
+   * folder's list, or changes while it is copied: a game may replace a save at any moment.
+   */
+  copyFile(src: string, dst: string, seen: SeenFile): Promise<boolean>;
   exists(path: string): Promise<boolean>;
   /**
    * Runs Claude Code headless and returns its structured output. Aborting the signal

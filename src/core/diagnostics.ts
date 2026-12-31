@@ -69,7 +69,7 @@ export function readOnlyIo(io: Io): Io {
   return {
     ...io,
     writeText: async () => {},
-    copyFile: async () => {},
+    copyFile: async () => false,
     moveToTrash: undefined,
   };
 }

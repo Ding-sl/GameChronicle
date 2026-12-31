@@ -8,6 +8,7 @@ import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language } from "../../language";
 import type { BackupReport, CharacterData, CharacterSummary, GameModule, ProgressItem, Quest, SaveInfo } from "../../types";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { STELLAR_BLADE_COVERAGE } from "./coverage";
 import { runId, runsOf, type Run, type RunPoint } from "./runs";
@@ -181,16 +182,6 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     return dir;
   }
 
-  /** Whether a file holds this state: the game may replace its own at any moment, even while it is copied. */
-  async function holds(io: Io, path: string, save: StellarBladeSave): Promise<boolean> {
-    try {
-      return isSameState(readSave(await io.readBytes(path)), save);
-    } catch (error) {
-      warn("saves", "Stellar Blade save not read", error, path);
-      return false;
-    }
-  }
-
   function summaryOf({ id, cycle, saveCount, points }: Run): CharacterSummary {
     return {
       id,
@@ -242,9 +233,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     /** Whatever the partie: a New Game+ starts another one in the same file. */
     async backup(io): Promise<BackupReport> {
       // By what they hold, not by their name: one cut short, or taken as the game was saving, is made again.
-      const files = await backedUpFiles(io);
-      const copies = new Map((await readSaves(io, files)).map((f) => [f.path.toLowerCase(), f]));
-      const existing = new Set(files.map((f) => f.path.toLowerCase()));
+      const copies = new Map((await readSaves(io, await backedUpFiles(io))).map((f) => [f.path.toLowerCase(), f]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
@@ -253,23 +242,8 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
         const copy = joinPath(settings.backupRoot, runId(save), `${Math.floor(save.savedAtMs / 1000)}-StellarBladeSave.sav`);
         const known = copies.get(copy.toLowerCase());
         const isCopied = known !== undefined && isSameState(known.save, save);
-        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await holds(io, path, save))) {
-          skipped++;
-          continue;
-        }
-        try {
-          await io.copyFile(path, copy);
-        } catch (error) {
-          // Where there is none yet, the backup folder itself fails: the player must know.
-          if (!existing.has(copy.toLowerCase())) throw error;
-          // One in use by another program is left for the next time.
-          warn("saves", "Stellar Blade copy not made again", error, copy);
-          skipped++;
-          continue;
-        } finally {
-          forget(copy);
-        }
-        if (!(await holds(io, copy, save))) {
+        const isMissing = !isCopied && now - mtimeMs > SETTLE_MS;
+        if (!isMissing || !(await copySave(io, path, copy, found).finally(() => forget(copy)))) {
           skipped++;
           continue;
         }

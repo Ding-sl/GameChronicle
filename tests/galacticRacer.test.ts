@@ -7,7 +7,7 @@ import { readLocres } from "../src/core/games/unreal/locres";
 import { formatTranscript } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import { profileFile, type ProfileFixture } from "./galacticRacerFixtures";
-import { filesIo } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 import { copyBlocks, locresFile, pakFile } from "./unrealFixtures";
 
 const TEXTS = {
@@ -167,7 +167,6 @@ function setup(profile: ProfileFixture, mtimeSec: number) {
   const listDir = io.listDir;
   const mtimes = { mtimeMs: mtimeSec * 1000 };
   io.listDir = async (dir) => (await listDir(dir)).map((e) => (dir === ACCOUNT ? { ...e, ...mtimes } : e));
-  io.copyFile = async (src, dst) => void io.files.set(dst, io.files.get(src)!);
   const full = Object.assign(io, { decompressOodle: copyBlocks });
   const game = createGalacticRacerModule(full, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
   return { io: full, game, mtimes };
@@ -181,6 +180,22 @@ describe("Galactic Racer module", () => {
     expect(io.files.has(`${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`)).toBe(true);
     expect(io.files.has(`${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`)).toBe(true);
     expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 2 });
+  });
+
+  it("makes a state's copy again when the game replaced it meanwhile, or when it was cut short", async () => {
+    const { io, game } = setup(PROFILE, T0);
+    const copy = `${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`;
+    for (const name of ["GriffinRun.0.6.sav", "GriffinSave.6.sav"]) {
+      replaceAsCopied(io, name);
+      expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 2 });
+      expect(io.files.has(copy)).toBe(false);
+    }
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 2, skipped: 0 });
+
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, whole.subarray(0, 20));
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 2, skipped: 0 });
+    expect(io.files.get(copy)).toEqual(whole);
   });
 
   it("tells the first state as a prologue, then what each later state added", async () => {

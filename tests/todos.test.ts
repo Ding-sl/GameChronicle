@@ -24,7 +24,7 @@ function memoryIo(): Io & { files: Map<string, string> } {
     readBytes: async () => new Uint8Array(),
     readText: async (p) => files.get(p) ?? null,
     writeText: async (p, t) => void files.set(p, t),
-    copyFile: async () => {},
+    copyFile: async () => true,
     exists: async (p) => files.has(p),
     runClaude: async () => ({}),
   };

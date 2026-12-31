@@ -16,7 +16,7 @@ import {
   talkObject,
   type SaveFixture,
 } from "./massEffectFixtures";
-import { filesIo } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 
 /** Story flags no event of the chronicle uses, enough of them to tell careers apart. */
 const ME1_STORY = range(20_000, 20_600);
@@ -265,11 +265,11 @@ describe("module", () => {
   it("copies every save once", async () => {
     const { io, game } = setUp({
       ...PLAYTHROUGH,
-      [`${BACKUPS}\\ME1-Brynja00\\0-Brynja00_01.pcsav`]: me1({}),
+      [`${BACKUPS}\\ME1-Brynja00\\0-Brynja00_01.pcsav`]: PLAYTHROUGH[`${SAVES}\\ME1\\Brynja00\\Brynja00_01.pcsav`],
       [`${BACKUPS}\\other\\file.txt`]: "",
     });
     const copies: string[] = [];
-    const report = await game.backup({ ...io, copyFile: async (_src, dst) => void copies.push(dst) }, "ME1-Brynja00");
+    const report = await game.backup({ ...io, copyFile: async (_src, dst) => copies.push(dst) > 0 }, "ME1-Brynja00");
     expect(copies.map((c) => c.slice(BACKUPS.length + 1))).toEqual([
       "ME1-Brynja00\\0-Brynja00_02.pcsav",
       "ME1-Test00\\0-Test00_01.pcsav",
@@ -281,6 +281,18 @@ describe("module", () => {
     ]);
     expect(report).toEqual({ copied: 6, skipped: 1, backupDir: BACKUPS });
     expect(await game.backupFolders(io)).toEqual([`${BACKUPS}\\ME1-Brynja00`]);
+  });
+
+  it("makes a copy again when the game replaced the save meanwhile, or when it was cut short", async () => {
+    const { io, game } = setUp({ ...PLAYTHROUGH });
+    const copy = `${BACKUPS}\\ME1-Brynja00\\0-Brynja00_01.pcsav`;
+    const { copied } = await game.backup(io, "ME1-Brynja00");
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, whole.subarray(0, 20));
+    replaceAsCopied(io, "Brynja00_01.pcsav");
+    expect(await game.backup(io, "ME1-Brynja00")).toMatchObject({ copied: 0, skipped: copied });
+    expect(await game.backup(io, "ME1-Brynja00")).toMatchObject({ copied: 1, skipped: copied - 1 });
+    expect(io.files.get(copy)).toEqual(Uint8Array.from([...whole, 0]));
   });
 
   it("reads backed-up saves the game has since removed", async () => {

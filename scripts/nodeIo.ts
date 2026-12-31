@@ -1,6 +1,6 @@
 /** Node implementation of Io, for the CLI and tests (the app uses src/io/tauriIo.ts). */
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ClaudeRequest, Io, ServerAnswer, ServerList } from "../src/core/io";
@@ -44,9 +44,25 @@ export function createNodeIo(dataDir: string): Io {
       await writeFile(`${path}.tmp`, text, "utf-8");
       await rename(`${path}.tmp`, path);
     },
-    async copyFile(src, dst) {
+    async copyFile(src, dst, seen) {
+      const tmp = `${dst}.tmp`;
+      const isAsSeen = async (path: string) => {
+        const now = await stat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        });
+        return now?.size === seen.size && now.mtimeMs === seen.mtimeMs;
+      };
+      if (!(await isAsSeen(src))) return false;
       await mkdir(dirname(dst), { recursive: true });
-      await copyFile(src, dst);
+      try {
+        await copyFile(src, tmp);
+        if ((await stat(tmp)).size !== seen.size || !(await isAsSeen(src))) return false;
+        await rename(tmp, dst);
+        return true;
+      } finally {
+        await rm(tmp, { force: true });
+      }
     },
     async exists(path) {
       try {

@@ -738,7 +738,7 @@ const scenarios = {
         const refused = await invoke('move_to_trash', { paths: ['C:\\\\Windows'] }).then(() => 'accepted!', (e) => String(e));
         const outside = dataDir + '-smoke-test\\\\note.txt';
         const refusedWrite = await invoke('write_text', { path: outside, text: 'smoke' }).then(() => 'accepted!', (e) => String(e));
-        const refusedCopy = await invoke('copy_file', { src: dataDir + '\\\\config.json', dst: outside }).then(() => 'accepted!', (e) => String(e));
+        const refusedCopy = await invoke('copy_file', { src: dataDir + '\\\\config.json', dst: outside, seen: { size: 0, mtimeMs: 0 } }).then(() => 'accepted!', (e) => String(e));
         return JSON.stringify({ gone, refused, refusedWrite, refusedCopy });
       })()`),
     );

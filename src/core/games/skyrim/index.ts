@@ -26,6 +26,7 @@ import { nameQuests, readRawJournals } from "./quests";
 import { readCachedSaves } from "./saveCache";
 import { HEADER_READ_BYTES, parseSaveHeader, parseSaveName, type SaveName } from "./saveFile";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 
 export interface SkyrimSettings {
   /** Documents\My Games\Skyrim Special Edition */
@@ -377,8 +378,8 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
           skipped++;
           continue;
         }
-        await io.copyFile(joinPath(dir, entry.name), joinPath(backupDir, sub, entry.name));
-        copied++;
+        if (await copySave(io, joinPath(dir, entry.name), joinPath(backupDir, sub, entry.name), entry)) copied++;
+        else skipped++;
       }
       return { copied, skipped, backupDir };
     },

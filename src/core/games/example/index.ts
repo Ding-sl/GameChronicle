@@ -9,6 +9,7 @@ import { AppError } from "../../errors";
 import { joinPath, type DirEntry, type Io } from "../../io";
 import type { GameModule, ProgressItem, SettingField } from "../../types";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 import { readSave, type ExampleSave } from "./saveFile";
 
 /** Names the game in the config and in the data folder: it can never change. */
@@ -72,7 +73,8 @@ interface FoundSave {
   /** `slot1-1767225600000`: unique even once the game has overwritten the slot. */
   id: string;
   path: string;
-  mtimeMs: number;
+  /** The file as its folder lists it. */
+  entry: DirEntry;
   save: ExampleSave;
 }
 
@@ -96,7 +98,7 @@ export function createExampleModule(
     const path = joinPath(dir, entry.name);
     try {
       const save = readSave(await io.readBytes(path));
-      return { id: `${slot}-${save.savedAtMs}`, path, mtimeMs: entry.mtimeMs, save };
+      return { id: `${slot}-${save.savedAtMs}`, path, entry, save };
     } catch (error) {
       // Shown by the diagnostics; the path is for the screen only, never in the report.
       warn("saves", "Example save not read", error, path);
@@ -182,11 +184,12 @@ export function createExampleModule(
       const backupDir = joinPath(backupRoot, slot);
       const save = await liveSave(io, slot);
       const copy = save && joinPath(backupDir, `${save.save.savedAtMs}.json`);
-      if (!save || !copy || (await io.exists(copy)) || Date.now() - save.mtimeMs <= SETTLE_MS) {
+      if (!save || !copy || (await io.exists(copy)) || Date.now() - save.entry.mtimeMs <= SETTLE_MS) {
         return { copied: 0, skipped: save ? 1 : 0, backupDir };
       }
-      await io.copyFile(save.path, copy);
-      return { copied: 1, skipped: 0, backupDir };
+      // False when the game has just replaced it: the next backup has the new one.
+      const isCopied = await copySave(io, save.path, copy, save.entry);
+      return { copied: isCopied ? 1 : 0, skipped: isCopied ? 0 : 1, backupDir };
     },
 
     async backupFolders(io) {

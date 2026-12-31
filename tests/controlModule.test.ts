@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createControlModule } from "../src/core/games/control";
-import { filesIo, text, u32 } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied, text, u32 } from "./skyrimFixtures";
 
 const SAVES = "S:\\saves";
 const BACKUP = "B:\\backup";
@@ -39,9 +39,10 @@ function setup() {
     [`${SAVES}\\slot-2_auto-0-header`]: header(3_000_000, 10, "/zone_hiss"),
   });
   const copies: [string, string][] = [];
-  io.copyFile = async (src, dst) => {
+  const { copyFile } = io;
+  io.copyFile = async (src, dst, seen) => {
     copies.push([src, dst]);
-    io.files.set(dst, io.files.get(src)!);
+    return copyFile(src, dst, seen);
   };
   const game = createControlModule(io, { saveDir: SAVES, gameDir: "M:\\none", backupRoot: BACKUP }, "fr");
   return { io, game, copies };
@@ -76,6 +77,21 @@ describe("CONTROL Resonant module", () => {
     // The header goes last: a save counts as backed up once it is there.
     expect(copies[3][1]).toBe(`${BACKUP}\\slot-0\\auto-1_1000000-header`);
     expect((await game.backup(io, "slot-0")).copied).toBe(0);
+  });
+
+  it("makes a save's copy again when the game replaced a part meanwhile, or when it was cut short", async () => {
+    const { io, game } = setup();
+    const copy = `${BACKUP}\\slot-0\\auto-1_1000000-header`;
+    replaceAsCopied(io, "slot-0_auto-1-persi-global");
+    // Two of its parts were already copied; the other save has its four.
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 6, skipped: 2 });
+    expect(io.files.has(copy)).toBe(false);
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 4, skipped: 4 });
+
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, whole.subarray(0, 20));
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 4, skipped: 4 });
+    expect(io.files.get(copy)).toEqual(whole);
   });
 
   it("reads no progress without the game's archives, and says so to the core", async () => {

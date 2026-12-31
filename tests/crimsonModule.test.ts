@@ -5,7 +5,7 @@ import type { SaveProgress } from "../src/core/games/crimson/saveFile";
 import { TEXT, type GameTexts, type TableName } from "../src/core/games/crimson/texts";
 import { buildEpisodes } from "../src/core/timeline";
 import { lobbyFile, saveFile } from "./crimsonFixtures";
-import { filesIo } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 
 const SAVES = "S:\\save";
 const BACKUP = "B:\\backup";
@@ -29,7 +29,6 @@ function setup(extra: Record<string, Uint8Array | string> = {}) {
     ...slot(`${SAVES}\\76500000000000000\\slot100`, T0 + 2 * HOUR + 60, 9_100_000),
     ...extra,
   });
-  io.copyFile = async (src, dst) => void io.files.set(dst, io.files.get(src)!);
   const game = createCrimsonModule(io, { saveDir: SAVES, gameDir: "M:\\none", backupRoot: BACKUP });
   return { io, game };
 }
@@ -61,6 +60,20 @@ describe("Crimson Desert module", () => {
     const second = await game.backup(io, "kliff");
     expect([second.copied, second.skipped]).toEqual([0, 6]);
     expect(await game.backupFolders(io)).toEqual([`${BACKUP}\\kliff`]);
+  });
+
+  it("makes a save's copy again when the game replaced it meanwhile, or when it was cut short", async () => {
+    const { io, game } = setup();
+    const copy = `${BACKUP}\\kliff\\slot1_${T0}-lobby.save`;
+    replaceAsCopied(io, "slot1\\save.save");
+    expect(await game.backup(io, "kliff")).toMatchObject({ copied: 4, skipped: 2 });
+    expect(io.files.has(copy)).toBe(false);
+    expect(await game.backup(io, "kliff")).toMatchObject({ copied: 2, skipped: 4 });
+
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, whole.subarray(0, 20));
+    expect(await game.backup(io, "kliff")).toMatchObject({ copied: 2, skipped: 4 });
+    expect(io.files.get(copy)).toEqual(whole);
   });
 
   it("makes one episode per backup run after the prologue, from the newest save of each", async () => {

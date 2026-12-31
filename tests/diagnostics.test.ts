@@ -240,11 +240,11 @@ describe("game checks", () => {
   it("writes nothing", async () => {
     const io = testIo();
     const writeText = vi.fn(async () => {});
-    const copyFile = vi.fn(async () => {});
+    const copyFile = vi.fn(async () => true);
     const game = testGame({
       loadCharacter: async (given) => {
         await given.writeText("A:\\cache\\x.json", "{}");
-        await given.copyFile("a", "b");
+        await given.copyFile("a", "b", { size: 0, mtimeMs: 0 });
         return { character: CHARACTER, saves: [], historyBySave: new Map() };
       },
     });

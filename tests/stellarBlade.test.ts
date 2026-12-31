@@ -127,7 +127,6 @@ function setup(saves: Record<string, SaveFixture>) {
   for (const [path, save] of Object.entries(saves)) put(path, save);
   const listDir = io.listDir;
   io.listDir = async (dir) => (await listDir(dir)).map((e) => ({ ...e, mtimeMs: mtimes.get(`${dir}\\${e.name}`) ?? e.mtimeMs }));
-  io.copyFile = async (src, dst) => void io.files.set(dst, io.files.get(src)!);
   const full = Object.assign(io, { decompressOodle: copyBlocks });
   const game = createStellarBladeModule(full, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
   /** What each save tells that the one before did not. */
@@ -447,27 +446,32 @@ describe("Stellar Blade module", () => {
   });
 
   it("makes a copy cut short again, and none of a save replaced meanwhile", async () => {
-    const { io, game } = setup({ [LIVE]: SAVE_1 });
+    const { io, game, put } = setup({ [LIVE]: SAVE_1 });
     const copy = `${BACKUP}\\${RUN}\\${SAVE_1.savedAtMs / 1000}-StellarBladeSave.sav`;
     io.files.set(copy, saveFile(SAVE_1).subarray(0, 300));
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 0 });
     expect(io.files.get(copy)).toEqual(saveFile(SAVE_1));
 
     io.files.delete(copy);
-    await game.listCharacters(io);
+    // The game writes the next save once this one is listed, before it is read.
     const readBytes = io.readBytes;
-    io.readBytes = async (path, ...range) => (path === LIVE ? saveFile(SAVE_2) : readBytes(path, ...range));
-    expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+    const other = createStellarBladeModule(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
+    io.readBytes = async (path, ...range) => {
+      if (path === LIVE) put(LIVE, SAVE_2);
+      return readBytes(path, ...range);
+    };
+    expect(await other.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUP))).toEqual([]);
   });
 
-  it("makes again a copy taken as the game replaced the save", async () => {
-    const { io, game } = setup({ [LIVE]: SAVE_1 });
+  it("makes no copy as the game replaces the save, and both the next time", async () => {
+    const { io, game, put } = setup({ [LIVE]: SAVE_1 });
     const copyFile = io.copyFile;
     // The next save comes between the check and the copy, and the game keeps the one before.
-    io.copyFile = async (src, dst) => {
-      io.files.set(LIVE, saveFile(SAVE_2));
-      io.files.set(OLD, saveFile(SAVE_1));
-      await copyFile(src, dst);
+    io.copyFile = async (src, dst, seen) => {
+      put(LIVE, SAVE_2);
+      put(OLD, SAVE_1);
+      return copyFile(src, dst, seen);
     };
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
     io.copyFile = copyFile;
@@ -486,7 +490,7 @@ describe("Stellar Blade module", () => {
       if (path === inUse) throw new Error("locked");
     };
     io.readBytes = async (path, ...range) => (refuse(path), readBytes(path, ...range));
-    io.copyFile = async (src, dst) => (refuse(dst), copyFile(src, dst));
+    io.copyFile = async (src, dst, seen) => (refuse(dst), copyFile(src, dst, seen));
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
   });
 
@@ -509,9 +513,9 @@ describe("Stellar Blade module", () => {
     for (const [locked, other] of [[SAVE_1, SAVE_2], [SAVE_2, SAVE_1]]) {
       io.files.set(copyOf(locked), saveFile(locked).subarray(0, 300));
       io.files.delete(copyOf(other));
-      io.copyFile = async (src, dst) => {
+      io.copyFile = async (src, dst, seen) => {
         if (dst === copyOf(locked)) throw new Error("locked");
-        return copyFile(src, dst);
+        return copyFile(src, dst, seen);
       };
       expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
       expect(io.files.get(copyOf(other))).toEqual(saveFile(other));

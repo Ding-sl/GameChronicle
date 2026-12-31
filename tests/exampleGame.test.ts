@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadView } from "../src/core/chronicle";
 import { createExampleModule } from "../src/core/games/example";
 import { readSave, type ExampleSave } from "../src/core/games/example/saveFile";
-import { filesIo } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 
 const SAVES = "H:\\Documents\\Example Game";
 const BACKUPS = "A:\\backups\\example-game\\slot1";
@@ -51,7 +51,7 @@ describe("example game", () => {
 
   it("copies a save once, and not while the game may be writing it", async () => {
     const copied: string[] = [];
-    const io = { ...filesIo({ [`${SAVES}\\slot1.json`]: FIRST }), copyFile: async (_: string, to: string) => void copied.push(to) };
+    const io = { ...filesIo({ [`${SAVES}\\slot1.json`]: FIRST }), copyFile: async (_: string, to: string) => copied.push(to) > 0 };
     expect((await createExampleModule(io).backup(io, "slot1")).copied).toBe(1);
     expect(copied).toEqual([`${BACKUPS}\\${START_MS}.json`]);
 
@@ -62,6 +62,13 @@ describe("example game", () => {
     const list = io.listDir;
     const writing = { ...io, listDir: async (dir: string) => (await list(dir)).map((e) => ({ ...e, mtimeMs: Date.now() })) };
     expect((await createExampleModule(writing).backup(writing, "slot1")).copied).toBe(0);
+  });
+
+  it("makes no copy of a save the game replaces meanwhile", async () => {
+    const io = filesIo({ [`${SAVES}\\slot1.json`]: FIRST });
+    replaceAsCopied(io, "slot1.json");
+    expect(await createExampleModule(io).backup(io, "slot1")).toMatchObject({ copied: 0, skipped: 1 });
+    expect(io.files.has(`${BACKUPS}\\${START_MS}.json`)).toBe(false);
   });
 
   it("tells each session's quests in its own episode", async () => {

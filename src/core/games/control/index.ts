@@ -23,6 +23,7 @@ import { progressItems } from "./quests";
 import { parseSaveFileName, parseSaveHeader, parseWorldFacts, SAVE_PARTS, type SaveHeader } from "./saveFile";
 import { placeOf, readStringTable } from "./texts";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 
 export const CONTROL_ID = "control-resonant";
 const STEAM_APP_ID = "3669870";
@@ -134,6 +135,11 @@ interface FoundSave {
   header: SaveHeader;
 }
 
+/** The files of one save, by part. */
+type SaveFiles = Record<(typeof SAVE_PARTS)[number], DirEntry>;
+
+const hasEveryPart = (files: Partial<SaveFiles>): files is SaveFiles => SAVE_PARTS.every((part) => files[part]);
+
 const BACKUP_NAME = /^((?:auto-\d+)|(?:key-\d+)|return)_(\d+)-(header|persi-global|bundle-container|player)$/;
 const SLOT_DIR = /^slot-(\d+)$/;
 const characterIdOf = (slot: number) => `slot-${slot}`;
@@ -203,27 +209,27 @@ export function createControlModule(
     }
   }
 
-  /** Complete saves in the live folder, with the newest change of their files. */
-  async function liveSaves(io: Io, slot?: number): Promise<(FoundSave & { slot: number; mtimeMs: number })[]> {
+  /** Complete saves in the live folder, with their files. */
+  async function liveSaves(io: Io, slot?: number): Promise<(FoundSave & { slot: number; files: SaveFiles })[]> {
     const dir = await saveDir(io);
     if (!dir) return [];
-    const groups = new Map<string, { slot: number; save: string; parts: number; mtimeMs: number }>();
+    const groups = new Map<string, { slot: number; save: string; files: Partial<SaveFiles> }>();
     for (const entry of await listDirSafe(io, dir)) {
       const name = entry.isDir ? null : parseSaveFileName(entry.name);
       if (!name || (slot !== undefined && name.slot !== slot)) continue;
       const key = `slot-${name.slot}_${name.save}`;
-      const group = groups.get(key) ?? { slot: name.slot, save: name.save, parts: 0, mtimeMs: 0 };
-      group.parts++;
-      group.mtimeMs = Math.max(group.mtimeMs, entry.mtimeMs);
+      const group = groups.get(key) ?? { slot: name.slot, save: name.save, files: {} };
+      group.files[name.part] = entry;
       groups.set(key, group);
     }
     const saves = [];
     for (const [prefix, group] of groups) {
-      if (group.parts < SAVE_PARTS.length) continue;
+      const { files } = group;
+      if (!hasEveryPart(files)) continue;
       const header = await readHeader(io, dir, prefix);
       if (!header) continue;
       const id = `${group.save}_${Math.floor(header.realTimeMs / 1000)}`;
-      saves.push({ id, dir, prefix, header, slot: group.slot, mtimeMs: group.mtimeMs });
+      saves.push({ id, dir, prefix, header, slot: group.slot, files });
     }
     return saves;
   }
@@ -324,21 +330,24 @@ export function createControlModule(
     async backup(io, characterId): Promise<BackupReport> {
       const slot = slotOf(characterId);
       const backupDir = joinPath(settings.backupRoot, characterIdOf(slot));
-      const existing = new Set((await listDirSafe(io, backupDir)).map((e) => e.name));
+      const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const save of await liveSaves(io, slot)) {
-        const isSettled = now - save.mtimeMs > SETTLE_MS;
-        if (existing.has(`${save.id}-header`) || !isSettled) {
-          skipped += SAVE_PARTS.length;
-          continue;
+        const isSettled = SAVE_PARTS.every((part) => now - save.files[part].mtimeMs > SETTLE_MS);
+        // The header last: a save counts as backed up once its header is there, whole.
+        const isCopied = existing.get(`${save.id}-header`) === save.files.header.size;
+        const missing = isCopied || !isSettled ? [] : [...SAVE_PARTS].reverse();
+        let done = 0;
+        for (const part of missing) {
+          const src = joinPath(save.dir, `${save.prefix}-${part}`);
+          // Replaced by the game meanwhile: the parts would not be of the same save.
+          if (!(await copySave(io, src, joinPath(backupDir, `${save.id}-${part}`), save.files[part]))) break;
+          done++;
         }
-        // The header last: a save counts as backed up once its header is there.
-        for (const part of [...SAVE_PARTS].reverse()) {
-          await io.copyFile(joinPath(save.dir, `${save.prefix}-${part}`), joinPath(backupDir, `${save.id}-${part}`));
-          copied++;
-        }
+        copied += done;
+        skipped += SAVE_PARTS.length - done;
       }
       return { copied, skipped, backupDir };
     },
