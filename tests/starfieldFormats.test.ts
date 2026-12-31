@@ -58,6 +58,13 @@ describe("Starfield saves", () => {
     await expect(readSaidLines(save({ version: 154 }))).rejects.toThrow("Save version 154 is not known");
   });
 
+  it("refuses a count of forms that the save cannot hold, before making room for them", async () => {
+    // The last thing of the save is the count of its forms, none here.
+    const body = await unpackSave(save());
+    body.set([0xff, 0xff, 0xff, 0xff], body.length - 4);
+    await expect(readSaidLines(pack([...body]))).rejects.toThrow(/the forms go past its end/);
+  });
+
   it("lists the lines said by plugin, and the order of the quests", async () => {
     const state = await readSaidLines(
       save({

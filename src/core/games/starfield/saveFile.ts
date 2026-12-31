@@ -193,7 +193,10 @@ export async function readBody(file: Uint8Array): Promise<SaveBody> {
   if (c.at !== infoStart + infoSize) throw new Error("Load order not understood");
   const table = Array.from({ length: TABLE_SLOTS }, c.u32);
   const ids = new Cursor(bytes, table[FORM_IDS]);
-  const formIds = Uint32Array.from({ length: ids.u32() }, ids.u32);
+  const formCount = ids.u32();
+  // Checked first: the array takes its whole size at once, whatever a damaged count says.
+  if (formCount * 4 > bytes.length - ids.at) throw new Error("Damaged save: the forms go past its end");
+  const formIds = Uint32Array.from({ length: formCount }, ids.u32);
   return { bytes, header, table, plugins, lightPlugins, mediumPlugins, formIds };
 }
 
