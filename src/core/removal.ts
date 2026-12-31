@@ -6,7 +6,7 @@
 import { joinPath, type Io } from "./io";
 import { loadNotes, loadTodos } from "./store";
 import { storedCharacterIds } from "./transfer";
-import type { GameModule } from "./types";
+import { BACKUP_SETTING, type GameModule } from "./types";
 
 export interface GameDataSummary {
   characters: number;
@@ -33,6 +33,12 @@ export async function backupFiles(io: Io, game: GameModule): Promise<Map<string,
 }
 
 export const totalBytes = (files: Map<string, number>): number => [...files.values()].reduce((sum, size) => sum + size, 0);
+
+/** Where the game keeps its own files, the default folders included: nothing of it is ever removed. */
+export async function gameFoldersOf(io: Io, game: GameModule): Promise<string[]> {
+  const folders = Object.entries(await game.resolveFolders(io));
+  return folders.flatMap(([key, path]) => (key !== BACKUP_SETTING && path ? [path] : []));
+}
 
 export async function summarizeGameData(io: Io, game: GameModule): Promise<GameDataSummary> {
   const ids = await storedCharacterIds(io, game.id);
@@ -70,5 +76,5 @@ export async function appDataPaths(io: Io, gameId: string): Promise<string[]> {
 export async function deleteGameData(io: Io, game: GameModule, withBackups: boolean): Promise<void> {
   if (!io.moveToTrash) throw new Error("Deleting needs the app's recycle bin access");
   const paths = [...(await appDataPaths(io, game.id)), ...(withBackups ? await game.backupFolders(io) : [])];
-  if (paths.length > 0) await io.moveToTrash(paths);
+  if (paths.length > 0) await io.moveToTrash(paths, await gameFoldersOf(io, game));
 }

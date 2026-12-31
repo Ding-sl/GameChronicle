@@ -546,6 +546,7 @@ export const en: Messages = {
     autoUpdate: "Update the chronicle automatically",
     autoUpdateHelp:
       "The story is written when a chronicle opens and when the game closes. Otherwise it is written only when you press “Update”. The saves are backed up either way.",
+    held: "An import or a clean-up of the copies is in progress: wait for it to finish.",
   },
   backups: {
     title: "Save copies",

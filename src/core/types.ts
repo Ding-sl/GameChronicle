@@ -115,9 +115,15 @@ export interface BackupReport {
 export interface UnneededCopies {
   /** Files inside the folders of `backupFolders`; each may go without the others. */
   files: string[];
-  /** The folder where the game keeps its own saves: the story is compared without them too. */
+  /**
+   * The folder where the game keeps its own saves, in one of `resolveFolders`: the story is
+   * compared without them too, and none of `files` may be in it.
+   */
   liveSavesDir: string;
 }
+
+/** Setting key every game module uses for its backup folder; its other settings name the game's own folders. */
+export const BACKUP_SETTING = "backupRoot";
 
 /** A path or option of a game, editable in the settings screen; empty means default. */
 export interface SettingField {

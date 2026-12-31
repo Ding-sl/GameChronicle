@@ -519,7 +519,8 @@ html:has(.settings-actions:not([hidden] *)) {
   margin-top: 0;
 }
 
-.settings-actions .error {
+.settings-actions .error,
+.settings-actions .muted {
   margin: 0 0 0.5rem;
 }
 

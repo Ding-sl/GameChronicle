@@ -297,10 +297,11 @@ of being replaced.
 does without (`src/core/cleanup.ts`). It runs on that button only.
 
 1. **Candidates**: the module's `unneededCopies` names them, one playthrough at a time, with the
-   game's own folder of saves. A game without this member needs all its copies. Only a file found
-   in the module's backup folders is kept, never a `.json`.
+   game's own folder of saves. A game without this member needs all its copies. One that is not in
+   the module's backup folders, or that the guard below would refuse, drops the whole playthrough.
 2. **Not copied again**: the next backup is simulated without the candidates, its writes kept in
-   memory. If it would copy one again, the playthrough keeps them all.
+   memory and its copies said to be done, for one that stops at the first failure to go through its
+   whole list. If it would copy one again, the playthrough keeps them all.
 3. **Proof**: the playthrough is loaded with and without the candidates, with the game's folder and
    without it, as when the game is uninstalled. Everything must be the same: the episodes and their
    order, their hashes, quests, deaths, places and playtime, the journal and the saves before each
@@ -308,15 +309,23 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
    episode that cannot be read drops the whole playthrough, and the app says it could not check it.
    So does anything that could not be read on the way, a call to `warn()` during these steps, caches
    aside: optional material such as the quests is otherwise left out in silence, and would look the
-   same. So does a missing save folder of the game: its drive may not be there.
+   same. The list of the playthroughs is watched in the same way: one that cannot be listed is said
+   not to be checked. So does a missing save folder of the game: its drive may not be there.
 4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
-   their name.
+   their name, when the guard knows the name before it as that of a copy.
 5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out
    again: if its files, their sizes or what could not be checked are no longer those agreed to, the
    new one is shown and nothing has gone.
-6. **Guard**: `move_to_trash` accepts a file of a backup folder set by the user only under the
-   names the game's module gives to its copies, listed in `src-tauri/src/copies.rs`. For the other
-   copies of a game, only what an interruption left may go.
+6. **Guard**: `move_to_trash` accepts a file of a backup folder, set by the user or not, only under
+   the names the game's module gives to its copies. For the other copies of a game, only what an
+   interruption left may go. These names are listed in `src-tauri/src/copies.rs` and nowhere else:
+   `removable_copies` gives the plan the same answer beforehand.
+7. **The game's own files**: a backup folder may overlap the folders of a game, whose saves then have
+   the names and places of copies. Whatever the names, the guard refuses a path that is in one of
+   these folders or holds one, links followed. It reads those the user set in `config.json`; the
+   default ones, or found automatically, are not there: the page gives them (`resolveFolders`), and
+   the plan leaves out by itself any file inside them. This also holds for the folders of copies that
+   go with a deleted game.
 
 Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
 
@@ -383,7 +392,8 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `save_markdown_as` | Windows "Save as" dialog (`rfd`), writes the text where the user chose, returns the path or nothing |
 | `save_json_as` | the same for a game's data export |
 | `open_json_file` | Windows "Open" dialog for a JSON file, returns its text (64 MB at most) or nothing |
-| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or, in a backup folder set in `config.json`, a folder directly inside it or a save copy under one of that game's names (`copies.rs`); unit-tested with `cargo test` |
+| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours; in its `backups` folder, no file but a save copy) or, in a backup folder set in `config.json`, a folder directly inside it or a save copy under one of that game's names (`copies.rs`), and none overlaps the games' own folders ([Clean-up](#clean-up)); unit-tested with `cargo test` |
+| `removable_copies` | which of the given files `move_to_trash` would take as save copies; only looks |
 | `read_game_registry` | no input; Steam's install folder, GOG's games, the executables Windows recognized as games, the programs of Windows' uninstall list with their install folder, and `%ProgramData%`, from fixed registry keys, read only |
 | `pick_folder` | Windows folder picker (`rfd`), returns the chosen path or nothing; reads nothing |
 | `exe_icon` | main icon of an existing `.exe` on a local drive (never started), as width, height and RGBA pixels in a binary IPC response; refuses any other path; unit-tested with `cargo test` |

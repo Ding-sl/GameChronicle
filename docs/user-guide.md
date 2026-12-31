@@ -103,6 +103,8 @@ without your agreement:
   episode, quest, death or place changes. The game must be installed and its saves readable,
   otherwise the app says that it could not check and leaves everything in place;
 - a copy whose save is still in the game stays, since the app would copy it again;
+- the backup folder must be apart from the game's own folders, neither inside them nor around them:
+  otherwise nothing is removed;
 - a dialog says how many files would go and their size, then asks. The files go to the Windows
   recycle bin: the space is freed once you empty it. Until then, they can be restored from there;
 - these copies can no longer be put back in the game: a save you want to keep to play from it

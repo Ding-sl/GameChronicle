@@ -555,6 +555,7 @@ export const fr = {
     autoUpdate: "Mettre à jour la chronique automatiquement",
     autoUpdateHelp:
       "Le récit s'écrit à l'ouverture d'une chronique et à la fermeture du jeu. Sinon, il ne s'écrit que lorsque tu appuies sur « Mettre à jour ». Les sauvegardes sont copiées dans les deux cas.",
+    held: "Un import ou un nettoyage des copies est en cours : attends qu'il se termine.",
   },
   backups: {
     title: "Copies des sauvegardes",

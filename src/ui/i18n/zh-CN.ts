@@ -520,6 +520,7 @@ export const zhCN: Messages = {
     updates: "更新",
     autoUpdate: "自动更新编年史",
     autoUpdateHelp: "打开编年史和关闭游戏时撰写故事。否则只有在你点击“更新”时才会撰写。两种情况下存档都会被复制。",
+    held: "正在导入数据或清理副本：请等待完成。",
   },
   backups: {
     title: "存档副本",

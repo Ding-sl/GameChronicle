@@ -115,9 +115,10 @@ blocks.
 - name only copies no episode, quest, death nor place depends on, now or once more is played;
 - a save of the game that cannot be read or identified may be the one of any copy: throw. Never
   take it for one the game no longer has;
-- every read that fails without stopping calls `warn()`: the core then removes nothing.
+- every read that fails without stopping calls `warn()`: the core then removes nothing;
+- `liveSavesDir` is in one of the folders of `resolveFolders`: nothing inside those is ever removed.
 
-The recycle bin command does not trust the module. In a backup folder the player chose, it only
+The recycle bin command does not trust the module. In the backup folder, it only
 takes the names listed in `src-tauri/src/copies.rs`, where each game has one entry: its id, the names
 of the copies that may go (`unneeded`) and those of its other copies (`kept`), of which only what an
 interrupted copy left may go. A name is written as its path from the backup folder:
@@ -130,7 +131,7 @@ playline{n}/{name}_{s}.whs
 them that must be the same each time, `{name}` for anything within one name. Be as narrow as the
 names `backup` gives, and add each of them to the tests of that file. This entry is a change to the
 core ([below](#when-the-core-has-to-change)). A game without an entry works, but what an interrupted
-copy left in a folder the player chose is refused.
+copy left stays.
 
 ## Try it
 

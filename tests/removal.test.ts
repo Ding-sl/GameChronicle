@@ -36,7 +36,7 @@ function setup() {
     name: "Test",
     tagline: Object.fromEntries(LANGUAGES.map((l) => [l, ""])) as Localized,
     settingFields: [],
-    resolveFolders: async () => ({}),
+    resolveFolders: async () => ({ documentsDir: "S:\\Documents", gameDataDir: null, backupRoot: BACKUP }),
     detect: async () => true,
     listCharacters: async () => [],
     backup: async () => ({ copied: 0, skipped: 0, backupDir: "" }),
@@ -46,8 +46,12 @@ function setup() {
     },
   };
   const trashed: string[][] = [];
-  io.moveToTrash = async (paths) => void trashed.push(paths);
-  return { io, game, trashed };
+  const spared: string[][] = [];
+  io.moveToTrash = async (paths, gameFolders) => {
+    trashed.push(paths);
+    spared.push(gameFolders);
+  };
+  return { io, game, trashed, spared };
 }
 
 describe("game deletion", () => {
@@ -73,12 +77,14 @@ describe("game deletion", () => {
   });
 
   it("sends the save copies to the recycle bin only when asked", async () => {
-    const { io, game, trashed } = setup();
+    const { io, game, trashed, spared } = setup();
     await deleteGameData(io, game, false);
     await deleteGameData(io, game, true);
     expect(trashed[0]).not.toContain(`${BACKUP}\\Brynja_0A1B2C3D`);
     expect(trashed[1]).toContain(`${BACKUP}\\Brynja_0A1B2C3D`);
     expect(trashed.flat()).not.toContain(BACKUP);
+    // The recycle bin's guard is told where the game's own files are: a backup folder may overlap them.
+    expect(spared).toEqual([["S:\\Documents"], ["S:\\Documents"]]);
   });
 });
 

@@ -5,6 +5,7 @@ import { cleanUp, planCleanUp } from "../src/core/cleanup";
 import { createGames } from "../src/core/games";
 import { createSkyrimModule } from "../src/core/games/skyrim";
 import type { GameModule } from "../src/core/types";
+import { warn } from "../src/core/warnings";
 import { filesIo, plugin, record, save, sub, zstr } from "./skyrimFixtures";
 
 const ID = "0A1B2C3D";
@@ -12,6 +13,9 @@ const LIVE = "S:\\Saves";
 const BACKUP = "B:\\backups";
 const COPIES = `${BACKUP}\\Brynja_${ID}`;
 const SETTINGS = { documentsDir: "S:", backupRoot: BACKUP, gameDataDir: "D:\\Data" };
+
+/** What src-tauri/src/copies.rs says of the names, in short. */
+const COPY = /\\Brynja_[0-9A-F]{8}\\(saves\\Save\d+_\w+\.(ess|skse)|(saves|DialogueHistory)\\Save\d+_\w+\.(ess|skse|json)\.\d+-\d+\.tmp)$/;
 
 interface TestSave {
   base: string;
@@ -62,6 +66,7 @@ function setUp(change: (files: Record<string, Uint8Array | string>) => void = ()
   change(files);
   const io = filesIo(files);
   io.moveToTrash = async (paths) => paths.forEach((path) => io.files.delete(path));
+  io.removableCopies = async (paths) => paths.filter((path) => COPY.test(path));
   return { io, game: createSkyrimModule(io, SETTINGS) };
 }
 
@@ -195,6 +200,52 @@ describe("clean-up", () => {
     expect(withRule.filter((id) => !guard.includes(`game: "${id}"`))).toEqual([]);
   });
 
+  it("never plans a file of the game's own folders, even one named like a copy", async () => {
+    // The game's documents are in the backup folder, where its saves have the place and names of copies.
+    const { io } = setUp();
+    const own = `${BACKUP}\\Brynja_0A1B2C3E`;
+    const game = createSkyrimModule(io, { ...SETTINGS, documentsDir: own });
+    const left = `${own}\\Saves\\${MIDDLE.base}.ess.1234-1790000000000000000.tmp`;
+    for (const path of [left, `${own}\\Saves\\${MIDDLE.base}.ess`]) io.files.set(path, MIDDLE.ess);
+    const named = { ...game, unneededCopies: async () => ({ files: [`${own}\\Saves\\${MIDDLE.base}.ess`], liveSavesDir: `${own}\\Saves` }) };
+    expect(await planCleanUp(io, named, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    // The other way round: the backup folder is in the game's documents.
+    const around = createSkyrimModule(io, { ...SETTINGS, documentsDir: "B:\\" });
+    expect((await planCleanUp(io, around, "en")).files.size).toBe(0);
+  });
+
+  it("removes nothing the recycle bin's guard would refuse, and says so before asking", async () => {
+    const { io, game } = setUp();
+    io.removableCopies = async (paths) => paths.filter((path) => !path.includes(MIDDLE.base));
+    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+  });
+
+  it("sees a copy made again by a backup that stops at the first file it cannot copy", async () => {
+    const { io, game } = setUp();
+    const again = copy(MIDDLE.base, ".skse");
+    const inTwoFiles: GameModule = {
+      ...game,
+      backup: async (io) => {
+        const seen = { size: 1, mtimeMs: 0 };
+        const isMade = (await io.copyFile("S:\\one", `${COPIES}\\one`, seen)) && (await io.copyFile("S:\\two", again, seen));
+        return { copied: isMade ? 1 : 0, skipped: 0, backupDir: BACKUP };
+      },
+    };
+    expect(await planCleanUp(io, inTwoFiles, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(io.files.has(`${COPIES}\\one`)).toBe(false);
+  });
+
+  it("says that all was not checked when the parties cannot be listed in full", async () => {
+    const { io, game } = setUp();
+    const failure = new Error("damaged");
+    const nothing = { files: new Map(), isIncomplete: true };
+    expect(await planCleanUp(io, { ...game, listCharacters: async () => [] }, "en")).toEqual(nothing);
+    expect(await planCleanUp(io, { ...game, listCharacters: () => Promise.reject(failure) }, "en")).toEqual(nothing);
+    const warned = await planCleanUp(io, { ...game, listCharacters: async (io) => (warn("saves", "not read", failure), game.listCharacters(io)) }, "en");
+    expect(warned.isIncomplete).toBe(true);
+    expect([...warned.files.keys()].sort()).toEqual(UNNEEDED); // the parties listed are checked by themselves
+  });
+
   it("writes nothing while it looks", async () => {
     const { io, game } = setUp();
     const before = new Map(io.files);
@@ -209,6 +260,7 @@ describe("clean-up", () => {
       files[old] = "half";
       files[`${copy(MIDDLE.base, ".ess")}.1234-${nanos(1)}.tmp`] = "half";
       files[copy("draft", ".tmp")] = "not the app's";
+      files[`${COPIES}\\saves\\report.txt.1234-${nanos(25)}.tmp`] = "not the app's";
     });
     const { unneededCopies: _rule, ...withoutRule } = game;
     expect(await planCleanUp(io, withoutRule, "en")).toEqual({ files: new Map([[old, 4]]), isIncomplete: false });

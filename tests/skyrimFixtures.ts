@@ -142,6 +142,8 @@ export function filesIo(files: Record<string, Uint8Array | string>): Io & { file
       return true;
     },
     exists: async (path) => find(path) !== undefined || under(path).length > 0,
+    // The names of the copies are tested where they are known (src-tauri/src/copies.rs).
+    removableCopies: async (paths) => paths,
     runClaude: async () => null,
   };
   return io;

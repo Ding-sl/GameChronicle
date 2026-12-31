@@ -462,7 +462,8 @@ export default function App() {
             values={config.gameSettings[overlay.game.id] ?? {}}
             isAutoUpdate={isAutoUpdated(config, overlay.game.id)}
             onSave={(values, isAutoUpdate) => saveGameSettings(overlay.game, values, isAutoUpdate)}
-            isBusy={isUpdating || isHeld}
+            isUpdating={isUpdating}
+            isHeld={isHeld}
             onImporting={(isRunning) => {
               setHeld(isRunning ? "import" : null);
               if (isRunning) setIsChronicleClosed(true);

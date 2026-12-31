@@ -10,15 +10,16 @@ import { Modal } from "./Modal";
 interface Props {
   io: Io;
   game: GameModule;
-  /** An update, a copy, an import or a clean-up is running: the copies may change meanwhile. */
-  isBusy: boolean;
+  /** What is running, an update, a copy, an import or a clean-up: the copies may change meanwhile. */
+  busyReason: string | null;
   /** Called as copies start going to the recycle bin, then end: nothing else may use them meanwhile. */
   onCleaning: (isRunning: boolean) => void;
 }
 
 /** The space a game's save copies take, and the button that removes those its story does without. */
-export function BackupSpace({ io, game, isBusy, onCleaning }: Props) {
+export function BackupSpace({ io, game, busyReason, onCleaning }: Props) {
   const { language, t } = useI18n();
+  const isBusy = busyReason !== null;
   const [bytes, setBytes] = useState<number | null>(null);
   /** What the player is asked to agree to; null when the dialog is closed. */
   const [plan, setPlan] = useState<CleanUpPlan | null>(null);
@@ -91,7 +92,7 @@ export function BackupSpace({ io, game, isBusy, onCleaning }: Props) {
         {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
         <button className="ghost" aria-disabled={isLocked} aria-describedby="backups-help" onClick={look}>{t.backups.clean}</button>
       </div>
-      <p role="status" className="status">{message ?? (isBusy && !isWorking ? t.diagnostics.busy : null)}</p>
+      <p role="status" className="status">{message ?? (isWorking ? null : busyReason)}</p>
       {error && <p className="error" role="alert">{error}</p>}
 
       <Modal

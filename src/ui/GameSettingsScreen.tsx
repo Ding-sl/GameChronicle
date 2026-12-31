@@ -15,8 +15,10 @@ interface Props {
   /** Whether the game's chronicles write themselves, on opening and when the game closes. */
   isAutoUpdate: boolean;
   onSave: (values: Record<string, string>, isAutoUpdate: boolean) => Promise<void>;
-  /** An update, an import or a clean-up of the copies is running: no other meanwhile. */
-  isBusy: boolean;
+  /** An update is running: neither an import nor a clean-up meanwhile. */
+  isUpdating: boolean;
+  /** The same for an import or a clean-up of the copies, which also need the settings to stay as they are. */
+  isHeld: boolean;
   /** Called as an import of the game's data starts, then ends. */
   onImporting: (isRunning: boolean) => void;
   /** The same for save copies going to the recycle bin. */
@@ -25,7 +27,7 @@ interface Props {
 }
 
 /** Settings that belong to one game (updates, folders), apart from the app-wide settings. */
-export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onCleaning, onClose }: Props) {
+export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isUpdating, isHeld, onImporting, onCleaning, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
   const [isAutoUpdateDraft, setIsAutoUpdateDraft] = useState(isAutoUpdate);
@@ -35,6 +37,9 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
 
   // Announce the new screen and start keyboard navigation from its top.
   useEffect(() => heading.current?.focus(), []);
+
+  const heldReason = isHeld ? t.gameSettings.held : null;
+  const busyReason = heldReason ?? (isUpdating ? t.diagnostics.busy : null);
 
   const save = async () => {
     setIsSaving(true);
@@ -92,11 +97,11 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
         })}
       </div>
 
-      <BackupSpace io={io} game={game} isBusy={isBusy} onCleaning={onCleaning} />
+      <BackupSpace io={io} game={game} busyReason={busyReason} onCleaning={onCleaning} />
 
-      <GameDataTransfer io={io} game={game} isBusy={isBusy} onImporting={onImporting} />
+      <GameDataTransfer io={io} game={game} busyReason={busyReason} onImporting={onImporting} />
 
-      <SettingsActions error={error} isSaving={isSaving} onSave={save} onCancel={onClose} />
+      <SettingsActions error={error} isSaving={isSaving} lockedReason={heldReason} onSave={save} onCancel={onClose} />
     </section>
   );
 }

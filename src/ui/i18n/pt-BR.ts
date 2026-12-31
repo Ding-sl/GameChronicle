@@ -551,6 +551,7 @@ export const ptBR: Messages = {
     autoUpdate: "Atualizar a crônica automaticamente",
     autoUpdateHelp:
       "O relato é escrito ao abrir uma crônica e ao fechar o jogo. Caso contrário, só é escrito quando você clica em “Atualizar”. Os jogos salvos são copiados nos dois casos.",
+    held: "Há uma importação ou uma limpeza das cópias em andamento: espere que termine.",
   },
   backups: {
     title: "Cópias dos jogos salvos",

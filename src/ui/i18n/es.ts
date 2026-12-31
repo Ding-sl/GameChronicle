@@ -552,6 +552,7 @@ export const es: Messages = {
     autoUpdate: "Actualizar la crónica automáticamente",
     autoUpdateHelp:
       "El relato se escribe al abrir una crónica y al cerrar el juego. Si no, solo se escribe cuando pulsas «Actualizar». Las partidas guardadas se copian en ambos casos.",
+    held: "Hay una importación o una limpieza de las copias en curso: espera a que termine.",
   },
   backups: {
     title: "Copias de las partidas guardadas",
