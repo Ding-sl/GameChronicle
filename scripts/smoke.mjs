@@ -525,7 +525,7 @@ const scenarios = {
     if (versionsOpened) {
       await wait(200);
       report.versionsDialog = {
-        modal: await app.evaluate(`!!document.querySelector('.versions-dialog')?.matches(':modal')`),
+        modal: await app.evaluate(`!!document.querySelector('.versions-dialog[open]')?.matches(':modal')`),
         focus: await app.evaluate(`document.activeElement?.tagName`),
         audit: JSON.parse(await app.evaluate(A11Y_AUDIT)),
       };
