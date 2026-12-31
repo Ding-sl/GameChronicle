@@ -692,6 +692,16 @@ describe("an episode already written", () => {
     expect(started((await view()).episodes[1], "Day 2")).toEqual(["Day 2 (not over yet), continued: Grey Coast: Trapper's Cabin; health 80 to 100%."]);
   });
 
+  it("tells an episode again when its save, of the same date, says other hours", async () => {
+    const hashOf = async (hours: number) => {
+      const { copy, view } = setup();
+      await copy({ ...FIRST, hours });
+      return hashesOf(await view());
+    };
+    expect(await hashOf(29)).toEqual(await hashOf(29));
+    expect(await hashOf(29)).not.toEqual(await hashOf(31));
+  });
+
   it("tells fish caught, however light", async () => {
     const { copy, view } = setup();
     await copy({ ...FIRST, counters: { FishCaught: 2.1 } });

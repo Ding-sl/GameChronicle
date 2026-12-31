@@ -257,11 +257,13 @@ export function progressItems(state: RunState, previous: RunState | undefined, o
   const pages = pagesOf(state);
   const isBrief = pages.filter((page) => !known.has(page.day)).length > MANY_DAYS;
   const day = isSave(state) ? state.day : (pages[pages.length - 1]?.day ?? 0);
+  const hours = rounded(state.hours);
   return [
     ...(mode ? [{ id: `mode:${state.mode}`, text: `Survival run, at the difficulty the game calls "${mode}".` }] : []),
     {
-      id: `survived:${state.stamp}`,
-      text: `The session ends on day ${day}, after ${rounded(state.hours)} in-game hours in all. The days below are in order; each gives the places entered, in order, region by region, then, when worth telling, what was suffered, the rest, and the health from its lowest to its highest. The game records nothing else: neither what was done at a place nor why, nor the weather, nor how a fight or an accident went. Make none of it up; when there is little, one or two sentences are enough.`,
+      // The date makes it new in each episode, even when no time has passed.
+      id: `survived:${state.stamp}/${day}/${hours}`,
+      text: `The session ends on day ${day}, after ${hours} in-game hours in all. The days below are in order; each gives the places entered, in order, region by region, then, when worth telling, what was suffered, the rest, and the health from its lowest to its highest. The game records nothing else: neither what was done at a place nor why, nor the weather, nor how a fight or an accident went. Make none of it up; when there is little, one or two sentences are enough.`,
     },
     ...pages.flatMap((page) => dayItems(page, { ...options, known: known.get(page.day), isOver: isRecord(state) || page.day < day, isBrief })),
     ...notesItems(state.generalNotes, previous?.generalNotes ?? "", options),
