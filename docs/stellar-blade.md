@@ -151,8 +151,9 @@ A session without any of these dates leaves no trace: it is told with the next o
 - The playtime goes on from one run to the next, and the save does not tell what it was when a New Game+
   began: the first session of a New Game+ has none, the next ones do.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-StellarBladeSave.sav`, `<seconds>` being the
-  time written in the save. A copy is read again once made, and counts only if it holds that save: one
-  cut short, damaged, or taken as the game was saving, is made again while the game still has the save.
+  time written in the save. None is made of a file the game replaces meanwhile. A copy counts only if
+  it holds that save: one cut short, damaged, or taken as the game was saving, is made again while the
+  game still has the save.
 - While a copy cannot be opened, or is damaged, nothing is read of its run, nor of those its New
   Game+ came from: without that state the sessions would be cut otherwise, and episodes already
   written would change. The error names the file. The other runs are read, unless that copy

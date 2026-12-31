@@ -8,11 +8,11 @@ mod server;
 mod tray;
 mod vault;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,8 +23,34 @@ struct DirEntry {
     mtime_ms: f64,
 }
 
+/// What `list_dir` said of a file.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SeenFile {
+    size: u64,
+    mtime_ms: f64,
+}
+
+impl SeenFile {
+    /// A file that is gone is no longer as it was seen.
+    fn is_still(&self, file: &Path) -> std::io::Result<bool> {
+        match fs::metadata(file) {
+            Ok(meta) => Ok(meta.len() == self.size && mtime_ms(&meta) == self.mtime_ms),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+fn mtime_ms(meta: &fs::Metadata) -> f64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0.0, |d| d.as_millis() as f64)
 }
 
 #[tauri::command]
@@ -33,16 +59,11 @@ fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     for entry in fs::read_dir(&path).map_err(err)? {
         let entry = entry.map_err(err)?;
         let meta = entry.metadata().map_err(err)?;
-        let mtime_ms = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0.0, |d| d.as_millis() as f64);
         entries.push(DirEntry {
             name: entry.file_name().to_string_lossy().into_owned(),
             is_dir: meta.is_dir(),
             size: meta.len(),
-            mtime_ms,
+            mtime_ms: mtime_ms(&meta),
         });
     }
     Ok(entries)
@@ -84,14 +105,55 @@ fn write_text(app: tauri::AppHandle, path: String, text: String) -> Result<(), S
     fs::rename(&tmp, target).map_err(err)
 }
 
-/// Copies to the same places `write_text` writes to.
+/// Copies to the same places `write_text` writes to. False when the source is in use or no
+/// longer as `seen`: nothing is written then.
 #[tauri::command]
-fn copy_file(app: tauri::AppHandle, src: String, dst: String) -> Result<(), String> {
-    check_writable(Path::new(&dst), &app_data_dir(&app)?)?;
-    if let Some(parent) = Path::new(&dst).parent() {
-        fs::create_dir_all(parent).map_err(err)?;
+fn copy_file(app: tauri::AppHandle, src: String, dst: String, seen: SeenFile) -> Result<bool, String> {
+    let target = Path::new(&dst);
+    let tmp = staging_file(target);
+    let app_data = app_data_dir(&app)?;
+    check_writable(target, &app_data)?;
+    check_writable(&tmp, &app_data)?;
+    copy_as_seen(Path::new(&src), target, &tmp, &seen).map_err(err)
+}
+
+/// A name of its own for each copy: the command line may be copying the same save.
+fn staging_file(target: &Path) -> PathBuf {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let mut name = target.as_os_str().to_owned();
+    name.push(format!(".{}-{nanos}.tmp", std::process::id()));
+    PathBuf::from(name)
+}
+
+/// Through `tmp`, so that a copy cut short never takes the place of `target`.
+fn copy_as_seen(src: &Path, target: &Path, tmp: &Path, seen: &SeenFile) -> std::io::Result<bool> {
+    if !seen.is_still(src)? {
+        return Ok(false);
     }
-    fs::copy(&src, &dst).map(|_| ()).map_err(err)
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::File::create_new(tmp)?; // fails rather than take over the file of another copy
+    let copied = copy_unchanged(src, tmp, seen)
+        .and_then(|is_whole| if is_whole { fs::rename(tmp, target).map(|_| true) } else { Ok(false) });
+    if !matches!(copied, Ok(true)) {
+        let _ = fs::remove_file(tmp); // no save is read under that name
+    }
+    copied
+}
+
+/// Whether `tmp` now holds the file as it was `seen`: a game may replace it meanwhile.
+fn copy_unchanged(src: &Path, tmp: &Path, seen: &SeenFile) -> std::io::Result<bool> {
+    match fs::copy(src, tmp) {
+        Ok(copied) => Ok(copied == seen.size && seen.is_still(src)?),
+        Err(e) if is_in_use(&e) || !seen.is_still(src)? => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Windows' sharing and lock violations: another program, the game maybe, holds the file.
+fn is_in_use(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
 #[tauri::command]
@@ -549,6 +611,85 @@ mod write_tests {
         fs::remove_dir(&game).unwrap();
         assert!(check_writable(&out, &app).is_err());
         assert!(check_writable(&out.join("Save1.ess"), &app).is_err());
+    }
+
+    /// As the app sees it: Windows keeps what a folder's list says apart from the file.
+    fn seen(path: &Path) -> SeenFile {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let list = list_dir(path.parent().unwrap().to_string_lossy().into_owned()).unwrap();
+        let entry = list.into_iter().find(|e| e.name == name).unwrap();
+        SeenFile { size: entry.size, mtime_ms: entry.mtime_ms }
+    }
+
+    #[test]
+    fn copies_a_save_whole_or_not_at_all() {
+        let (_, base) = app_data("copy", |base| base.join("backups"));
+        let src = base.join("game").join("Save1.ess");
+        let copy = base.join("backups").join("Brynja_0A1B2C3D").join("Save1.ess");
+        let tmp = staging_file(&copy);
+        fs::write(&src, "first save").unwrap();
+        let first = seen(&src);
+        assert!(copy_as_seen(&src, &copy, &tmp, &first).unwrap());
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "first save");
+
+        // The game has replaced the save since it was listed: the copy made stays.
+        fs::write(&src, "the save that follows").unwrap();
+        assert!(!copy_as_seen(&src, &copy, &tmp, &first).unwrap());
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "first save");
+        // The same, found once the copy is made.
+        assert!(!copy_unchanged(&src, &tmp, &first).unwrap());
+
+        // The file of another copy under way is left to it.
+        assert!(copy_as_seen(&src, &copy, &tmp, &seen(&src)).is_err());
+        assert!(tmp.exists());
+        fs::remove_file(&tmp).unwrap();
+
+        // One cut short is replaced.
+        fs::write(&copy, "the sa").unwrap();
+        assert!(copy_as_seen(&src, &copy, &tmp, &seen(&src)).unwrap());
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "the save that follows");
+        assert!(!tmp.exists());
+
+        // Of the same size, but written at another time.
+        let mut older = seen(&src);
+        older.mtime_ms -= 1.0;
+        assert!(!copy_as_seen(&src, &copy, &tmp, &older).unwrap());
+
+        // Gone before the copy, then as it is made.
+        let last = seen(&src);
+        fs::remove_file(&src).unwrap();
+        assert!(!copy_as_seen(&src, &copy, &tmp, &last).unwrap());
+        assert!(!copy_unchanged(&src, &tmp, &last).unwrap());
+        assert!(copy.exists() && !tmp.exists());
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_is_an_error() {
+        let (_, base) = app_data("unwritable", |base| base.join("backups"));
+        let src = base.join("game").join("Save1.ess");
+        fs::write(&src, "a save").unwrap();
+        // A file where the folder should be, then no folder at all.
+        fs::write(base.join("backups"), "").unwrap();
+        let copy = base.join("backups").join("Save1.ess");
+        assert!(copy_as_seen(&src, &copy, &staging_file(&copy), &seen(&src)).is_err());
+        assert!(copy_unchanged(&src, &base.join("nowhere").join("Save1.ess"), &seen(&src)).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_the_game_holds_waits_for_the_next_backup() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_, base) = app_data("held", |base| base.join("backups"));
+        let src = base.join("game").join("Save1.ess");
+        let copy = base.join("backups").join("Save1.ess");
+        let tmp = staging_file(&copy);
+        fs::write(&src, "a save").unwrap();
+        let listed = seen(&src);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&src).unwrap();
+        assert!(!copy_as_seen(&src, &copy, &tmp, &listed).unwrap());
+        assert!(!copy.exists() && !tmp.exists());
+        drop(held);
+        assert!(copy_as_seen(&src, &copy, &tmp, &listed).unwrap());
     }
 
     #[test]

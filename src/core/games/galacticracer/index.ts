@@ -14,6 +14,7 @@ import { dialogueEntries, HERO, progressItems } from "./progress";
 import { readProfile, type Profile } from "./saveFile";
 import { loadGameTexts, type GameTexts } from "./texts";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 
 export const GALACTIC_RACER_ID = "star-wars-galactic-racer";
 const CHARACTER_ID = "shade";
@@ -175,8 +176,8 @@ export function createGalacticRacerModule(
     return found;
   }
 
-  /** The newest profile of each folder, with the newest change of its files. */
-  async function liveSaves(io: Io): Promise<(FoundSave & { mtimeMs: number; profileName: string; runName?: string })[]> {
+  /** The newest profile of each folder, with its files. */
+  async function liveSaves(io: Io): Promise<(FoundSave & { profile: DirEntry; run?: DirEntry })[]> {
     const saves = [];
     for (const { dir, entries } of await profileDirs(io)) {
       const newest = (pattern: RegExp) =>
@@ -187,11 +188,10 @@ export function createGalacticRacerModule(
       saves.push({
         id: saveId(Math.floor(profile.mtimeMs / 1000)),
         profilePath: joinPath(dir, profile.name),
-        profileName: profile.name,
         runPath: run && joinPath(dir, run.name),
-        runName: run?.name,
         realTimeMs: profile.mtimeMs,
-        mtimeMs: Math.max(profile.mtimeMs, run?.mtimeMs ?? 0),
+        profile,
+        run,
       });
     }
     return saves;
@@ -297,22 +297,21 @@ export function createGalacticRacerModule(
     },
 
     async backup(io): Promise<BackupReport> {
-      const existing = new Set((await listDirSafe(io, backupDir)).map((e) => e.name));
+      const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
-      for (const save of await liveSaves(io)) {
-        const seconds = save.id.replace(/^griffin_/, "");
-        const files = save.runPath ? 2 : 1;
-        const profileCopy = `${seconds}-${save.profileName}`;
-        if (existing.has(profileCopy) || now - save.mtimeMs <= SETTLE_MS) {
-          skipped += files;
-          continue;
-        }
-        // The profile last: a state counts as backed up once its profile is there.
-        if (save.runPath) await io.copyFile(save.runPath, joinPath(backupDir, `${seconds}-${save.runName}`));
-        await io.copyFile(save.profilePath, joinPath(backupDir, profileCopy));
-        copied += files;
+      for (const { id, profile, run, profilePath, runPath } of await liveSaves(io)) {
+        const copyName = (file: DirEntry) => `${id.replace(/^griffin_/, "")}-${file.name}`;
+        const copyRun = async () => !run || !runPath || (await copySave(io, runPath, joinPath(backupDir, copyName(run)), run));
+        // The profile last: a state counts as backed up once its profile is there, whole.
+        const isCopied = existing.get(copyName(profile)) === profile.size;
+        const isSettled = now - Math.max(profile.mtimeMs, run?.mtimeMs ?? 0) > SETTLE_MS;
+        const isMade =
+          !isCopied && isSettled && (await copyRun()) && (await copySave(io, profilePath, joinPath(backupDir, copyName(profile)), profile));
+        const files = run ? 2 : 1;
+        if (isMade) copied += files;
+        else skipped += files;
       }
       return { copied, skipped, backupDir };
     },

@@ -17,6 +17,7 @@ import { GAME_TITLE, journalOf, progressItems, type GameData } from "./progress"
 import { readSave, type GameNumber, type MassEffectSave } from "./saveFile";
 import type { TalkTable } from "./talk";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 
 export const MASS_EFFECT_ID = "mass-effect-legendary-edition";
 const GAMES: GameNumber[] = [1, 2, 3];
@@ -139,6 +140,7 @@ interface SaveFile {
   path: string;
   name: string;
   mtimeMs: number;
+  size: number;
 }
 
 /** The name of a save file's copy; also tells a live file from one already copied. */
@@ -180,7 +182,7 @@ export function createMassEffectModule(
   // A save file is read once per app run.
   const parsed = new Map<string, Promise<MassEffectSave>>();
   function parse(io: Io, file: SaveFile): Promise<MassEffectSave> {
-    const key = `${file.path}|${file.mtimeMs}`;
+    const key = `${file.path}|${file.mtimeMs}|${file.size}`;
     let save = parsed.get(key);
     if (!save) {
       save = io.readBytes(file.path).then(readSave);
@@ -213,6 +215,7 @@ export function createMassEffectModule(
           path: joinPath(dir, entry.name),
           name: match[2],
           mtimeMs: Number(match[1]) * 1000,
+          size: entry.size,
         });
       }
     }
@@ -226,8 +229,8 @@ export function createMassEffectModule(
       for (const folder of await listDirSafe(io, root)) {
         if (!folder.isDir || NOT_A_CAREER.test(folder.name)) continue;
         const dir = joinPath(root, folder.name);
-        for (const { name, mtimeMs } of (await io.listDir(dir)).filter(isSave)) {
-          files.push({ careerId: `ME${game}-${folder.name}`, path: joinPath(dir, name), name, mtimeMs });
+        for (const { name, mtimeMs, size } of (await io.listDir(dir)).filter(isSave)) {
+          files.push({ careerId: `ME${game}-${folder.name}`, path: joinPath(dir, name), name, mtimeMs, size });
         }
       }
     }
@@ -235,8 +238,8 @@ export function createMassEffectModule(
     // when that one is known: a save's content never makes up a path.
     const careers = new Map([...backedUp, ...files].map((f) => [f.careerId.toLowerCase(), f.careerId]));
     const exportDir = joinPath(settings.saveDir, "ME1", EXPORT_DIR);
-    for (const { name, mtimeMs } of (await listDirSafe(io, exportDir)).filter(isSave)) {
-      const file = { careerId: "", path: joinPath(exportDir, name), name, mtimeMs };
+    for (const { name, mtimeMs, size } of (await listDirSafe(io, exportDir)).filter(isSave)) {
+      const file = { careerId: "", path: joinPath(exportDir, name), name, mtimeMs, size };
       const save = await parseOrNull(io, file);
       const careerId = careers.get(`me1-${save?.careerId ?? ""}`.toLowerCase());
       if (careerId) files.push({ ...file, careerId });
@@ -398,18 +401,15 @@ export function createMassEffectModule(
     /** Every career's saves: a Shepard's own go on in another career later. */
     async backup(io): Promise<BackupReport> {
       const backedUp = await backedUpFiles(io);
-      const existing = new Set(backedUp.map((f) => `${f.careerId}\\${backupName(f)}`));
+      const existing = new Map(backedUp.map((f) => [`${f.careerId}\\${backupName(f)}`, f.size]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const file of await liveFiles(io, backedUp)) {
         const copy = `${file.careerId}\\${backupName(file)}`;
-        if (existing.has(copy) || now - file.mtimeMs <= SETTLE_MS) {
-          skipped++;
-          continue;
-        }
-        await io.copyFile(file.path, joinPath(settings.backupRoot, copy));
-        copied++;
+        const isMissing = existing.get(copy) !== file.size && now - file.mtimeMs > SETTLE_MS;
+        if (isMissing && (await copySave(io, file.path, joinPath(settings.backupRoot, copy), file))) copied++;
+        else skipped++;
       }
       return { copied, skipped, backupDir: settings.backupRoot };
     },

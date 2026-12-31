@@ -145,9 +145,9 @@ Boss and story items use the tags kept from the earlier saves, like the dialogue
   not told again; playtime and deaths are counted from the end of the run before. When no save of
   an earlier run is known, nothing is taken as kept.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-WorldState_<slot>.sav`, `<seconds>` being
-  the time written in the save. A copy is read again once made, and counts only if it holds that save:
-  one cut short, damaged, or taken as the game was saving, is made again while the game still has
-  the save.
+  the time written in the save. None is made of a file the game replaces meanwhile. A copy counts
+  only if it holds that save: one cut short, damaged, or taken as the game was saving, is made
+  again while the game still has the save.
 - A copy that cannot be read keeps its place in the timeline, by its name and folder, with an
   estimated playtime: its episode and the next one wait. While the file itself cannot be opened,
   its whole session waits, and so does a New Game+ that needs it to know what was kept.

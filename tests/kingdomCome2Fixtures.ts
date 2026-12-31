@@ -1,6 +1,6 @@
 /** Builders for Kingdom Come: Deliverance II files. Fictional quests, characters and lines only. */
 import { deflateRawSync, deflateSync } from "node:zlib";
-import { filesIo, text, u16, u32, zstr } from "./skyrimFixtures";
+import { text, u16, u32, zstr } from "./skyrimFixtures";
 
 export const SAVES = "H:\\Saved Games\\kingdomcome2\\saves";
 export const GAME = "G:\\Kcd2";
@@ -263,9 +263,3 @@ export const gameFiles = (): Record<string, Uint8Array> => ({
   [`${GAME}\\Localization\\French_xml.pak`]: textArchive(1),
   [`${GAME}\\Bin\\Build\\KingdomCome.exe`]: new Uint8Array([1]),
 });
-
-/** `filesIo`, whose copies are made. */
-export function gameIo(files: Record<string, Uint8Array>) {
-  const io = filesIo(files);
-  return { ...io, copyFile: async (from: string, to: string) => void io.files.set(to, io.files.get(from)!) };
-}

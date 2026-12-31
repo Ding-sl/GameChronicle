@@ -18,6 +18,7 @@ import type {
   SaveInfo,
 } from "../../types";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { Characters } from "./characters";
 import { KINGDOM_COME_2_COVERAGE } from "./coverage";
@@ -243,9 +244,8 @@ export function createKingdomCome2Module(
   /** Name of the copy to make of a live save; null when there is one, or when the file cannot be read now. */
   async function missingCopy(io: Io, path: string, entry: DirEntry, existing: Map<string, number>): Promise<string | null> {
     try {
-      if (existing.get(await copyNameOf(entry, headerOf(io, path, entry))) === entry.size) return null;
-      // Read again: the game may have put another save under this name since the listing.
-      return await copyNameOf(entry, readStart(io, path, HEADER_BYTES).then(parseHeader));
+      const name = await copyNameOf(entry, headerOf(io, path, entry));
+      return existing.get(name) === entry.size ? null : name;
     } catch (error) {
       warn("saves", "Kingdom Come save not read", error, path);
       return null;
@@ -423,10 +423,8 @@ export function createKingdomCome2Module(
       for (const entry of await saveEntries(io, liveDir, LIVE_SAVE)) {
         const path = joinPath(liveDir, entry.name);
         const copy = now - entry.mtimeMs > SETTLE_MS && (await missingCopy(io, path, entry, existing));
-        if (copy) {
-          await io.copyFile(path, joinPath(backupDir, copy));
-          copied++;
-        } else skipped++;
+        if (copy && (await copySave(io, path, joinPath(backupDir, copy), entry))) copied++;
+        else skipped++;
       }
       return { copied, skipped, backupDir };
     },

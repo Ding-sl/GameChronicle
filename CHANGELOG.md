@@ -9,6 +9,9 @@ What changes for players, version by version. The numbers follow
 - The save made when you quit a game is no longer missed by the copy that follows: the app now
   waits 20 seconds after the game closes, instead of 5, before it copies the saves and updates
   the chronicle.
+- The copies of your saves are safer, for every game: a copy that is interrupted, or made just as
+  the game writes a new save, no longer takes the place of a good one. The save is copied the next
+  time. A copy cut short earlier is made again if the game still has the save.
 - New game: Kingdom Come: Deliverance II (Steam version). The recap tells the conversations
   held, with the game's own lines, the quests, what Henry wrote in his journal and the places;
   the quests under way show in their panel. One playthrough per folder of saves. The game

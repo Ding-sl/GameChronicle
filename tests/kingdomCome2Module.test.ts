@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { loadView } from "../src/core/chronicle";
 import type { Io } from "../src/core/io";
 import { createKingdomCome2Module } from "../src/core/games/kingdomcome2";
-import { BACKUPS, GAME, gameFiles, gameIo, save, SAVES, SCRIPTS, zip, type SaveFixture } from "./kingdomCome2Fixtures";
+import { BACKUPS, GAME, gameFiles, save, SAVES, SCRIPTS, zip, type SaveFixture } from "./kingdomCome2Fixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 
 const T0 = 1_700_000_000;
 const TALK = "valley/bell1/talk";
@@ -42,7 +43,7 @@ const without = (io: Io, isLocked: (path: string) => boolean): Io => ({
 });
 
 function setUp(files: Record<string, Uint8Array> = { ...saves(), ...gameFiles() }, language: "en" | "fr" = "en") {
-  const io = gameIo(files);
+  const io = filesIo(files);
   return { io, game: createKingdomCome2Module(io, { gameDir: GAME }, language) };
 }
 
@@ -195,6 +196,14 @@ describe("Kingdom Come: Deliverance II", () => {
     expect(io.files.has(`${BACKUPS}\\playline0\\save009_0.unknown.whs`)).toBe(true);
     expect(await game.backup(io, "playline0")).toMatchObject({ copied: 0, skipped: 1 });
     expect(await game.listCharacters(io)).toEqual([]);
+  });
+
+  it("makes no copy of a save the game replaces meanwhile", async () => {
+    const { io, game } = setUp();
+    replaceAsCopied(io, "save002.whs");
+    expect(await game.backup(io, "playline0")).toMatchObject({ copied: 1, skipped: 1 });
+    expect(io.files.has(`${BACKUPS}\\playline0\\${ID2}.whs`)).toBe(false);
+    expect(await game.backup(io, "playline0")).toMatchObject({ copied: 1, skipped: 1 });
   });
 
   it("goes on copying when one save cannot be read", async () => {

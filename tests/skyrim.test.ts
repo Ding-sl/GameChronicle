@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSkyrimModule } from "../src/core/games/skyrim";
 import { gameDateLabel, parseDialogueHistory, voiceHint } from "../src/core/games/skyrim/dialogueHistory";
 import { parsePlaytime, parseSaveHeader, parseSaveName } from "../src/core/games/skyrim/saveFile";
-import { filesIo } from "./skyrimFixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
 
 function wstring(text: string): number[] {
   const bytes = [...new TextEncoder().encode(text)];
@@ -104,6 +104,48 @@ describe("dialogue history", () => {
     const text = '[{"time":20107192036,"lines":[{"line":"étripe","wav":""}]}]';
     const bytes = new Uint8Array([...text].map((c) => (c === "é" ? 0xe9 : c.charCodeAt(0))));
     expect(parseDialogueHistory(bytes)[0].lines[0].text).toBe("étripe");
+  });
+});
+
+describe("backup", () => {
+  it("makes a copy again when the game replaced the save meanwhile, or when it was cut short", async () => {
+    const name = "Save1_0A1B2C3D_0_4272796E6A61_Cell_000101_20261209202101_2_1";
+    const io = filesIo({ [`S:\\Saves\\${name}.ess`]: "a whole save", [`S:\\Saves\\${name}.skse`]: "its script data" });
+    const game = createSkyrimModule(io, { documentsDir: "S:", backupRoot: "B:", gameDataDir: "M:" });
+    const copyOf = (path: string) => [...io.files.keys()].find((p) => p.startsWith("B:") && p.endsWith(path));
+    replaceAsCopied(io, `${name}.ess`);
+    expect(await game.backup(io, "0A1B2C3D")).toMatchObject({ copied: 1, skipped: 1 });
+    expect(copyOf(`${name}.ess`)).toBeUndefined();
+    expect(await game.backup(io, "0A1B2C3D")).toMatchObject({ copied: 1, skipped: 1 });
+
+    const copy = copyOf(`${name}.ess`)!;
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, whole.subarray(0, 5));
+    expect(await game.backup(io, "0A1B2C3D")).toMatchObject({ copied: 1, skipped: 1 });
+    expect(io.files.get(copy)).toEqual(whole);
+  });
+
+  it("goes on without a copy it cannot make again, but fails when it can make none", async () => {
+    const names = [1, 2].map((n) => `Save${n}_0A1B2C3D_0_4272796E6A61_Cell_00010${n}_2026120920210${n}_2_1.ess`);
+    const io = filesIo(Object.fromEntries(names.map((name) => [`S:\\Saves\\${name}`, "a whole save"])));
+    const game = createSkyrimModule(io, { documentsDir: "S:", backupRoot: "B:", gameDataDir: "M:" });
+    const copies = () => [...io.files.keys()].filter((p) => p.startsWith("B:"));
+    await game.backup(io, "0A1B2C3D");
+    const [first, second] = copies();
+    io.files.set(first, new Uint8Array(3));
+    io.files.delete(second);
+    const { copyFile } = io;
+    let locked = first;
+    io.copyFile = async (src, dst, seen) => {
+      if (dst === locked) throw new Error("locked");
+      return copyFile(src, dst, seen);
+    };
+    expect(await game.backup(io, "0A1B2C3D")).toMatchObject({ copied: 1, skipped: 1 });
+    expect(copies()).toEqual([first, second]);
+
+    io.files.delete(second);
+    locked = second;
+    await expect(game.backup(io, "0A1B2C3D")).rejects.toThrow("locked");
   });
 });
 

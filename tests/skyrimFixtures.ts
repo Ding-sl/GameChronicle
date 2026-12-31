@@ -110,7 +110,7 @@ export function filesIo(files: Record<string, Uint8Array | string>): Io & { file
   for (const [path, data] of Object.entries(files)) set(path, data);
   const find = (path: string) => [...store.entries()].find(([p]) => p.toLowerCase() === path.toLowerCase())?.[1];
   const under = (dir: string) => [...store.keys()].filter((p) => p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`));
-  return {
+  const io: Io & { files: Map<string, Uint8Array> } = {
     files: store,
     homeDir: "H:",
     dataDir: "A:",
@@ -132,8 +132,27 @@ export function filesIo(files: Record<string, Uint8Array | string>): Io & { file
       return data ? new TextDecoder().decode(data) : null;
     },
     writeText: async (path, t) => void set(path, t),
-    copyFile: async () => {},
+    async copyFile(src, dst, seen) {
+      const at = src.lastIndexOf("\\");
+      const entry = (await io.listDir(src.slice(0, at))).find((e) => e.name.toLowerCase() === src.slice(at + 1).toLowerCase());
+      if (entry?.size !== seen.size || entry.mtimeMs !== seen.mtimeMs) return false;
+      set(dst, find(src)!);
+      return true;
+    },
     exists: async (path) => find(path) !== undefined || under(path).length > 0,
     runClaude: async () => null,
+  };
+  return io;
+}
+
+/** The game writes over the file whose path ends with `name`, just as its next copy is made. */
+export function replaceAsCopied(io: Io & { files: Map<string, Uint8Array> }, name: string): void {
+  const { copyFile } = io;
+  io.copyFile = async (src, dst, seen) => {
+    if (src.endsWith(name)) {
+      io.files.set(src, Uint8Array.from([...io.files.get(src)!, 0]));
+      io.copyFile = copyFile;
+    }
+    return copyFile(src, dst, seen);
   };
 }

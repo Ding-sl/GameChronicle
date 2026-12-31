@@ -27,7 +27,8 @@ interface (`src/core/io.ts`).
 
 `updateChronicle(io, game, characterId, options)` in `src/core/chronicle.ts`:
 
-1. **Backup**: `game.backup()` copies the character's new save files and history files.
+1. **Backup**: `game.backup()` copies the character's new save files and history files. A file the
+   game replaces meanwhile is left for the next backup (`copySave`).
 2. **Snapshot**: the current `chronicle.json` is kept in memory.
 3. **Load**: `loadView()` asks the game module for every known save and its dialogue
    history, builds the episodes (`timeline.ts`), adds the quest journal before and after
@@ -340,7 +341,7 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `list_dir` | entries with size and mtime |
 | `read_bytes` | raw bytes (optionally from an offset, optionally only N), returned as a binary IPC response |
 | `write_text` | atomic write, creates folders; only inside the app data folder or a backup folder set in `config.json` (`backupRoot`), never a whole drive; unit-tested with `cargo test` |
-| `copy_file` | creates folders; same destinations as `write_text` |
+| `copy_file` | atomic copy, creates folders; same destinations as `write_text`; copies nothing and returns false when the source is gone, in use or no longer as `list_dir` gave it (`seen`), before or after the copy; unit-tested with `cargo test` |
 | `path_exists` | |
 | `run_claude` | spawns Claude Code for one text (a model, the instructions, a JSON schema and the prompt, sent through stdin); its options are fixed in `claude.rs`, no tools and no MCP server; returns stdout/stderr/exit code; can be stopped by its id (`calls.rs`); unit-tested with `cargo test` |
 | `claude_version` | `claude --version` |

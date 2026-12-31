@@ -9,6 +9,7 @@ import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
 import type { BackupReport, CharacterData, CharacterSummary, DialogueEntry, GameModule, SaveInfo, SettingField } from "../../types";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { MORTAL_SHELL_2_COVERAGE } from "./coverage";
 import { loadGameData, loadGameTexts, PAKS_DIR, type GameData, type GameTexts } from "./gameData";
@@ -290,16 +291,6 @@ export function createMortalShell2Module(
     };
   }
 
-  /** Whether a file holds this state: the game may replace its own at any moment, even while it is copied. */
-  async function holds(io: Io, path: string, state: SaveState): Promise<boolean> {
-    try {
-      return isSameState(readSave(await io.readBytes(path)), state);
-    } catch (error) {
-      warn("saves", "Mortal Shell II save not read", error, path);
-      return false;
-    }
-  }
-
   return {
     id: MORTAL_SHELL_2_ID,
     name: "Mortal Shell II",
@@ -343,23 +334,8 @@ export function createMortalShell2Module(
         const copy = joinPath(settings.backupRoot, backupFolder(found), backupName(found));
         const known = copies.get(copy);
         const isCopied = known?.save !== undefined && isSameState(known.save, found);
-        if (isCopied || now - found.entry.mtimeMs <= SETTLE_MS || !(await holds(io, found.path, found))) {
-          skipped++;
-          continue;
-        }
-        try {
-          await io.copyFile(found.path, copy);
-        } catch (error) {
-          // Where there is none yet, the backup folder itself fails: the player must know.
-          if (!known) throw error;
-          // One in use by another program is left for the next time.
-          warn("saves", "Mortal Shell II copy not made again", error, copy);
-          skipped++;
-          continue;
-        } finally {
-          forget(copy);
-        }
-        if (!(await holds(io, copy, found))) {
+        const isMissing = !isCopied && now - found.entry.mtimeMs > SETTLE_MS;
+        if (!isMissing || !(await copySave(io, found.path, copy, found.entry).finally(() => forget(copy)))) {
           skipped++;
           continue;
         }

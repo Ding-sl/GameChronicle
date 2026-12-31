@@ -120,7 +120,6 @@ function setup(saves: Record<string, SaveFixture>, assets: Record<string, Uint8A
   for (const [name, save] of Object.entries(saves)) put(name, save);
   const listDir = io.listDir;
   io.listDir = async (dir) => (await listDir(dir)).map((e) => ({ ...e, mtimeMs: mtimes.get(e.name) ?? e.mtimeMs }));
-  io.copyFile = async (src, dst) => void io.files.set(dst, io.files.get(src)!);
   const full = Object.assign(io, { decompressOodle: copyBlocks });
   const game = createMortalShell2Module(full, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP }, "en");
   return { io: full, game, put, mtimes };
@@ -403,7 +402,7 @@ describe("Mortal Shell II module", () => {
   });
 
   it("makes a copy cut short again, and none of a save replaced meanwhile", async () => {
-    const { io, game } = setup({ "WorldState_0.sav": SECOND });
+    const { io, game, put } = setup({ "WorldState_0.sav": SECOND });
     const copy = `${BACKUP}\\slot-0\\${SECOND.savedAtSec}-WorldState_0.sav`;
     io.files.set(copy, saveFile(SECOND).subarray(0, 300));
     // The live file still tells the state its copy does not.
@@ -412,21 +411,25 @@ describe("Mortal Shell II module", () => {
     expect(io.files.get(copy)).toEqual(saveFile(SECOND));
 
     io.files.delete(copy);
+    // The game writes the next save once this one is listed, before it is read.
     const readBytes = io.readBytes;
-    let reads = 0;
     const other = createMortalShell2Module(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP }, "en");
-    io.readBytes = async (path, ...range) => (path.endsWith("WorldState_0.sav") && ++reads > 1 ? saveFile(NEW_GAME_PLUS) : readBytes(path, ...range));
+    io.readBytes = async (path, ...range) => {
+      if (path.endsWith("WorldState_0.sav")) put("WorldState_0.sav", NEW_GAME_PLUS);
+      return readBytes(path, ...range);
+    };
     expect(await other.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUP))).toEqual([]);
   });
 
-  it("makes again a copy taken as the game replaced the save", async () => {
-    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+  it("makes no copy as the game replaces the save, and both the next time", async () => {
+    const { io, game, put } = setup({ "WorldState_0.sav": FIRST });
     const copyFile = io.copyFile;
     // The next save comes between the check and the copy, and the game keeps the one before.
-    io.copyFile = async (src, dst) => {
-      io.files.set(`${SAVES}\\WorldState_0.sav`, saveFile(SECOND));
-      io.files.set(`${SAVES}\\WorldState_Backup_0_0.sav`, saveFile(FIRST));
-      await copyFile(src, dst);
+    io.copyFile = async (src, dst, seen) => {
+      put("WorldState_0.sav", SECOND);
+      put("WorldState_Backup_0_0.sav", FIRST);
+      return copyFile(src, dst, seen);
     };
     expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
     io.copyFile = copyFile;
@@ -445,7 +448,7 @@ describe("Mortal Shell II module", () => {
       if (path === inUse) throw new Error("locked");
     };
     io.readBytes = async (path, ...range) => (refuse(path), readBytes(path, ...range));
-    io.copyFile = async (src, dst) => (refuse(dst), copyFile(src, dst));
+    io.copyFile = async (src, dst, seen) => (refuse(dst), copyFile(src, dst, seen));
     expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
   });
 
@@ -468,9 +471,9 @@ describe("Mortal Shell II module", () => {
     for (const [locked, other] of [[FIRST, SECOND], [SECOND, FIRST]]) {
       io.files.set(copyOf(locked), saveFile(locked).subarray(0, 300));
       io.files.delete(copyOf(other));
-      io.copyFile = async (src, dst) => {
+      io.copyFile = async (src, dst, seen) => {
         if (dst === copyOf(locked)) throw new Error("locked");
-        return copyFile(src, dst);
+        return copyFile(src, dst, seen);
       };
       expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
       expect(io.files.get(copyOf(other))).toEqual(saveFile(other));

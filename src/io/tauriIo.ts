@@ -78,7 +78,7 @@ export async function createTauriIo(): Promise<Io> {
       return new TextDecoder().decode(await readRaw(path));
     },
     writeText: (path, text) => invoke("write_text", { path, text }),
-    copyFile: (src, dst) => invoke("copy_file", { src, dst }),
+    copyFile: (src, dst, { size, mtimeMs }) => invoke<boolean>("copy_file", { src, dst, seen: { size, mtimeMs } }),
     exists: (path) => invoke<boolean>("path_exists", { path }),
     saveMarkdownAs: (suggestedName, text) => invoke<string | null>("save_markdown_as", { suggestedName, text }),
     isProcessRunning: (names) => invoke<boolean>("is_process_running", { names }),

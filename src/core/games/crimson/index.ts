@@ -22,6 +22,7 @@ import { progressItems } from "./progress";
 import { readLobby, readSave } from "./saveFile";
 import { loadGameTexts, type GameTexts } from "./texts";
 import { warn } from "../../warnings";
+import { copySave } from "../copySave";
 
 export const CRIMSON_ID = "crimson-desert";
 const STEAM_APP_ID = "3321460";
@@ -173,8 +174,8 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return found;
   }
 
-  /** Live saves with both files, and the newest change of their files. */
-  async function liveSaves(io: Io): Promise<(FoundSave & { mtimeMs: number })[]> {
+  /** Live saves with both files. */
+  async function liveSaves(io: Io): Promise<(FoundSave & { save: DirEntry; lobby: DirEntry })[]> {
     const saves = [];
     for (const slot of await slotDirs(io)) {
       const files = new Map((await listDirSafe(io, slot.dir)).map((e) => [e.name, e]));
@@ -189,7 +190,8 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
           savePath: joinPath(slot.dir, SAVE_FILE),
           lobbyPath,
           realTimeMs: info.realTimeMs,
-          mtimeMs: Math.max(save.mtimeMs, lobby.mtimeMs),
+          save,
+          lobby,
         });
       } catch (error) {
         warn("saves", "Crimson Desert lobby not read", error, lobbyPath);
@@ -317,19 +319,20 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     },
 
     async backup(io): Promise<BackupReport> {
-      const existing = new Set((await listDirSafe(io, backupDir)).map((e) => e.name));
+      const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
-      for (const save of await liveSaves(io)) {
-        if (existing.has(`${save.id}-${LOBBY_FILE}`) || now - save.mtimeMs <= SETTLE_MS) {
-          skipped += FILES_PER_SAVE;
-          continue;
-        }
-        // The lobby last: a save counts as backed up once its lobby is there.
-        await io.copyFile(save.savePath, joinPath(backupDir, `${save.id}-${SAVE_FILE}`));
-        await io.copyFile(save.lobbyPath, joinPath(backupDir, `${save.id}-${LOBBY_FILE}`));
-        copied += FILES_PER_SAVE;
+      for (const { id, savePath, lobbyPath, save, lobby } of await liveSaves(io)) {
+        const saveCopy = joinPath(backupDir, `${id}-${SAVE_FILE}`);
+        const lobbyCopy = joinPath(backupDir, `${id}-${LOBBY_FILE}`);
+        // The lobby last: a save counts as backed up once its lobby is there, whole.
+        const isCopied = existing.get(`${id}-${LOBBY_FILE}`) === lobby.size;
+        const isSettled = now - Math.max(save.mtimeMs, lobby.mtimeMs) > SETTLE_MS;
+        const isMade =
+          !isCopied && isSettled && (await copySave(io, savePath, saveCopy, save)) && (await copySave(io, lobbyPath, lobbyCopy, lobby));
+        if (isMade) copied += FILES_PER_SAVE;
+        else skipped += FILES_PER_SAVE;
       }
       if (copied > 0) {
         const runs = await copyRuns(io);
