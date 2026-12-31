@@ -2,7 +2,7 @@
 import { joinPath, type Io } from "../../io";
 import type { SettingField } from "../../types";
 
-export const ELDEN_RING_ID = "eldenring";
+export const ELDEN_RING_ID = "elden-ring";
 
 export interface EldenRingSettings {
   /** The game's save folder (one folder per Steam account inside). */

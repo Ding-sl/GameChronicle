@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run game-pages` from the games' modules: change coverage.ts there, not this file. -->
 
-[Tous les jeux](README.fr.md) · [English](eldenring.md)
+[Tous les jeux](README.fr.md) · [English](elden-ring.md)
 
 ## Dans le récit
 
