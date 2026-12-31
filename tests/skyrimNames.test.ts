@@ -105,6 +105,15 @@ describe("GameNames.placeNames", () => {
     );
   });
 
+  it("goes on after a place whose record is damaged", async () => {
+    const io = setup();
+    const damaged = record("CELL", 0x01000902, [...sub("EDID", zstr("Broken")), 1, 2, 3]);
+    const world = record("WRLD", 0x01000901, [...sub("EDID", zstr("FjellWorld")), ...sub("FULL", zstr("Fjell"))]);
+    io.files.set(`${data}\\Fjell.esp`, plugin(["Skyrim.esm"], 0, [...damaged, ...world]));
+    const names = await GameNames.open(io, sources);
+    expect((await names!.placeNames(ids)).get("FjellWorld")).toBe("Fjell");
+  });
+
   it("answers from its cache without scanning the plugins again", async () => {
     const io = setup();
     const first = await GameNames.open(io, sources);
@@ -181,6 +190,22 @@ describe("resolveDialogueNames", () => {
     const list = entries();
     await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, list);
     expect(list[1].speaker).toBe("Captain");
+  });
+
+  it("loses only the names of a mod that cannot be read, and finds them once it can", async () => {
+    const io = setup();
+    const fjell = `${data}\\Fjell.esp`;
+    const good = io.files.get(fjell)!;
+    // Cut inside its last record: an error for the whole plugin.
+    io.files.set(fjell, good.subarray(0, good.length - 2));
+    const list = entries();
+    await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, list);
+    expect(list.map((e) => e.speaker)).toEqual(["Brynja", undefined, "Renamed", undefined]);
+    expect(list[0].location).toBe("Valbois");
+    io.files.set(fjell, good);
+    const again = entries();
+    await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, again);
+    expect(again[1].speaker).toBe("Garde");
   });
 
   it("does nothing without the game's data", async () => {

@@ -184,7 +184,8 @@ class NameReader {
       }
       for (const objectId of plugin.ownRecords.keys()) {
         if (!PLACE_TYPES.has(ownRecordType(plugin, objectId) ?? "")) continue;
-        const editorId = (await readRecord(plugin, objectId))?.subrecords.find((s) => s.type === "EDID");
+        const record = await orWarn(readRecord(plugin, objectId), name);
+        const editorId = record?.subrecords.find((s) => s.type === "EDID");
         const key = editorId && zstring(editorId.data).toLowerCase();
         if (key && wanted.delete(key)) found.set(key, { plugin: name, objectId });
       }
@@ -263,6 +264,14 @@ class NameReader {
   }
 }
 
+/** One damaged mod must not cost the names of the others: undefined, with a warning. */
+function orWarn<T>(reading: Promise<T>, plugin: string): Promise<T | undefined> {
+  return reading.catch((error: unknown) => {
+    warn("names", "Unreadable plugin", error, plugin);
+    return undefined;
+  });
+}
+
 async function listDirIfExists(io: Io, path: string) {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
@@ -320,7 +329,8 @@ export class GameNames {
 
   /**
    * Display names of places known only by EditorID (the cell part of a save's file name).
-   * null for a place without a name ("???") or found in no plugin. EditorIDs not yet in
+   * null for a place without a name ("???") or found in no plugin, and nothing for one whose
+   * plugin cannot be read. EditorIDs not yet in
    * the cache cost one scan of the plugins, shared by all of them.
    */
   async placeNames(editorIds: string[]): Promise<Map<string, string | null>> {
@@ -330,12 +340,14 @@ export class GameNames {
       const forms = await this.reader.findPlaces(missing);
       for (const editorId of missing) {
         const form = forms.get(editorId);
-        const name = form ? await this.name(form) : null;
+        const name = form ? await orWarn(this.name(form), form.plugin) : null;
+        // Not read this time: it is looked for again the next one.
+        if (name === undefined) continue;
         this.cache.names[key(editorId)] = name && name !== UNNAMED_PLACE ? name : null;
         this.isChanged = true;
       }
     }
-    return new Map(editorIds.map((id) => [id, this.cache.names[key(id)]]));
+    return new Map(editorIds.filter((id) => key(id) in this.cache.names).map((id) => [id, this.cache.names[key(id)]]));
   }
 
   async save(): Promise<void> {
@@ -378,7 +390,7 @@ export async function resolveDialogueNames(io: Io, sources: NameSources, entries
   const nameOfRef = new Map<string, string | null>();
   for (const ref of refs) {
     const form = refIdToForm(ref, tables);
-    if (form) nameOfRef.set(ref, await names.name(form));
+    if (form) nameOfRef.set(ref, (await orWarn(names.name(form), form.plugin)) ?? null);
   }
   await names.save();
 
