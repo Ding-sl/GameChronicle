@@ -133,6 +133,8 @@ interface Gathered {
   states: CharacterState[];
   /** The last state it was known by, which no file may hold any more. */
   last?: Trace;
+  /** The earlier state it was brought back to since. */
+  restored?: Trace;
 }
 
 const latestOf = (traces: Trace[]): Trace | undefined => traces.reduce<Trace | undefined>((a, b) => (a && a.savedAtSec > b.savedAtSec ? a : b), undefined);
@@ -141,16 +143,18 @@ const latestOf = (traces: Trace[]): Trace | undefined => traces.reduce<Trace | u
  * Whether `next` is a state of this character, of the same name and class: later, brought back, or
  * found afterwards. `before`: the state it was in just before, if one is known.
  */
-function matchOf(next: CharacterState, { states, last }: Gathered): { isSame: boolean; before?: Trace } {
+function matchOf(next: CharacterState, { states, last, restored }: Gathered): { isSame: boolean; before?: Trace } {
   const known: Trace[] = last ? [...states, last] : states;
   const before = latestOf(known.filter((s) => s.savedAtSec <= next.savedAtSec));
   if (known.some((s) => sharedRegions(s, next) >= SAME_JOURNEY_REGIONS)) return { isSame: true, before };
   // Too little played to be sure from the regions alone: the slot must be the same, and the time go on.
   const [earlier, later] = before ? [before, next] : [next, known.reduce((a, b) => (b.savedAtSec < a.savedAtSec ? b : a))];
-  const isSame =
-    isShared(earlier.places, later.places) &&
-    (goesOn(earlier, later) || (later.state.cycle > earlier.state.cycle && later.playtimeSec >= earlier.playtimeSec));
-  return { isSame, before };
+  const isFollowing = (a: Trace, b: Trace) =>
+    isShared(a.places, b.places) && (goesOn(a, b) || (b.state.cycle > a.state.cycle && b.playtimeSec >= a.playtimeSec));
+  // Played from the state brought back, it does not go on from the last one, given up.
+  const isJustAfterLast = last !== undefined && next.savedAtSec > last.savedAtSec && before?.savedAtSec === last.savedAtSec;
+  const isFromRestored = restored !== undefined && isJustAfterLast && isFollowing(restored, next);
+  return { isSame: isFollowing(earlier, later) || isFromRestored, before };
 }
 
 /** One state for each content, dated by the oldest file that has it, of any kind; oldest first. */
@@ -203,7 +207,7 @@ export function charactersOf(found: FoundState[], known: Identities): Characters
   const lineages = SAVE_KINDS.flatMap((kind) => {
     const gathered = [...known.characters]
       .filter(([id]) => id.startsWith(`${kind}-`))
-      .map(([id, { states: keys, last }]) => ({ id, keys, last, states: [] as CharacterState[] }));
+      .map(([id, { states: keys, last, restored }]) => ({ id, keys, last, restored, states: [] as CharacterState[] }));
     const unknown = distinctStates(found, kind).filter((state) => {
       const owner = gathered.find(({ keys }) => stateKeys(state).some((key) => keys.has(key)));
       owner?.states.push(state);
@@ -238,7 +242,7 @@ export function charactersOf(found: FoundState[], known: Identities): Characters
  * An earlier state the player brought back and has not played since: the slot that had the last one
  * has it again, whatever the dates, and the last one is nowhere in the game any more.
  */
-function restoredState({ states }: Lineage): CharacterState | undefined {
+export function restoredState(states: CharacterState[]): CharacterState | undefined {
   const last = lastOf(states);
   if (last.currentPlaces.length > 0) return undefined;
   return states.filter((s) => isShared(s.currentPlaces, last.places)).pop();
@@ -248,7 +252,7 @@ export function partiesOf(lineages: Lineage[]): Partie[] {
   return lineages.flatMap((lineage) => {
     const { id, kind, states } = lineage;
     const cycles = [...new Set(states.map((s) => s.state.cycle))].sort((a, b) => a - b);
-    const restored = restoredState(lineage);
+    const restored = restoredState(states);
     // Up to their last state, even when the player went back: a later run was made from there.
     const runs: Partie[] = [];
     for (const cycle of cycles) {

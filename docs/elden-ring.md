@@ -68,7 +68,8 @@ the name and the class. A state belongs to a character already known when both a
 - the first 20 regions entered are the same, in the same order: this follows a character brought to
   another slot or another account, or taken back to an earlier save;
 - or, for a character with fewer regions, the slot is the same, the playtime has not gone back, and
-  the regions go on from those known.
+  the regions go on from those known: from the last state, or from an earlier one the player brought
+  back.
 
 Otherwise it is another character, `sl2-<n>-2`. When several match, the state goes to the one last seen
 before it.
@@ -96,7 +97,8 @@ file is found: the id given first is therefore recorded, in
 
 - It is written each time a state is seen for the first time, before the parties are shown: for each id, its states
   (checksum and playtime), and what recognizes the character once no file holds any of them (slot,
-  playtime, cycle, first 20 regions). For the mods, it also keeps the states left out as the game's own.
+  playtime, cycle, first 20 regions), with the earlier state brought back if there is one.
+  For the mods, it also keeps the states left out as the game's own.
 - **A recorded state never changes character**, nor a state left out. When a file found later shows that two
   characters are one, both parties stay, each with its notes, and what is played next goes to the one last
   seen; when it shows that one is two, they stay together.
@@ -202,6 +204,8 @@ The places that have one are mostly the regions and the great castles; the small
   not in the tables: they are not told.
 - When several maps share a tile of the open world, the episode has no place.
 - Two characters with the same name, class and first 20 regions would be taken for one.
+- A character with fewer regions, taken back to an earlier save and played further before the app has read
+  that save again, is told as another one.
 - Only playtime tells that a state was given up: when an earlier save is brought back and played for
   longer than the state it replaced, that state is told as part of the journey.
 - In a mod, going back to the character as the game's own save has it is not noticed until it is played.

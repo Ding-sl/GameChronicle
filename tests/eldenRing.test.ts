@@ -291,6 +291,29 @@ describe("ids", () => {
     expect(await all.ids()).toEqual([id]);
   });
 
+  it("stay when an earlier save was brought back, then played, by a character little played", async () => {
+    const at = (hours: number) => saveFile({ 0: { ...NEW_HERO, playtimeSec: hours * HOUR, regions: LONG_REGIONS.slice(0, hours) } });
+    const all = setup({ [live("sl2")]: [T0, at(1)] });
+    const { io, game, put, ids } = all;
+    const [id] = await ids();
+    await game.backup(io, "");
+    put(live("sl2"), T0 + DAY, at(5));
+    await game.backup(io, "");
+    put(live("sl2"), T0 + 2 * DAY, at(1));
+    expect(await ids()).toEqual([id]);
+    // Seen again before it is played: nothing is forgotten.
+    expect(await ids()).toEqual([id]);
+    put(live("sl2"), T0 + 3 * DAY, at(2));
+    expect(await ids()).toEqual([id]);
+    await game.backup(io, "");
+    expect((await all.episodes(id)).map((e) => e.playtimeEndSec)).toEqual([HOUR, 2 * HOUR]);
+    put(live("sl2"), T0 + 4 * DAY, at(3));
+    expect(await ids()).toEqual([id]);
+    // Another one begun in its place is not taken for it.
+    put(live("sl2"), T0 + 5 * DAY, saveFile({ 0: { ...NEW_HERO, playtimeSec: HOUR / 2 } }));
+    expect((await ids()).sort()).toEqual([id, `${id}-2`]);
+  });
+
   it("stay when a save shows that two characters are one", async () => {
     // In two slots, too little played to tell.
     const young = { ...NEW_HERO, regions: LONG_REGIONS.slice(0, 5) };

@@ -5,13 +5,15 @@
  * See docs/elden-ring.md#ids.
  */
 import type { Io } from "../../io";
-import { isShared, lastOf, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
+import { isShared, lastOf, restoredState, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
 
 export interface KnownCharacter {
   /** Its states, by key: they are its own for good. */
   states: ReadonlySet<string>;
   /** Its last state, to recognize it when no file holds any of these. */
   last: Trace;
+  /** The earlier state the player brought back since, as long as nothing was played from it. */
+  restored?: Trace;
 }
 
 export interface Identities {
@@ -42,11 +44,16 @@ export function withFound(known: Identities, found: Characters, isSure: (kind: S
     const isLater = !before || latest.savedAtSec >= before.last.savedAtSec;
     // Moved to another slot or account without being played, it is only recognized there later on.
     const isMoved = before !== undefined && isLater && latest.places.some((place) => !isShared([place], before.last.places));
-    if ((added.length === 0 && !isMoved) || !isSure(kind, states[0].state.name)) continue;
+    // Kept until the character is found further, or as it was: its files may be out of reach meanwhile.
+    const isPlayed = isLater && latest.playtimeSec !== before?.last.playtimeSec;
+    const isOver = isPlayed || latest.currentPlaces.length > 0;
+    const restored = restoredState(states) ?? (isOver ? undefined : before?.restored);
+    const isRestoredNew = restored?.playtimeSec !== before?.restored?.playtimeSec;
+    if ((added.length === 0 && !isMoved && !isRestoredNew) || !isSure(kind, states[0].state.name)) continue;
     const last = isLater ? latest : before.last;
     const isSameState = before !== undefined && last.playtimeSec === before.last.playtimeSec;
     const places = isSameState ? [...before.last.places, ...last.places.filter((place) => !isShared([place], before.last.places))] : last.places;
-    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last: { ...last, places } });
+    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last: { ...last, places }, restored });
     isNew = true;
   }
   for (const { kind, state } of found.imported) {
@@ -98,8 +105,15 @@ export async function readIdentities(io: Io, path: string): Promise<Identities> 
     characters: new Map(
       Object.entries(asRecord(json.characters)).map(([id, value]) => {
         check(ID.test(id));
-        const { states, last } = asRecord(value);
-        return [id, { states: new Set(listOf(states, isText)), last: asTrace(last) }];
+        const { states, last, restored } = asRecord(value);
+        return [
+          id,
+          {
+            states: new Set(listOf(states, isText)),
+            last: asTrace(last),
+            restored: restored === undefined ? undefined : asTrace(restored),
+          },
+        ];
       }),
     ),
     imported: new Map(
@@ -120,7 +134,12 @@ export function formatIdentities({ characters, imported }: Identities): string {
     regions: regions.slice(0, SAME_JOURNEY_REGIONS),
   });
   return JSON.stringify({
-    characters: Object.fromEntries([...characters].map(([id, { states, last }]) => [id, { states: [...states], last: formatTrace(last) }])),
+    characters: Object.fromEntries(
+      [...characters].map(([id, { states, last, restored }]) => [
+        id,
+        { states: [...states], last: formatTrace(last), restored: restored && formatTrace(restored) },
+      ]),
+    ),
     imported: Object.fromEntries([...imported].map(([kind, keys]) => [kind, [...keys]])),
   });
 }
