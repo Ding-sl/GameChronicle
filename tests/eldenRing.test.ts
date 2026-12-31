@@ -188,6 +188,133 @@ describe("parties", () => {
   });
 });
 
+describe("mods", () => {
+  const hero = { ...NEW_HERO, regions: LONG_REGIONS };
+  const played = { ...hero, playtimeSec: 3 * HOUR, flags: [GRACE, MARGIT] };
+
+  it("keeps telling a character played in a mod once that save is brought back to the game", async () => {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: hero })], [live("co2")]: [T0, saveFile({ 0: hero })] });
+    await all.game.backup(all.io, "");
+    expect(await all.ids()).toHaveLength(1);
+    all.put(live("co2"), T0 + DAY, saveFile({ 0: played }));
+    await all.game.backup(all.io, "");
+    const [, coop] = await all.ids();
+    const told = await all.episodes(coop);
+    // Windows gives the copy of a file its date; an older one may be found too.
+    for (const atSec of [T0 + 2 * DAY, T0 + DAY, T0 + HOUR]) {
+      all.put(live("sl2"), atSec, saveFile({ 0: played }));
+      await all.game.backup(all.io, "");
+      expect(await all.ids()).toContain(coop);
+      expect((await all.episodes(coop)).map((e) => [e.id, e.ids])).toEqual(told.map((e) => [e.id, e.ids]));
+    }
+  });
+
+  it("tells what was played there before the game's save took it, even when both are found at once", async () => {
+    const all = setup({
+      [live("sl2")]: [T0 + 2 * DAY, saveFile({ 0: { ...played, playtimeSec: 5 * HOUR } })],
+      [live("co2.bak")]: [T0 + DAY, saveFile({ 0: played })],
+      [live("co2")]: [T0 + 2 * DAY, saveFile({ 0: { ...played, playtimeSec: 5 * HOUR } })],
+    });
+    const [, coop] = await all.ids();
+    expect(await all.episodes(coop)).toHaveLength(2);
+  });
+
+  it("does not take a character for one of the mod when the game's save has moved on", async () => {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: hero })], [live("co2")]: [T0, saveFile({ 0: hero })] });
+    const [own] = await all.ids();
+    // The copies are out of reach.
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: played }));
+    expect(await all.ids()).toEqual([own]);
+  });
+
+  it("settles nothing while the game's save that may have the character cannot be read", async () => {
+    const all = setup({ [live("sl2")]: [T0, new Uint8Array(10)], [live("co2")]: [T0, saveFile({ 0: hero })] });
+    const [coop] = await all.ids();
+    await expect(all.game.loadCharacter(all.io, coop)).rejects.toMatchObject({ info: { code: "unreadableFile" } });
+    all.put(live("sl2"), T0 + 1, saveFile({ 0: hero }));
+    expect(await all.ids()).toEqual([coop.replace("co2", "sl2")]);
+  });
+});
+
+describe("ids", () => {
+  const IDS = "A:\\elden-ring\\ids.json";
+  const other = (count: number) => Array.from({ length: count }, (_, i) => 6200000 + i);
+  const first = { ...NEW_HERO, regions: LONG_REGIONS, level: 11 };
+  const second = { ...NEW_HERO, regions: other(25), level: 22, playtimeSec: 2 * HOUR };
+  /** A copy of another PC, put back among the others. */
+  const copy = (atSec: number) => `${BACKUP}\\sl2\\${atSec}-0123456789abcdef.sl2`;
+  const levels = async ({ game, io }: ReturnType<typeof setup>) => Object.fromEntries((await game.listCharacters(io)).map((c) => [c.id, c.level]));
+
+  async function namesakes() {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: first, 1: second })] });
+    const [a, b] = await all.ids();
+    expect(b).toBe(`${a}-2`);
+    expect(await levels(all)).toEqual({ [a]: 11, [b]: 22 });
+    return { all, a, b };
+  }
+
+  it("stay when an older save of the second character of a name is found", async () => {
+    const { all, a, b } = await namesakes();
+    all.put(copy(T0 - 9 * DAY), T0, saveFile({ 1: { ...second, playtimeSec: HOUR, regions: other(21) } }));
+    expect(await levels(all)).toEqual({ [a]: 11, [b]: 22 });
+    // Those of a New Game+ follow.
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: first, 1: { ...second, playtimeSec: 9 * HOUR, cycle: 1, level: 33 } }));
+    all.put(copy(T0), T0, saveFile({ 0: first, 1: second }));
+    expect(await levels(all)).toEqual({ [a]: 11, [b]: 22, [`${b}-ng1`]: 33 });
+  });
+
+  it("stay when the copies are out of reach and the first one is gone from the game", async () => {
+    const { all, a, b } = await namesakes();
+    // Played since: no file holds a state already seen.
+    all.put(live("sl2"), T0 + DAY, saveFile({ 1: { ...second, playtimeSec: 3 * HOUR, level: 23 } }));
+    expect(await levels(all)).toEqual({ [b]: 23 });
+    all.put(live("sl2"), T0 + 2 * DAY, saveFile({ 1: { ...second, playtimeSec: 3 * HOUR, level: 23 }, 2: { ...NEW_HERO, level: 1 } }));
+    expect(await levels(all)).toEqual({ [b]: 23, [`${a}-3`]: 1 });
+  });
+
+  it("stay when a save shows that two characters are one", async () => {
+    // In two slots, too little played to tell.
+    const young = { ...NEW_HERO, regions: LONG_REGIONS.slice(0, 5) };
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: young })], [live("sl2.bak")]: [T0 - DAY, saveFile({ 3: { ...first, playtimeSec: 9 * HOUR } })] });
+    const before = await levels(all);
+    expect(Object.values(before)).toEqual([11, 9]);
+    all.put(copy(T0 - DAY / 2), T0, saveFile({ 0: { ...first, playtimeSec: HOUR / 2, regions: LONG_REGIONS.slice(0, 22) } }));
+    expect(Object.keys(await levels(all))).toEqual(Object.keys(before));
+    // What comes next is of the one seen last.
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: { ...first, playtimeSec: 12 * HOUR, level: 40 } }));
+    expect(await levels(all)).toEqual({ [Object.keys(before)[0]]: 11, [Object.keys(before)[1]]: 40 });
+  });
+
+  it("stay when a save shows that one character is two", async () => {
+    const all = setup({ [live("sl2.bak")]: [T0, saveFile({ 0: NEW_HERO })], [live("sl2")]: [T0 + 2 * DAY, saveFile({ 0: { ...NEW_HERO, playtimeSec: 2 * HOUR, level: 12 } })] });
+    const [id] = await all.ids();
+    all.put(copy(T0 + DAY), T0, saveFile({ 0: { ...NEW_HERO, playtimeSec: 30 * HOUR, regions: LONG_REGIONS } }));
+    expect(await all.ids()).toEqual([id]);
+  });
+
+  it("are the same when two readings run together, by two copies of the module", async () => {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: first, 1: second })] });
+    const lists = await Promise.all([all.game, all.start(), all.start()].map((game) => game.listCharacters(all.io)));
+    for (const list of lists) expect(list).toEqual(lists[0]);
+    expect(await all.ids()).toEqual(lists[0].map((c) => c.id));
+  });
+
+  it("are given again by date when the record is gone, and to nobody when it cannot be read", async () => {
+    const { all, a, b } = await namesakes();
+    const record = new TextDecoder().decode(all.io.files.get(IDS));
+    for (const broken of ["{", "[]", "{}", record.replace(a, "brynja"), record.replace('"places":[', '"places":[3,')]) {
+      await all.io.writeText(IDS, broken);
+      const fails = { info: { code: "unreadableFile", path: IDS } };
+      await expect(all.game.listCharacters(all.io)).rejects.toMatchObject(fails);
+      await expect(all.game.loadCharacter(all.io, a)).rejects.toMatchObject(fails);
+      await expect(all.game.backup(all.io, "")).rejects.toMatchObject(fails);
+      expect(new TextDecoder().decode(all.io.files.get(IDS))).toBe(broken);
+    }
+    all.io.files.delete(IDS);
+    expect(await levels(all)).toEqual({ [a]: 11, [b]: 22 });
+  });
+});
+
 describe("backup", () => {
   it("copies a save once, and again only when a character was played", async () => {
     const bytes = saveFile({ 0: NEW_HERO });

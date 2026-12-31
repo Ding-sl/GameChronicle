@@ -14,8 +14,9 @@ import { findSteamGame } from "../steam";
 import { ELDEN_RING_COVERAGE } from "./coverage";
 import { md5 } from "./md5";
 import { localName, placeOfMap } from "./names";
+import { formatIdentities, readIdentities, withFound } from "./identities";
 import { attributeDates, formatDecidedDates, readBossDates, readDecidedDates, STEAM_APP_ID, type DecidedDates } from "./pastDates";
-import { lastOf, lineagesOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
+import { charactersOf, lastOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
 import { progressByPoint } from "./progress";
 import { DamagedSaveError, readSaveFile, type SaveFile, type SlotState } from "./saveFile";
 import { defaultEldenRingSettings, ELDEN_RING_ID, settingFields, type EldenRingSettings } from "./settings";
@@ -40,6 +41,8 @@ const COPY_FILE = /^(\d+)-[0-9a-f]+\.(?:sl2|co2|err)$/i;
 /** Dates of the bosses, beside the copies. */
 const DATES_DIR = "steam";
 const DATES_FILE = "dates.json";
+/** Ids of the characters, in the app's folder of the game, with the notes they lead to. */
+const IDS_FILE = "ids.json";
 
 const KIND_SUFFIX: Record<SaveKind, string> = { sl2: "", co2: " — Seamless Co-op", err: " — Reforged" };
 
@@ -92,6 +95,19 @@ async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
 
+/** Whether a character of this kind of save may be in what was not read, or be told otherwise by it. */
+const mayHold = ({ file, character }: Unread, kind: SaveKind, name: string) =>
+  // A character of a mod is left out while the game's own save has it as it is.
+  (file.kind === kind || file.kind === "sl2") && (character === undefined || character === name);
+
+/** The last reading of each file of ids, by path: two at once would give the same id twice. */
+const identifying = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(path: string, run: () => Promise<T>): Promise<T> {
+  const result = (identifying.get(path) ?? Promise.resolve()).then(run);
+  identifying.set(path, result.catch(() => {})); // told by the caller
+  return result;
+}
+
 /** `overrides` come from the user's config; places are listed in the interface's language. */
 export function createEldenRingModule(
   paths: Pick<Io, "dataDir" | "homeDir">,
@@ -104,6 +120,7 @@ export function createEldenRingModule(
     backupRoot: overrides.backupRoot?.trim() || defaults.backupRoot,
   };
   const datesPath = joinPath(settings.backupRoot, DATES_DIR, DATES_FILE);
+  const idsPath = joinPath(paths.dataDir, ELDEN_RING_ID, IDS_FILE);
 
   async function installDir(io: Io): Promise<string | null> {
     const dir = await findSteamGame(io, STEAM_FOLDER, ["Game", GAME_EXE]);
@@ -193,6 +210,20 @@ export function createEldenRingModule(
       slots.flatMap(({ slot, digest, playtimeSec, state }) => (state ? [{ kind, account, slot, digest, playtimeSec, savedAtSec, isCurrent, state }] : [])),
     );
 
+  const unreadable = (path: string) => (error: unknown) => {
+    throw new AppError({ code: "unreadableFile", path, detail: detailOf(error) });
+  };
+
+  /** The characters, each with the id it was first given; those met for the first time are recorded. */
+  const identified = (io: Io, read: ReadFile[], needed: Unread[]): Promise<Lineage[]> =>
+    oneAtATime(idsPath, async () => {
+      const known = await readIdentities(io, idsPath).catch(unreadable(idsPath));
+      const found = charactersOf(statesIn(read), known);
+      const next = withFound(known, found, (kind, name) => !needed.some((u) => mayHold(u, kind, name)));
+      if (next) await io.writeText(idsPath, formatIdentities(next));
+      return found.lineages;
+    });
+
   /** `needed`: what was not read and the parties cannot do without; `dispensable`: the rest. */
   async function allLineages(io: Io): Promise<{ lineages: Lineage[]; needed: Unread[]; dispensable: Unread[] }> {
     const needed: Unread[] = [];
@@ -201,13 +232,11 @@ export function createEldenRingModule(
     const live = await readFiles(io, await liveFiles(io), (u) => (isDispensable(u, copies) ? dispensable : needed).push(u));
     const read = [...copies, ...live];
     forgetStatesNotIn(read);
-    return { lineages: lineagesOf(statesIn(read)), needed, dispensable };
+    return { lineages: await identified(io, read, needed), needed, dispensable };
   }
 
   const decidedDates = (io: Io): Promise<DecidedDates> =>
-    readDecidedDates(io, datesPath).catch((error: unknown) => {
-      throw new AppError({ code: "unreadableFile", path: datesPath, detail: detailOf(error) });
-    });
+    readDecidedDates(io, datesPath).catch(unreadable(datesPath));
 
   /**
    * Fails while a file it may depend on cannot be read: without it the sessions would be cut
@@ -216,9 +245,7 @@ export function createEldenRingModule(
   async function findPartie(io: Io, id: string): Promise<Partie> {
     const { lineages, needed, dispensable } = await allLineages(io);
     const partie = partiesOf(lineages).find((p) => p.id === id);
-    const mayHoldIt = ({ file: { kind }, character }: Unread) =>
-      // Of a mod's characters, those the game's own save has as they are are left out.
-      !partie || ((kind === partie.kind || kind === "sl2") && (character === undefined || character === partie.states[0].state.name));
+    const mayHoldIt = (u: Unread) => !partie || mayHold(u, partie.kind, partie.states[0].state.name);
     // Where the game goes on from may be there, if it is nowhere else: an earlier state, brought back.
     const isLost = partie !== undefined && lastOf(partie.states).currentPlaces.length === 0;
     const missing = [...needed, ...dispensable.filter((u) => isLost && u.file.isCurrent)].find(mayHoldIt);

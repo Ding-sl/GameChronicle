@@ -6,6 +6,7 @@
 import { canonicalChain, MIN_EPISODE_PLAYTIME_SEC, SESSION_BREAK_MS, splitSessions } from "../../timeline";
 import type { SaveInfo } from "../../types";
 import { md5 } from "./md5";
+import type { Identities } from "./identities";
 import type { DatedBosses, DecidedDates } from "./pastDates";
 import type { SlotState } from "./saveFile";
 
@@ -14,7 +15,7 @@ export const SAVE_KINDS = ["sl2", "co2", "err"] as const;
 export type SaveKind = (typeof SAVE_KINDS)[number];
 
 /** Two characters who entered this many regions in the same order are one. */
-const SAME_JOURNEY_REGIONS = 20;
+export const SAME_JOURNEY_REGIONS = 20;
 /** Bosses beaten further apart than this are of two sessions. */
 const FIGHTS_GAP_SEC = 3 * 3600;
 /** How far back from its save a session may have begun, at most: its length is not known. */
@@ -57,12 +58,21 @@ export interface CharacterState {
   state: SlotState;
 }
 
+/** What it takes to tell whether another state is of the same character. */
+export type Trace = Pick<CharacterState, "places" | "playtimeSec" | "savedAtSec"> & { state: Pick<SlotState, "regions" | "cycle"> };
+
 /** A character from its creation on, New Game+ included. */
 export interface Lineage {
   id: string;
   kind: SaveKind;
   /** Oldest first. */
   states: CharacterState[];
+}
+
+export interface Characters {
+  lineages: Lineage[];
+  /** States of a mod's save that are the game's own, not played there: its own partie tells them. */
+  imported: { kind: SaveKind; state: CharacterState }[];
 }
 
 /** One playthrough of a character: the first one, or a New Game+. */
@@ -92,85 +102,136 @@ export interface PartiePoint {
 export const lastOf = <T>(items: readonly T[]): T => items[items.length - 1];
 const byDate = (a: CharacterState, b: CharacterState) => a.savedAtSec - b.savedAtSec || a.playtimeSec - b.playtimeSec;
 
-function sharedRegions(a: SlotState, b: SlotState): number {
-  const different = a.regions.findIndex((region, i) => region !== b.regions[i]);
-  return different < 0 ? a.regions.length : different;
+/** By content and playtime: what tells a state from another, in every kind of save. */
+const keyOf = (digest: string, playtimeSec: number) => `${digest}|${playtimeSec}`;
+export const stateKeys = ({ digests, playtimeSec }: CharacterState) => digests.map((digest) => keyOf(digest, playtimeSec));
+
+function sharedRegions(a: Trace, b: Trace): number {
+  const different = a.state.regions.findIndex((region, i) => region !== b.state.regions[i]);
+  return different < 0 ? a.state.regions.length : different;
 }
 
 const isShared = (a: Place[], b: Place[]) => a.some((p) => b.some((q) => p.account === q.account && p.slot === q.slot));
 
-const isSamePerson = (a: SlotState, b: SlotState) => a.name === b.name && a.classId === b.classId;
+/** Whether the regions and the playtime of `after` go on from those of `before`. */
+const goesOn = (before: Trace, after: Trace) =>
+  before.playtimeSec <= after.playtimeSec && sharedRegions(before, after) === before.state.regions.length;
 
 /** Whether `before` is an earlier state of the character of `after`: the same regions, then others. */
 export const isAncestor = (before: CharacterState, after: CharacterState) =>
-  isSamePerson(before.state, after.state) &&
-  before.playtimeSec <= after.playtimeSec &&
-  sharedRegions(before.state, after.state) === before.state.regions.length;
+  before.state.name === after.state.name && before.state.classId === after.state.classId && goesOn(before, after);
 
-/** Whether `next` is the character of `lineage`, later or brought back to an earlier state. */
-function isOfLineage(next: CharacterState, { states }: Lineage): boolean {
-  if (states.some((s) => sharedRegions(s.state, next.state) >= SAME_JOURNEY_REGIONS)) return true;
-  // Too little played to be sure from the regions alone: the slot must be the same, and the time go on.
-  const last = lastOf(states);
-  if (!isShared(last.places, next.places)) return false;
-  return isAncestor(last, next) || (next.state.cycle > last.state.cycle && next.playtimeSec >= last.playtimeSec);
+/** What an id begins with: the same for every character of this name and class. */
+const baseIdOf = (kind: SaveKind, { name, classId }: SlotState) => `${kind}-${md5(new TextEncoder().encode(`${name}|${classId}`)).slice(0, 8)}`;
+const FIRST_NUMBER = 1;
+/** The first character found has no number. */
+const numberOf = (id: string, base: string) => (id === base ? FIRST_NUMBER : Number(id.slice(base.length + 1)));
+
+/** A character while its states are gathered. */
+interface Gathered {
+  id: string;
+  states: CharacterState[];
+  /** The last state it was known by, which no file may hold any more. */
+  last?: Trace;
 }
 
-/** One state for each content, dated by the oldest file that has it, of any kind. */
+const latestOf = (traces: Trace[]): Trace | undefined => traces.reduce<Trace | undefined>((a, b) => (a && a.savedAtSec > b.savedAtSec ? a : b), undefined);
+
+/**
+ * Whether `next` is a state of this character, of the same name and class: later, brought back, or
+ * found afterwards. `before`: the state it was in just before, if one is known.
+ */
+function matchOf(next: CharacterState, { states, last }: Gathered): { isSame: boolean; before?: Trace } {
+  const known: Trace[] = last ? [...states, last] : states;
+  const before = latestOf(known.filter((s) => s.savedAtSec <= next.savedAtSec));
+  if (known.some((s) => sharedRegions(s, next) >= SAME_JOURNEY_REGIONS)) return { isSame: true, before };
+  // Too little played to be sure from the regions alone: the slot must be the same, and the time go on.
+  const [earlier, later] = before ? [before, next] : [next, known.reduce((a, b) => (b.savedAtSec < a.savedAtSec ? b : a))];
+  const isSame =
+    isShared(earlier.places, later.places) &&
+    (goesOn(earlier, later) || (later.state.cycle > earlier.state.cycle && later.playtimeSec >= earlier.playtimeSec));
+  return { isSame, before };
+}
+
+/** One state for each content, dated by the oldest file that has it, of any kind; oldest first. */
 function distinctStates(found: FoundState[], kind: SaveKind): CharacterState[] {
-  const keyOf = ({ digest, playtimeSec }: FoundState) => `${digest}|${playtimeSec}`;
+  const key = (f: FoundState) => keyOf(f.digest, f.playtimeSec);
   const oldest = new Map<string, number>();
-  for (const f of found) oldest.set(keyOf(f), Math.min(f.savedAtSec, oldest.get(keyOf(f)) ?? f.savedAtSec));
-  // A mod starts from the game's save: a character it did not play is already told by the game's.
-  const ofGame = new Set(kind === "sl2" ? [] : found.filter((f) => f.kind === "sl2").map(keyOf));
+  for (const f of found) oldest.set(key(f), Math.min(f.savedAtSec, oldest.get(key(f)) ?? f.savedAtSec));
   const states = new Map<string, CharacterState>();
-  for (const f of found.filter((other) => other.kind === kind && !ofGame.has(keyOf(other)))) {
+  for (const f of found.filter((other) => other.kind === kind)) {
     const place = { account: f.account, slot: f.slot };
-    const state = states.get(keyOf(f)) ?? {
+    const state = states.get(key(f)) ?? {
       digests: [f.digest],
       places: [],
       currentPlaces: [],
       playtimeSec: f.playtimeSec,
-      savedAtSec: oldest.get(keyOf(f))!,
+      savedAtSec: oldest.get(key(f))!,
       state: f.state,
     };
     state.places.push(place);
     if (f.isCurrent) state.currentPlaces.push(place);
-    states.set(keyOf(f), state);
+    states.set(key(f), state);
   }
   return [...states.values()].sort(byDate);
 }
 
-/** Adds a state, or its content to the one with the same playtime: no time was played between them. */
-function addState(lineage: Lineage, next: CharacterState): void {
-  const same = lineage.states.find((s) => s.playtimeSec === next.playtimeSec && s.state.cycle === next.state.cycle);
-  if (!same) {
-    lineage.states.push(next);
-    return;
+/** Oldest first, those with the same playtime as one: no time was played between them. */
+function mergedStates(states: CharacterState[]): CharacterState[] {
+  const merged: CharacterState[] = [];
+  for (const next of [...states].sort(byDate)) {
+    const same = merged.find((s) => s.playtimeSec === next.playtimeSec && s.state.cycle === next.state.cycle);
+    if (!same) {
+      merged.push(next);
+      continue;
+    }
+    same.digests.push(...next.digests);
+    same.places.push(...next.places);
+    same.currentPlaces.push(...next.currentPlaces);
+    same.state = next.state;
   }
-  same.digests.push(...next.digests);
-  same.places.push(...next.places);
-  same.currentPlaces.push(...next.currentPlaces);
-  same.state = next.state;
+  return merged;
 }
 
-export function lineagesOf(found: FoundState[]): Lineage[] {
-  return SAVE_KINDS.flatMap((kind) => {
-    const lineages: Lineage[] = [];
-    const countOf = new Map<string, number>();
-    for (const next of distinctStates(found, kind)) {
-      const known = lineages.filter((l) => isSamePerson(l.states[0].state, next.state) && isOfLineage(next, l));
-      if (known.length > 0) {
-        addState(lastOf(known), next);
-        continue;
+/**
+ * The characters of the files. A state of `known` stays with its character whatever is found since,
+ * even what shows that two are one, or that one is two: each id has notes of its own.
+ */
+export function charactersOf(found: FoundState[], known: Identities): Characters {
+  const ofGame = new Set(found.filter((f) => f.kind === "sl2").map((f) => keyOf(f.digest, f.playtimeSec)));
+  const imported: Characters["imported"] = [];
+  const lineages = SAVE_KINDS.flatMap((kind) => {
+    const gathered = [...known.characters]
+      .filter(([id]) => id.startsWith(`${kind}-`))
+      .map(([id, { states: keys, last }]) => ({ id, keys, last, states: [] as CharacterState[] }));
+    const unknown = distinctStates(found, kind).filter((state) => {
+      const owner = gathered.find(({ keys }) => stateKeys(state).some((key) => keys.has(key)));
+      owner?.states.push(state);
+      return !owner;
+    });
+    const all: Gathered[] = [...gathered];
+    for (const next of unknown) {
+      const isOfGame = kind !== "sl2" && stateKeys(next).some((key) => ofGame.has(key));
+      if (known.imported.get(kind)?.has(stateKeys(next)[0])) continue;
+      const base = baseIdOf(kind, next.state);
+      const namesakes = all.filter(({ id }) => id === base || id.startsWith(`${base}-`));
+      const matches = namesakes
+        .map((character) => ({ character, ...matchOf(next, character) }))
+        // A mod starts from the game's save: a character it did not play before is told by the game's.
+        .filter(({ isSame, before }) => isSame && (!isOfGame || before));
+      if (matches.length > 0) {
+        const closest = matches.reduce((a, b) => ((a.before?.savedAtSec ?? 0) > (b.before?.savedAtSec ?? 0) ? a : b));
+        closest.character.states.push(next);
+      } else if (isOfGame) {
+        imported.push({ kind, state: next });
+      } else {
+        const number = Math.max(FIRST_NUMBER - 1, ...namesakes.map(({ id }) => numberOf(id, base))) + 1;
+        all.push({ id: number > FIRST_NUMBER ? `${base}-${number}` : base, states: [next] });
       }
-      const id = `${kind}-${md5(new TextEncoder().encode(`${next.state.name}|${next.state.classId}`)).slice(0, 8)}`;
-      const count = (countOf.get(id) ?? 0) + 1;
-      countOf.set(id, count);
-      lineages.push({ id: count > 1 ? `${id}-${count}` : id, kind, states: [next] });
     }
-    return lineages;
+    return all.filter(({ states }) => states.length > 0).map(({ id, states }): Lineage => ({ id, kind, states: mergedStates(states) }));
   });
+  return { lineages, imported };
 }
 
 /**

@@ -271,6 +271,7 @@ and the diagnostics show it. `message` must hold nothing personal.
 | `…\cache\skyrim-se-journals-<characterId>.json` | raw quest states per save read, never invalidated ([skyrim.md](skyrim.md#cache)) |
 | `…\cache\skyrim-se-deaths-<characterId>.json` | dead actors per save read, never invalidated ([skyrim.md](skyrim.md#deaths)) |
 | `…\cache\control-resonant-facts.json` | CONTROL Resonant fact names by key, harvested from the game's level bundles; rebuilt when its archives change ([control-resonant.md](control-resonant.md#world-facts)) |
+| `…\elden-ring\ids.json` | the id given to each Elden Ring character, by the states it was seen in; never changed for a known state ([elden-ring.md](elden-ring.md#ids)) |
 | `…\<gameId>\<characterId>\todos.json` | `{ items: [{ id, text, episodeId?, createdAt, doneAt? }] }`, never written by the update |
 | `…\<gameId>\<characterId>\dismissed.json` | `{ items: [{ text, language?, dismissedAt, isByTask?, restoredAt? }] }`, the open threads removed from "Statut"; an update marks those a later session brought back, a full one empties the list |
 | `…\import-backups\<gameId>\safety-<1-5>.json` | the game's data as it was before an import replaced or merged it, five slots overwritten in turn |

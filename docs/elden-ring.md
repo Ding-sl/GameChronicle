@@ -70,11 +70,15 @@ the name and the class. A state belongs to a character already known when both a
 - or, for a character with fewer regions, the slot is the same, the playtime has not gone back, and
   the regions go on from those known.
 
-Otherwise it is another character, `sl2-<n>-2`.
+Otherwise it is another character, `sl2-<n>-2`. When several match, the state goes to the one last seen
+before it.
 
-- **Mods.** A character of the game's own save that was not played in the mod is left out there: the
-  game's partie tells it. Once played there, it is a partie of its own and tells everything from the
-  beginning, so that nothing is told twice in one partie.
+- **Mods.** A mod starts from a copy of the game's own save. A state found in both is left out of the mod
+  when the character was not played there before it: the game's partie tells it. Once played there,
+  the character is a partie of its own and tells everything from the beginning, so that nothing is told
+  twice in one partie; it stays one when its save is copied back to the game's own. The dates of the
+  files decide nothing here: Windows gives a copied file the date of the original, and the game
+  rewrites a save without playing every character it holds.
 - **New Game+.** Flags 50 to 58 count the runs; each New Game+ is another partie, `sl2-<n>-ng1`. What
   was there at the end of the run before and is still there in the first state of the new one is not
   told again; for bosses, graces and regions, only if none of them is gone, since that would mean the
@@ -82,6 +86,28 @@ Otherwise it is another character, `sl2-<n>-2`.
   just before counts: when no save of it is known, even if one of an earlier run is, the
   first episode says that part of what it lists, of the deaths and of the playtime may come from an
   earlier run. **No save in New Game+ has been seen yet**: this follows the format, and is not checked.
+
+### Ids
+
+The chronicle, notes and tasks of a character are found by its id. No number that would tell two characters
+of the same name and class apart for good was found in the save, and their order changes when an older
+file is found: the id given first is therefore recorded, in
+`%APPDATA%\dev.local.gamechronicle\elden-ring\ids.json`, beside the notes it leads to.
+
+- It is written each time a state is seen for the first time, before the parties are shown: for each id, its states
+  (checksum and playtime), and what recognizes the character once no file holds any of them (slot,
+  playtime, cycle, first 20 regions). For the mods, it also keeps the states left out as the game's own.
+- **A recorded state never changes character**, nor a state left out. When a file found later shows that two
+  characters are one, both parties stay, each with its notes, and what is played next goes to the one last
+  seen; when it shows that one is two, they stay together.
+- A number is not given again, even when its character is in no file any more.
+- Nothing is recorded of a character while a file that may hold it cannot be read; its partie cannot be
+  opened either.
+- A record that cannot be read stops the parties, and is left as it is.
+- If the record is lost, ids are given again by date, the oldest without a number: a character alone with its name
+  and class keeps its own; two namesakes may exchange theirs if an older save was found
+  since, or if one of them is in no file any more. It goes to the recycle bin with the chronicles when the game is
+  deleted from the app, and is not part of the export of a game's data.
 
 ## Timeline
 
