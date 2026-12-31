@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { watchGames } from "../core/gameWatch";
 import type { Io } from "../core/io";
-
-/** How often the process list is checked. */
-export const GAME_POLL_MS = 15_000;
-/** Lets the game finish writing its last files before the update reads them. */
-export const AFTER_EXIT_MS = 5_000;
 
 /**
  * Watches the game's process while the chronicle is open and calls `onExit` once the game
@@ -22,27 +18,12 @@ export function useGameExit(io: Io, processNames: string[] | undefined, onExit: 
   useEffect(() => {
     const isProcessRunning = io.isProcessRunning;
     if (!isProcessRunning || !processNames?.length) return;
-    let wasRunning = false;
-    let exitTimer: ReturnType<typeof setTimeout> | undefined;
-    let isWatching = true;
-    const check = async () => {
-      try {
-        const running = await isProcessRunning(processNames);
-        if (!isWatching) return;
-        if (wasRunning && !running) exitTimer = setTimeout(() => latestOnExit.current(), AFTER_EXIT_MS);
-        wasRunning = running;
-        setIsRunning(running);
-      } catch (error) {
-        console.warn("Game process not checked", error);
-      }
-    };
-    void check();
-    const interval = setInterval(check, GAME_POLL_MS);
-    return () => {
-      isWatching = false;
-      clearInterval(interval);
-      clearTimeout(exitTimer);
-    };
+    return watchGames({
+      games: [{ id: "game", processNames }],
+      isProcessRunning,
+      onChecked: (running) => setIsRunning(running.size > 0),
+      onClosed: () => latestOnExit.current(),
+    });
   }, [io, processNames]);
 
   return isRunning;
