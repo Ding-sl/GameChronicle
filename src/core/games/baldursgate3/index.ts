@@ -36,7 +36,7 @@ const EXES = ["bg3.exe", "bg3_dx11.exe"];
 const PROBE = ["Data", "Gustav.pak"];
 /** From a profile's folder to its saves. */
 const STORY_PATH = ["Savegames", "Story"];
-/** Files touched more recently than this may still be written by the game. */
+/** A file that is not understood and was touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 /** Between the time written in a save and the one of its file. */
 const MAX_WRITE_MS = 60_000;
@@ -275,6 +275,7 @@ export function createBaldursGate3Module(
       const { name, path, entry, summary } = file;
       try {
         const story = await storyOf(io, path, entry);
+        if (story.header !== summary.header) throw new SaveNotReadError("Save replaced meanwhile");
         const id = saveId(name, summary, story);
         found.push({ id, path, entry, realTimeMs: summary.realTimeMs, playtimeSec: story.playtimeSec, isCopied: false, read: { summary, story } });
       } catch (error) {
@@ -462,10 +463,11 @@ export function createBaldursGate3Module(
         if (sizes.get(name) !== entry.size && (await copySave(io, path, joinPath(backupDir, name), entry))) copied++;
       };
       const files = await liveSavesOf(io, characterId);
-      const settled = files.filter((file) => now - file.entry.mtimeMs > SETTLE_MS);
-      const live = await readLive(io, settled, async ({ name, path, entry, summary }, error) => {
+      // Even one just written, once it is understood: the story is told from it, and must have its copy.
+      const live = await readLive(io, files, async ({ name, path, entry, summary }, error) => {
         // In doubt, it is copied: the game will erase it.
-        if (!(error instanceof SaveNotReadError)) await copy(path, `${name}_${seconds(summary.realTimeMs)}.${NOT_UNDERSTOOD}.lsv`, entry);
+        const isSettled = now - entry.mtimeMs > SETTLE_MS;
+        if (isSettled && !(error instanceof SaveNotReadError)) await copy(path, `${name}_${seconds(summary.realTimeMs)}.${NOT_UNDERSTOOD}.lsv`, entry);
       });
       const needed = new Set(chosen(copies, live).map((s) => s.id));
       for (const { id, path, entry } of live) if (needed.has(id)) await copy(path, `${id}.lsv`, entry);

@@ -112,7 +112,9 @@ the saves there are, so that a copy never changes it.
 - More than a hundred conversations between two saves: the oldest are lost, as the game keeps no
   more.
 
-A save written in the last 15 seconds waits for the next run. A copy of another size than its
+A save just written is copied at once when it is understood, as the story on screen is told from it: another
+one copied in its place would change the episode. One that is not waits 15 seconds, as the game may still
+be writing it. A copy of another size than its
 save, or damaged, is made again while the game still has the save.
 
 A copy that cannot be read may be the only one to hold part of its session's conversations. The

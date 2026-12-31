@@ -24,8 +24,13 @@ export interface PartyMember {
   classes: { main: string; sub?: string }[];
 }
 
+/** What a reading comes from: the start of the package, which changes with what it holds. */
+interface ReadFrom {
+  header: string;
+}
+
 /** What describes a save, quickly read. */
-export interface SaveSummary {
+export interface SaveSummary extends ReadFrom {
   /** Same for every save of a playthrough, as `campaignIdOf` gives it. */
   campaignId: string;
   hero: string;
@@ -79,7 +84,7 @@ export interface SavedQuest {
 }
 
 /** What a save tells of the story. */
-export interface SaveStory extends SaveLog<LoggedDialogue> {
+export interface SaveStory extends SaveLog<LoggedDialogue>, ReadFrom {
   quests: SavedQuest[];
   flags: Set<string>;
 }
@@ -100,7 +105,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * Runs `read` on an open save. The game may erase or replace the file at any moment, while it is
  * opened too: what was understood of it, or not, only counts if it is still the same at the end.
  */
-async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => Promise<T>): Promise<T> {
+async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => Promise<T>): Promise<T & ReadFrom> {
   // Only a file that cannot be read may be read later; one that is understood wrongly stays so.
   const guarded: Pick<Io, "readBytes"> = {
     readBytes: (...args) =>
@@ -108,13 +113,13 @@ async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => 
         throw new SaveNotReadError(error instanceof Error ? error.message : String(error));
       }),
   };
-  const before = await readHeader(guarded, path);
+  const header = String(await readHeader(guarded, path));
   try {
-    return await read(await LarianPackage.open(guarded, path));
+    return { ...(await read(await LarianPackage.open(guarded, path))), header };
   } finally {
-    const after = await readHeader(guarded, path);
+    const after = String(await readHeader(guarded, path));
     // Takes the place of the result, or of the error.
-    if (String(after) !== String(before)) throw new SaveNotReadError("Save replaced meanwhile");
+    if (after !== header) throw new SaveNotReadError("Save replaced meanwhile");
   }
 }
 
@@ -175,7 +180,7 @@ export function readStory(io: Io, path: string): Promise<SaveStory> {
   return withSave(io, path, async (save) => parseGlobals(parseLsf(await save.read("Globals.lsf"))));
 }
 
-function parseGlobals(roots: LsfNode[]): SaveStory {
+function parseGlobals(roots: LsfNode[]): Omit<SaveStory, keyof ReadFrom> {
   const journal = rootOf(roots, "Journal");
   const played = wholeNumber(rootOf(roots, "GameControl"), "TotalDurationTimer");
   return {

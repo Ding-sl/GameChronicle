@@ -116,11 +116,13 @@ const PATH = "S:\\a.lsv";
 describe("Baldur's Gate 3 saves", () => {
   it.each([["of the first versions", save], ["of the recent versions", recentSave]])("reads those %s", async (_, build) => {
     const io = filesIo({ [PATH]: build(FIXTURE) });
-    expect(await readSummary(io, PATH)).toEqual({
+    const { header, ...summary } = await readSummary(io, PATH);
+    expect(summary).toEqual({
       campaignId: CAMPAIGN, hero: "Brynja", realTimeMs: T0 * 1000, place: "MILL_Yard", difficulty: ["DifficultyMedium"],
       party: [{ origin: "Generic", level: 3, classes: [{ main: "Bard", sub: "LoreCollege" }] }],
     });
     const story = await readStory(io, PATH);
+    expect(story.header).toBe(header);
     expect(story).toMatchObject({ playtimeSec: 5400, clockSec: 600, quests: [{ id: "MILL_Bell", isUnlocked: true, isClosed: false, objective: "FindBell", steps: ["Ask", "Seen"] }] });
     expect([...story.flags]).toEqual(FIXTURE.flags);
     expect(story.log).toMatchObject([

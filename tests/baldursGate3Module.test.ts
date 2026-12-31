@@ -368,6 +368,28 @@ describe("Baldur's Gate 3", () => {
     expect(io.files.get(copyPath(ID2))).toEqual(save(second));
   });
 
+  it("copies the save the story is told from, even just written, and not the one it did without", async () => {
+    // The same conversations in the same place: only the last one is needed.
+    const { io } = setUp({ [savePath("A")]: save(first), [savePath("B")]: save({ ...first, time: T0 + 120, minutes: 12 }), ...gameFiles() });
+    const [{ listDir }, justNow] = [{ ...io }, Date.now() - 2_000];
+    io.listDir = async (dir) => (await listDir(dir)).map((e) => ({ ...e, mtimeMs: e.name === "B.lsv" ? justNow : T0 * 1000 }));
+    const [shown] = await episodesOf(io);
+    await again(io).backup(io, CAMPAIGN);
+    const [told] = await episodesOf(io);
+    expect([told.id, told.sourceHash]).toEqual([shown.id, shown.sourceHash]);
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUPS)).map((p) => p.split("\\").pop()!.split("_")[0])).toEqual(["B"]);
+  });
+
+  it("never puts together the description of a save and the story of the one that replaces it", async () => {
+    const { io, game } = setUp({ [savePath("QuickSave_2")]: save(first), ...gameFiles() });
+    await game.listCharacters(io); // its description is known
+    io.files.set(savePath("QuickSave_2"), save(second));
+    // Its folder was listed just before.
+    const stale: Io = { ...io, listDir: async (dir) => (await io.listDir(dir)).map((e) => (e.isDir ? e : { ...e, size: save(first).length })) };
+    await expect(episodesOf(stale, game)).rejects.toMatchObject({ info: { code: "noSaves" } });
+    expect((await episodesOf(io)).map((e) => e.id)).toEqual([ID2]);
+  });
+
   it("copies a save whose story it does not understand", async () => {
     const strange = pak({ "meta.lsf": new Uint8Array(100), "Globals.lsf": new Uint8Array(100) });
     const { io, game } = setUp({ ...saves(), [savePath("Strange")]: strange, ...gameFiles() });
