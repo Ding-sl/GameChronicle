@@ -6,7 +6,7 @@ import type { Io } from "../src/core/io";
 import { formatTranscript } from "../src/core/prompts";
 import type { DialogueEntry } from "../src/core/types";
 import {
-  BACKUPS, CAMPAIGN, GAME, gameFiles, GUSTAV, LAEZEL, LAEZEL_IN_TEAM, lsf, meta, pak, partyJson, QUESTS, RAGZLIN_DEFEATED, recentSave, save, saveId, savePath, SMITH, T0,
+  BACKUPS, CAMPAIGN, GAME, gameFiles, GUSTAV, LAEZEL, LAEZEL_IN_TEAM, lsf, meta, pak, pakParts, partyJson, QUESTS, RAGZLIN_DEFEATED, recentSave, save, saveId, savePath, SMITH, T0,
   type SaveFixture, type TalkFixture,
 } from "./baldursGate3Fixtures";
 import { filesIo, replaceAsCopied } from "./skyrimFixtures";
@@ -268,6 +268,74 @@ describe("Baldur's Gate 3", () => {
     expect(await titles()).toEqual(["The Mill"]);
   });
 
+  it("opens an update in several parts once, and those whose name only looks like a part", async () => {
+    const { io, game } = setUp();
+    const quests = "Mods/Gustav/Story/Journal/quest_prototypes.lsx";
+    const update = (title: string) => ({ [quests]: QUESTS.replaceAll("q_bell", title), "readme.txt": "" });
+    const [main, next] = pakParts(update("q_mill"), { priority: 20, inNextPart: [quests] });
+    io.files.set(`${GAME}\\Data\\Patch8.pak`, main);
+    io.files.set(`${GAME}\\Data\\Patch8_1.pak`, next);
+    const titles = async () => (await game.readJournals!(io, CAMPAIGN, [ID1], "en")).get(ID1)!.map((q) => q.name);
+    expect(await titles()).toEqual(["The Mill"]);
+    for (const name of ["Patch8_2.pak", "Patch8_HotFix10.pak"]) {
+      io.files.set(`${GAME}\\Data\\${name}`, pak(update("q_bell2"), { priority: 30 }));
+      expect(await titles()).toEqual(["The Found Bell"]);
+      io.files.delete(`${GAME}\\Data\\${name}`);
+      expect(await titles()).toEqual(["The Mill"]);
+    }
+    // The second part holds a file that is needed.
+    io.files.delete(`${GAME}\\Data\\Patch8_1.pak`);
+    await expect(titles()).rejects.toThrow();
+  });
+
+  it("tells the end of a conversation cut by a save in the session it is held in", async () => {
+    const begun = { ...talk, lines: talk.lines.slice(0, 2) };
+    const evening = (minutes: number, time: number, lines: TalkFixture["lines"]) => save({ ...first, minutes, time, talks: [{ ...talk, lines }] });
+    const { io, game } = setUp({ [savePath("A")]: evening(10, T0, begun.lines), ...gameFiles() });
+    const [written] = await episodesOf(io, game);
+    // Further on in the same session, then another day.
+    io.files.set(savePath("B"), evening(12, T0 + 120, talk.lines.slice(0, 4)));
+    const [sameEvening] = await episodesOf(io, game);
+    expect(sameEvening.entries.map((e) => [e.key, e.lines.length])).toEqual([["MILL_Ulf.lsj:60:0", 3]]);
+    expect(sameEvening.sourceHash).not.toBe(written.sourceHash);
+    io.files.set(savePath("C"), evening(20, T0 + DAY, talk.lines));
+    const [before, after] = await episodesOf(io, game);
+    expect(before).toEqual({ ...sameEvening, endRealMs: before.endRealMs });
+    expect(after.entries).toEqual([
+      expect.objectContaining({ key: "MILL_Ulf.lsj:60:0+4", speaker: "Lae'zel", gameTime: 60, lines: [{ isPlayer: false, text: "You are tired, friend." }] }),
+    ]);
+  });
+
+  it("tells a conversation from its start in the session where the player answers at last", async () => {
+    const evening = (minutes: number, time: number, count: number) =>
+      save({ ...first, minutes, time, talks: [{ ...talk, lines: talk.lines.slice(0, count) }] });
+    const { io, game } = setUp({ [savePath("A")]: evening(10, T0, 1), [savePath("B")]: evening(20, T0 + DAY, 2), ...gameFiles() });
+    expect((await episodesOf(io, game)).map((e) => e.entries.map((x) => [x.key, x.lines.length]))).toEqual([[], [["MILL_Ulf.lsj:60:0", 2]]]);
+  });
+
+  it("never gives the hero's name to somebody whose name is not found", async () => {
+    const lines: TalkFixture["lines"] = [
+      { text: "t_lost", by: "n_nobody" }, { text: "t_thanks", by: "n_nothing", template: SMITH }, { text: "t_think", by: "n_void", isNarrator: true }, { text: "t_find", by: "n_brynja", isPlayer: true },
+    ];
+    const { io, game } = setUp({ [savePath("A")]: save({ ...first, talks: [{ ...talk, lines }, { ...talk, at: 65, lines: [lines[0], lines[3]] }] }), ...gameFiles() });
+    const [two, one] = (await episodesOf(io, game))[0].entries;
+    expect(two.speaker).toBe("NPC");
+    expect(two.lines.map((l) => l.text)).toEqual([
+      "NPC: The bell is gone. Nobody saw it.", "NPC: You are tired, friend.", "Narrator: Something moves in the dark.", "I will find it, or my name is not Brynja.",
+    ]);
+    expect([one.speaker, one.lines[0].text]).toEqual(["NPC", "The bell is gone. Nobody saw it."]);
+  });
+
+  it("makes a copy that was damaged again, even of the same size, while the game has the save", async () => {
+    const { io, game } = setUp();
+    await game.backup(io, CAMPAIGN);
+    io.files.set(copyPath(ID2), new Uint8Array(save(second).length).fill(7));
+    expect((await episodesOf(io)).map((e) => e.isUnreadable)).toEqual([undefined, undefined]);
+    expect(await again(io).backup(io, CAMPAIGN)).toMatchObject({ copied: 1 });
+    expect(io.files.get(copyPath(ID2))).toEqual(save(second));
+    expect(await again(io).backup(io, CAMPAIGN)).toMatchObject({ copied: 0 });
+  });
+
   it("makes a copy that was cut short again, and reads the live save meanwhile", async () => {
     const { io, game } = setUp({ ...saves(), ...gameFiles(), [copyPath(ID2)]: save(second).subarray(0, 600) });
     expect((await game.loadCharacter(io, CAMPAIGN, "en")).saves.map((s) => s.isDialogueUnreadable)).toEqual([undefined, undefined]);
@@ -321,6 +389,56 @@ describe("Baldur's Gate 3", () => {
     expect((await episodesOf(io))[0].sourceHash).toBe(before[0].sourceHash);
   });
 
+  it("leaves an episode alone while a damaged copy in the middle may hold conversations of its own", async () => {
+    const at = (i: number): TalkFixture => ({ ...talk, at: i * 60 });
+    const evening = (i: number, talks: TalkFixture[]) => ({ ...first, time: T0 + i * 60, minutes: i, talks });
+    const damaged = async (logs: TalkFixture[][]) => {
+      const fixtures = logs.map((talks, i) => evening((i + 1) * 5, talks));
+      const files = fixtures.map((fixture, i) => [copyPath(saveId(`S${i}`, fixture)), save(fixture)] as const);
+      const { io } = setUp({ ...Object.fromEntries(files), ...gameFiles() });
+      const [whole] = await episodesOf(io);
+      io.files.set(files[1][0], new Uint8Array(100));
+      const [episode] = await episodesOf(io);
+      expect(episode.saves).toHaveLength(3);
+      return [episode.isUnreadable, episode.sourceHash === whole.sourceHash];
+    };
+    // The log of the last save does not go back to the first one's: something was said in between.
+    expect(await damaged([[at(1)], [at(2)], [at(3)]])).toEqual([true, false]);
+    // It does: the damaged copy had nothing of its own.
+    expect(await damaged([[at(1)], [at(1), at(2)], [at(1), at(2), at(3)]])).toEqual([undefined, true]);
+  });
+
+  it("does not take back the saves it did without while a copy cannot be read", async () => {
+    const at = (minutes: number, time: number, place: string): SaveFixture => ({ ...first, minutes, time, place });
+    // The tower is first seen in S1; S2 says nothing more and is not copied.
+    const played = [at(10, T0, "MILL_Yard"), at(20, T0 + 600, "MILL_Tower"), at(30, T0 + 1200, "MILL_Yard"), at(40, T0 + DAY, "MILL_Yard"), at(50, T0 + DAY + 600, "MILL_Tower"), at(60, T0 + DAY + 1200, "MILL_Yard")];
+    const { io, game } = setUp({ ...Object.fromEntries(played.map((fixture, i) => [savePath(`S${i}`), save(fixture)])), ...gameFiles() });
+    await game.backup(io, CAMPAIGN);
+    const copies = () => [...io.files.keys()].filter((p) => p.startsWith(BACKUPS)).sort();
+    const kept = copies();
+    const tower = copyPath(saveId("S1", played[1]));
+    expect(kept).toContain(tower);
+    expect(kept).not.toContain(copyPath(saveId("S4", played[4])));
+    const before = await hashes(io);
+    // The game erases the save of the tower.
+    io.files.delete(savePath("S1"));
+    const good = io.files.get(tower)!;
+    const locked = without(io, (p) => p === tower);
+    await again(io).backup(locked, CAMPAIGN);
+    expect((await hashes(locked))[1]).toEqual(before[1]);
+    io.files.set(tower, new Uint8Array(100));
+    await again(io).backup(io, CAMPAIGN);
+    expect((await hashes(io))[1]).toEqual(before[1]);
+    io.files.set(tower, good);
+    expect(copies()).toEqual(kept);
+    expect(await hashes(io)).toEqual(before);
+    // What is played since is still copied.
+    io.files.set(tower, new Uint8Array(100));
+    const next = at(70, T0 + 2 * DAY, "MILL_Yard");
+    io.files.set(savePath("S6"), save(next));
+    expect((await again(io).backup(io, CAMPAIGN)).copied).toBe(1);
+  });
+
   it("reads no folder but those of the campaigns", async () => {
     const { io, game } = setUp();
     await expect(game.loadCharacter(io, "..\\elsewhere", "en")).rejects.toMatchObject({ info: { code: "noSaves" } });
@@ -336,6 +454,16 @@ describe("a long episode of Baldur's Gate 3", () => {
   it("is left as it is when it fits", () => {
     const entries = [entry("a", 500), entry("b", 10)];
     expect(fittingEntries(entries, 60_000)).toEqual(entries);
+  });
+
+  it("fits even when a repeated conversation, counted once, is no longer the same as the one before", () => {
+    // The prompt leaves out a conversation that repeats the one before.
+    const entries = [entry("a", 400), entry("b", 400), entry("c", 400), entry("d", 300)];
+    const whole = formatTranscript(entries, Infinity).length;
+    for (let max = 1500; max < whole; max += 100) {
+      const size = formatTranscript(fittingEntries(entries, max), Infinity).length;
+      expect(size, `within ${max}`).toBeLessThanOrEqual(max);
+    }
   });
 
   it("has its longest conversations cut to their first and last words, never the answers", () => {

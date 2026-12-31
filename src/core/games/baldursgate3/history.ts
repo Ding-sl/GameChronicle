@@ -14,6 +14,8 @@ export interface Logged {
   key: string;
   /** On the game's clock, which starts over now and then. */
   clockSec: number;
+  /** Only the first ones when the save was made meanwhile. */
+  lines: readonly unknown[];
 }
 
 /** What the log of a save says, and when. */
@@ -51,6 +53,15 @@ export function followHistory<D extends Logged>(before: History<D>, save: SaveLo
   const isOlder = (told: Told<D>) =>
     told.clockStartSec === clockStartSec ? told.atSec < startSec : told.atSec <= startSec + MINUTE_SEC;
   return [...before.filter((told) => !ownKeys.has(told.dialogue.key) && isOlder(told)), ...own];
+}
+
+/**
+ * Whether the log of `next` goes back to the last conversation of `before`: then nothing was said
+ * between the two that `next` does not have.
+ */
+export function isUnbroken(before: History, next: SaveLog): boolean {
+  const last = before[before.length - 1];
+  return last !== undefined && next.log.some((dialogue) => dialogue.key === last.dialogue.key);
 }
 
 /** A save as the choice of those to copy sees it. */
@@ -116,4 +127,5 @@ const hidesAbandoned = (save: SaveInfo, next: SaveInfo, all: SaveInfo[]) =>
   );
 
 const isSameHistory = (a: History, b: History) =>
-  a.length === b.length && a.every((told, i) => told.dialogue.key === b[i].dialogue.key);
+  a.length === b.length &&
+  a.every(({ dialogue }, i) => dialogue.key === b[i].dialogue.key && dialogue.lines.length === b[i].dialogue.lines.length);

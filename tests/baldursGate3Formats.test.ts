@@ -4,7 +4,7 @@ import { LarianPackage } from "../src/core/games/baldursgate3/package";
 import { readStory, readSummary, SaveNotReadError } from "../src/core/games/baldursgate3/saveFile";
 import { GameTexts, parseLoca } from "../src/core/games/baldursgate3/texts";
 import {
-  bool, CAMPAIGN, GAME, gameFiles, globals, loca, long, lsf, meta, node, num, pak, partyJson, recentSave, save, str, T0, tr, uuid,
+  bool, CAMPAIGN, GAME, gameFiles, globals, loca, long, lsf, meta, node, num, pak, pakParts, partyJson, recentSave, save, str, T0, tr, uuid,
   type LsfOptions, type SaveFixture,
 } from "./baldursGate3Fixtures";
 import { filesIo } from "./skyrimFixtures";
@@ -21,6 +21,18 @@ describe("Larian packages", () => {
     expect(await opened.readText("two.txt")).toBe(FILES["two.txt"]);
     expect(opened.has("three.txt")).toBe(false);
     await expect(opened.read("three.txt")).rejects.toThrow(/Missing/);
+  });
+
+  it("reads the files kept in another part, and tells a part that is missing or cut short", async () => {
+    const [main, next] = pakParts(FILES, { inNextPart: ["two.txt"] });
+    const io = filesIo({ "S:\\Big.pak": main, "S:\\Big_1.pak": next });
+    const opened = await LarianPackage.open(io, "S:\\Big.pak");
+    expect(opened.partCount).toBe(2);
+    expect([await opened.readText("a/one.txt"), await opened.readText("two.txt")]).toEqual(Object.values(FILES));
+    io.files.set("S:\\Big_1.pak", next.subarray(0, 5));
+    await expect(opened.read("two.txt")).rejects.toThrow(/cut short/);
+    io.files.delete("S:\\Big_1.pak");
+    await expect(opened.read("two.txt")).rejects.toThrow(/missing/);
   });
 
   it("refuses what it does not know", async () => {
@@ -46,7 +58,7 @@ const TREE = [
   ]),
   node("Second", { Name: str("") }),
 ];
-const VARIANTS: LsfOptions[] = [5, 6, 7].flatMap((version) => [0, 1].flatMap((layout) => [0, 2, 3].map((method) => ({ version, layout, method }))));
+const VARIANTS: LsfOptions[] = [5, 6, 7].flatMap((version) => [0, 1, 2].flatMap((layout) => [0, 2, 3].map((method) => ({ version, layout, method }))));
 
 describe("Larian resources", () => {
   it.each(VARIANTS)("reads version $version, layout $layout, compression $method", (options) => {
@@ -60,6 +72,11 @@ describe("Larian resources", () => {
     expect(first.children("Child").map((c) => c.number("Count"))).toEqual([1, 2]);
     expect(first.children("Child")[1].child("Leaf")?.text("Name")).toBe("deep");
     expect(roots[1].text("Name")).toBe("");
+  });
+
+  it.each([[0], [2], [3]])("passes over the keys, stored last (compression %s)", (method) => {
+    const [first] = parseLsf(lsf(TREE, { method, keys: Array.from({ length: 40 }, (_, i) => i) }));
+    expect([first.name, first.number("Count"), first.text("Name"), first.children().length]).toEqual(["First", 7, "Brynja", 3]);
   });
 
   it("tells a missing attribute from one of another type", () => {
@@ -125,6 +142,17 @@ describe("Baldur's Gate 3 saves", () => {
     expect((await errors({ ...parts, "Globals.lsf": lsf([control, helper]) }))[1]).toMatch(/Journal/);
     expect((await errors({ ...parts, "Globals.lsf": lsf([control, journal]) }))[1]).toMatch(/OsirisVariableHelper/);
     expect((await errors({ ...parts, "Globals.lsf": lsf([journal, helper]) }))[1]).toMatch(/GameControl/);
+  });
+
+  it("refuses what could not name a folder or a file of its own", async () => {
+    const campaignOf = async (GameSessionID: string, more = {}) => {
+      const roots = meta({ ...FIXTURE, campaign: GameSessionID });
+      Object.assign(roots[0].children![0].attributes!, more);
+      return (await readSummary(filesIo({ [PATH]: pak({ "meta.lsf": lsf(roots), "SaveInfo.json": partyJson(FIXTURE) }) }), PATH)).campaignId;
+    };
+    expect(await campaignOf(CAMPAIGN.toUpperCase())).toBe(CAMPAIGN);
+    for (const id of ["", "..\\..\\elsewhere", `${CAMPAIGN}\\..`, `${CAMPAIGN}0`]) await expect(campaignOf(id)).rejects.toThrow(/GameSessionID/);
+    for (const time of [[32, Array(8).fill(255)], [7, [0, 0, 0, 0, 0, 0, 0xf8, 0x3f]]]) await expect(campaignOf(CAMPAIGN, { SaveTime: time })).rejects.toThrow(/SaveTime/);
   });
 
   it("tells a save it could not read from one it does not understand", async () => {

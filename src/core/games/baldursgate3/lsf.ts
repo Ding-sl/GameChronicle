@@ -10,7 +10,7 @@ import { viewOf } from "./package";
 const SIGNATURE = 0x464f534c; // "LSOF"
 const MIN_VERSION = 5;
 const MAX_VERSION = 7;
-/** From this version on, a section of keys follows the strings. */
+/** From this version on, there is a section of keys: its sizes come second, its bytes last. */
 const KEYS_VERSION = 6;
 const SIZES_AT = 16;
 const METHOD_MASK = 15;
@@ -188,17 +188,19 @@ export function parseLsf(bytes: Uint8Array): LsfNode[] {
   const method = bytes[flagsAt] & METHOD_MASK;
   const isLinked = header.getUint32(flagsAt + 4, true) === LINKED_LAYOUT;
   let at = flagsAt + 8;
-  const sections = Array.from({ length: sectionCount }, (_, i) => {
-    const size = header.getUint32(SIZES_AT + i * 8, true);
-    const packedSize = header.getUint32(SIZES_AT + i * 8 + 4, true);
+  // The keys are not needed, so they are not read.
+  const stored = Array.from({ length: sectionCount }, (_, i) => SIZES_AT + i * 8);
+  if (version >= KEYS_VERSION) stored.splice(1, 1);
+  const [names, nodes, attributes, values] = stored.map((sizesAt, i) => {
+    const size = header.getUint32(sizesAt, true);
+    const packedSize = header.getUint32(sizesAt + 4, true);
     const length = packedSize || size;
     if (at + length > bytes.length) throw new Error("Resource cut short");
     const packed = bytes.subarray(at, at + length);
     at += length;
     return packedSize === 0 ? packed : unpack(packed, method, size, i > 0);
   });
-  const [names, , nodes, attributes, values] = version >= KEYS_VERSION ? sections : [sections[0], null, ...sections.slice(1)];
-  return parseTree(parseNames(names!), nodes!, attributes!, values!, isLinked);
+  return parseTree(parseNames(names), nodes, attributes, values, isLinked);
 }
 
 function parseTree(names: string[][], nodes: Uint8Array, attributes: Uint8Array, values: Uint8Array, isLinked: boolean): LsfNode[] {
@@ -220,7 +222,8 @@ function parseTree(names: string[][], nodes: Uint8Array, attributes: Uint8Array,
     view: viewOf(values),
   };
   const roots = readNodes(tree, viewOf(nodes), nodeCount, isLinked);
-  readAttributes(tree, viewOf(attributes), attributeCount, isLinked);
+  if (isLinked) readLinkedAttributes(tree, viewOf(attributes), attributeCount);
+  else readGroupedAttributes(tree, viewOf(attributes), attributeCount);
   return roots.map((i) => new LsfNode(tree, i));
 }
 
@@ -232,7 +235,7 @@ function readNodes(tree: Tree, view: DataView, count: number, isLinked: boolean)
     const at = i * (isLinked ? 16 : 12);
     tree.nodeNames[i] = view.getUint32(at, true);
     const parent = view.getInt32(at + (isLinked ? 4 : 8), true);
-    if (isLinked) tree.firstAttribute[i] = checkedLink(view.getInt32(at + 12, true), NONE, tree.attributeNames.length);
+    tree.firstAttribute[i] = checkedLink(view.getInt32(at + (isLinked ? 12 : 4), true), NONE, tree.attributeNames.length);
     if (parent < 0) roots.push(i);
     else if (parent >= i) throw new Error("Malformed links in a resource");
     else {
@@ -244,25 +247,32 @@ function readNodes(tree: Tree, view: DataView, count: number, isLinked: boolean)
   return roots;
 }
 
-/** Without links, each attribute names its node, and the values follow each other. */
-function readAttributes(tree: Tree, view: DataView, count: number, isLinked: boolean): void {
-  const lastAttribute = new Int32Array(tree.nodeNames.length).fill(NONE);
-  let offset = 0;
+function readLinkedAttributes(tree: Tree, view: DataView, count: number): void {
   for (let i = 0; i < count; i++) {
-    const at = i * (isLinked ? 16 : 12);
+    const at = i * 16;
     tree.attributeNames[i] = view.getUint32(at, true);
     tree.attributeTypes[i] = view.getUint32(at + 4, true);
-    if (isLinked) {
-      tree.nextAttribute[i] = checkedLink(view.getInt32(at + 8, true), i, count);
-      tree.valueOffsets[i] = view.getUint32(at + 12, true);
-      continue;
-    }
-    const node = view.getInt32(at + 8, true);
-    if (node < 0 || node >= lastAttribute.length) throw new Error("Malformed links in a resource");
-    if (lastAttribute[node] === NONE) tree.firstAttribute[node] = i;
-    else tree.nextAttribute[lastAttribute[node]] = i;
-    lastAttribute[node] = i;
+    tree.nextAttribute[i] = checkedLink(view.getInt32(at + 8, true), i, count);
+    tree.valueOffsets[i] = view.getUint32(at + 12, true);
+  }
+}
+
+/**
+ * Without links, the attributes of a node share a number, which is not always the node's: the
+ * node gives the first one, and the number leads to the next ones. The values follow each other.
+ */
+function readGroupedAttributes(tree: Tree, view: DataView, count: number): void {
+  const lastOfGroup = new Map<number, number>();
+  let offset = 0;
+  for (let i = 0; i < count; i++) {
+    const at = i * 12;
+    tree.attributeNames[i] = view.getUint32(at, true);
+    tree.attributeTypes[i] = view.getUint32(at + 4, true);
     tree.valueOffsets[i] = offset;
     offset += tree.attributeTypes[i] >>> 6;
+    const group = view.getInt32(at + 8, true);
+    const last = lastOfGroup.get(group);
+    if (last !== undefined) tree.nextAttribute[last] = i;
+    lastOfGroup.set(group, i);
   }
 }

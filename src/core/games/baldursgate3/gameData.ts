@@ -5,7 +5,7 @@
 import { joinPath, type Io } from "../../io";
 import { scanXml } from "../xml";
 import { parseLsf, type LsfNode } from "./lsf";
-import { LarianPackage } from "./package";
+import { LarianPackage, partPath } from "./package";
 
 const MAIN_ARCHIVES = ["Shared.pak", "Gustav.pak", "GustavX.pak"];
 /** Updates come as archives of a higher priority. */
@@ -53,6 +53,23 @@ export interface GameData {
 /** "DifficultyMedium" in the saves, "DIFFICULTY_MEDIUM" in the archives. */
 export const difficultyKey = (name: string) => name.replace(/_/g, "").toLowerCase();
 
+/**
+ * The updates among these files, the latest first. The others are parts of a big one, which has
+ * the shorter name and says how many it has: "Patch8_1.pak" may be either.
+ */
+async function openUpdates(io: Io, dir: string, names: string[]): Promise<LarianPackage[]> {
+  const parts = new Set<string>();
+  const updates: { name: string; opened: LarianPackage }[] = [];
+  for (const name of [...names].sort((a, b) => a.length - b.length)) {
+    if (parts.has(name.toLowerCase())) continue;
+    const opened = await LarianPackage.open(io, joinPath(dir, name));
+    for (let part = 1; part < opened.partCount; part++) parts.add(partPath(name, part).toLowerCase());
+    updates.push({ name, opened });
+  }
+  // Several updates may have the same priority: the last one, by its number, comes first.
+  return updates.sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true })).map(({ opened }) => opened);
+}
+
 /** The archives that hold the data, seen as one. */
 export class GameArchives {
   private constructor(private readonly packages: LarianPackage[]) {}
@@ -60,10 +77,9 @@ export class GameArchives {
   static async open(io: Io, gameDir: string): Promise<GameArchives> {
     const dir = joinPath(gameDir, "Data");
     const patches = (await io.listDir(dir)).filter((e) => !e.isDir && PATCH_ARCHIVE.test(e.name)).map((e) => e.name);
-    // Several updates may have the same priority: the last one, by its number, comes first.
-    patches.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
-    const packages = await Promise.all([...patches, ...MAIN_ARCHIVES].map((name) => LarianPackage.open(io, joinPath(dir, name))));
-    return new GameArchives(packages.sort((a, b) => b.priority - a.priority));
+    const updates = await openUpdates(io, dir, patches);
+    const main = await Promise.all(MAIN_ARCHIVES.map((name) => LarianPackage.open(io, joinPath(dir, name))));
+    return new GameArchives([...updates, ...main].sort((a, b) => b.priority - a.priority));
   }
 
   find(pattern: RegExp): string[] {

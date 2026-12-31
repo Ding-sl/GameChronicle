@@ -22,10 +22,10 @@ import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { BALDURS_GATE_3_COVERAGE } from "./coverage";
 import { GameArchives, readGameData, type GameData } from "./gameData";
-import { followHistory, neededSaves, type History } from "./history";
-import { readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
+import { followHistory, isUnbroken, neededSaves, type History } from "./history";
+import { CAMPAIGN_ID, readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
 import { BALDURS_GATE_3_ID, defaultSettings, settingFields, type BaldursGate3Settings } from "./settings";
-import { dialogueEntries, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type ReadSave } from "./story";
+import { dialogueBySave, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type ReadSave, type SaveHistory } from "./story";
 import { GameTexts } from "./texts";
 
 export { BALDURS_GATE_3_ID };
@@ -40,7 +40,6 @@ const STORY_PATH = ["Savegames", "Story"];
 const SETTLE_MS = 15_000;
 /** Length of an episode's dialogue that a writing service reads; the rest is cut from its prompt. */
 const MAX_EPISODE_CHARS = 60_000;
-const CAMPAIGN_DIR = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 const LIVE_SAVE = /^(.+)\.lsv$/i;
 /** Name of the save, its time, then the hours played: a copy tells them even when it cannot be read. */
 const BACKUP_SAVE = /^.+_(\d+)_(\d+)\.lsv$/;
@@ -213,11 +212,11 @@ export function createBaldursGate3Module(
   const backupDirOf = (campaignId: string) => joinPath(settings.backupRoot, campaignId);
 
   async function copiedCampaigns(io: Io): Promise<string[]> {
-    return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && CAMPAIGN_DIR.test(e.name)).map((e) => e.name);
+    return (await listDirSafe(io, settings.backupRoot)).filter((e) => e.isDir && CAMPAIGN_ID.test(e.name)).map((e) => e.name);
   }
 
   async function copyEntries(io: Io, campaignId: string): Promise<DirEntry[]> {
-    if (!CAMPAIGN_DIR.test(campaignId)) return [];
+    if (!CAMPAIGN_ID.test(campaignId)) return [];
     const dir = backupDirOf(campaignId);
     const found = (await listDirSafe(io, dir)).filter((e) => !e.isDir && BACKUP_SAVE.test(e.name));
     forgetErased((path) => path.startsWith(dir), new Set(found.map((e) => joinPath(dir, e.name))));
@@ -297,7 +296,12 @@ export function createBaldursGate3Module(
       read ? [{ ...read.story, info: saveInfo(save), place: read.summary.place, isCopied: save.isCopied }] : [],
     );
     const needed = new Set([...neededSaves(candidates)].map((info) => info.file));
-    return saves.filter((s) => s.isCopied || needed.has(s.id)).sort((a, b) => a.realTimeMs - b.realTimeMs);
+    // Without a copy, a save it had made useless would look needed again, and change the story: the
+    // choice made with it stands, but for what was played since.
+    const decidedUntilMs = saves.some((s) => !s.read) ? Math.max(...copies.map((s) => s.realTimeMs)) : 0;
+    return saves
+      .filter((s) => s.isCopied || (needed.has(s.id) && s.realTimeMs > decidedUntilMs))
+      .sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
   const campaignSaves = async (io: Io, campaignId: string) =>
@@ -330,29 +334,41 @@ export function createBaldursGate3Module(
   }
 
   /**
-   * What the core needs of each save. While one of a session cannot be read, all of them are
-   * marked: it may be the only one to hold part of the conversations.
+   * The branch played, with the conversations up to each save that can be read. `isInDoubt` has all
+   * the saves of a session while one of them cannot be read, and may be the only one to hold
+   * part of the conversations: told without it, an episode already written would change.
    */
-  function saveInfos(found: FoundSave[], places: Map<string, string>): SaveInfo[] {
-    const saves = found.map((save) => saveInfo(save, places.get(save.read?.summary.place ?? "")));
-    const waiting = new Set(found.filter((s) => s.isWaiting).map((s) => s.id));
-    const isMarked = new Set(
-      splitSessions(canonicalChain(saves)).filter((session) => session.some((s) => waiting.has(s.file))).flat(),
-    );
-    return saves.map((save) => (isMarked.has(save) ? { ...save, isDialogueUnreadable: true } : save));
+  function followSaves(found: FoundSave[]): { told: SaveHistory[]; isInDoubt: Set<string> } {
+    const byId = new Map(found.map((save) => [save.id, save]));
+    const sessions = splitSessions(canonicalChain(found.map((save) => saveInfo(save)))).map((saves) => saves.map((s) => byId.get(s.file)!));
+    const told: SaveHistory[] = [];
+    const missing = new Set(found.filter((save) => save.isWaiting));
+    let unread: FoundSave[] = [];
+    let history: History<LoggedDialogue> = [];
+    sessions.forEach((saves, session) => {
+      for (const save of saves) {
+        if (!save.read) {
+          unread.push(save);
+          continue;
+        }
+        // A damaged copy may stay so: it only counts if the next save does not tell all it held.
+        if (unread.length > 0 && !isUnbroken(history, save.read.story)) for (const lost of unread) missing.add(lost);
+        unread = [];
+        history = followHistory(history, save.read.story);
+        told.push({ id: save.id, session, history });
+      }
+    });
+    const inDoubt = sessions.filter((saves) => saves.some((save) => missing.has(save)));
+    return { told, isInDoubt: new Set(inDoubt.flat().map((save) => save.id)) };
   }
 
-  /** The conversations up to each save of the branch played; null when the game's files cannot be read. */
-  async function histories(io: Io, chain: FoundSave[], hero: string, language: Language): Promise<Map<string, DialogueEntry[]> | null> {
-    const byId = new Map<string, History<LoggedDialogue>>();
-    let history: History<LoggedDialogue> = [];
-    for (const { id, read } of chain) if (read) byId.set(id, (history = followHistory(history, read.story)));
+  /** The dialogue up to each save; nothing when the game's files cannot be read. */
+  async function dialogueUpTo(io: Io, told: SaveHistory[], hero: string, language: Language): Promise<Map<string, DialogueEntry[]>> {
     try {
-      const entries = await withGameFiles(io, language, (files) => dialogueEntries(files, byId.values(), hero));
-      return new Map([...byId].map(([id, told]) => [id, told.flatMap(({ dialogue }) => entries.get(dialogue.key) ?? [])]));
+      return await withGameFiles(io, language, (files) => dialogueBySave(files, told, hero));
     } catch (error) {
       warn("texts", "Baldur's Gate 3 game files not read: no dialogue", error);
-      return null;
+      return new Map();
     }
   }
 
@@ -410,7 +426,10 @@ export function createBaldursGate3Module(
 
     async backup(io, characterId): Promise<BackupReport> {
       const backupDir = backupDirOf(characterId);
+      const copies = await copiedSaves(io, characterId);
       const sizes = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
+      // A damaged copy may have the size of its save: it is made again like one that was cut short.
+      for (const { id, read, isWaiting } of copies) if (!read && !isWaiting) sizes.delete(`${id}.lsv`);
       const now = Date.now();
       let copied = 0;
       const copy = async (path: string, name: string, entry: DirEntry) => {
@@ -422,7 +441,7 @@ export function createBaldursGate3Module(
         // In doubt, it is copied: the game will erase it.
         if (!(error instanceof SaveNotReadError)) await copy(path, `${name}_${seconds(summary.realTimeMs)}.${NOT_UNDERSTOOD}.lsv`, entry);
       });
-      const needed = new Set(chosen(await copiedSaves(io, characterId), live).map((s) => s.id));
+      const needed = new Set(chosen(copies, live).map((s) => s.id));
       for (const { id, path, entry } of live) if (needed.has(id)) await copy(path, `${id}.lsv`, entry);
       return { copied, skipped: files.length - copied, backupDir };
     },
@@ -431,17 +450,16 @@ export function createBaldursGate3Module(
       const found = await campaignSaves(io, characterId);
       const read = found.flatMap((s) => (s.read ? [s.read.summary] : []));
       if (read.length === 0) throw new AppError({ code: "noSaves", characterId });
-      const saves = saveInfos(found, await placeNames(io, read.map((s) => s.place), language));
+      const places = await placeNames(io, read.map((s) => s.place), language);
       const character = await characterSummary(io, characterId, read);
-      // The core leaves the other saves out: their branch was abandoned.
-      const isInChain = new Set(canonicalChain(saves).map((s) => s.file));
-      const historyBySave =
-        (await histories(io, found.filter((s) => isInChain.has(s.id)), character.name, language)) ?? new Map<string, DialogueEntry[]>();
-      return withFittingEpisodes({
-        character,
-        saves: saves.map((s) => (historyBySave.has(s.file) ? s : { ...s, isDialogueUnreadable: true })),
-        historyBySave,
-      });
+      // The core leaves the saves of an abandoned branch out: they have no history.
+      const { told, isInDoubt } = followSaves(found);
+      const historyBySave = await dialogueUpTo(io, told, character.name, language);
+      const saves = found.map((save): SaveInfo => ({
+        ...saveInfo(save, places.get(save.read?.summary.place ?? "")),
+        ...(historyBySave.has(save.id) && !isInDoubt.has(save.id) ? {} : { isDialogueUnreadable: true }),
+      }));
+      return withFittingEpisodes({ character, saves, historyBySave });
     },
 
     async readProgress(io, characterId, saveFiles, language): Promise<Map<string, ProgressItem[]>> {

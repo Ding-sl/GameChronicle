@@ -15,6 +15,8 @@ const NO_SPEAKER = -1;
 const ROLL_TEXT = /s_HandleUnknown$/;
 const IDENTITIES: Identity[] = ["M", "F", "X"];
 const MINUTE_SEC = 60;
+/** It names the folder of the copies: nothing else is taken for one. */
+export const CAMPAIGN_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export interface PartyMember {
   /** "Laezel", or "Generic" for a character the player made. */
@@ -25,7 +27,7 @@ export interface PartyMember {
 
 /** What describes a save, quickly read. */
 export interface SaveSummary {
-  /** Same for every save of a playthrough. */
+  /** Same for every save of a playthrough: a UUID in lower case. */
   campaignId: string;
   hero: string;
   realTimeMs: number;
@@ -112,14 +114,27 @@ async function withSave<T>(io: Io, path: string, read: (save: LarianPackage) => 
   return result;
 }
 
+function campaignIdOf(meta: LsfNode): string {
+  const id = meta.text("GameSessionID")?.toLowerCase();
+  if (!id || !CAMPAIGN_ID.test(id)) throw new Error("Not found in the save: GameSessionID");
+  return id;
+}
+
+/** A number that goes in the names of the copies, which are read back. */
+function wholeNumber(node: LsfNode, name: string): number {
+  const value = required(node.number(name), name);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Not understood in the save: ${name}`);
+  return value;
+}
+
 export function readSummary(io: Io, path: string): Promise<SaveSummary> {
   return withSave(io, path, async (save) => {
     const meta = required(rootOf(parseLsf(await save.read("meta.lsf")), "MetaData").child("MetaData"), "MetaData");
     const partyFile = required(PARTY_FILES.find((name) => save.has(name)), PARTY_FILES[0]);
     return {
-      campaignId: required(meta.text("GameSessionID"), "GameSessionID"),
+      campaignId: campaignIdOf(meta),
       hero: required(meta.text("LeaderName"), "LeaderName"),
-      realTimeMs: required(meta.number("SaveTime"), "SaveTime") * 1000,
+      realTimeMs: wholeNumber(meta, "SaveTime") * 1000,
       place: meta.text("CurrentSubRegion") || undefined,
       ...parseParty(JSON.parse(await save.readText(partyFile))),
     };
@@ -155,7 +170,7 @@ export function readStory(io: Io, path: string): Promise<SaveStory> {
 
 function parseGlobals(roots: LsfNode[]): SaveStory {
   const journal = rootOf(roots, "Journal");
-  const played = required(rootOf(roots, "GameControl").number("TotalDurationTimer"), "TotalDurationTimer");
+  const played = wholeNumber(rootOf(roots, "GameControl"), "TotalDurationTimer");
   return {
     playtimeSec: played * MINUTE_SEC,
     clockSec: required(journal.number("CurrentGameTime"), "CurrentGameTime"),

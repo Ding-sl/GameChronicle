@@ -25,6 +25,10 @@ const TAG = /<[^>]*>/g;
 /** Journal entries told of what was played before the first save known; past it, only the last ones of each quest. */
 const MAX_PAST_ENTRIES = 250;
 
+/** For somebody whose name is not found: the writing service then goes by what they say. */
+const UNNAMED = "NPC";
+const UNNAMED_NARRATOR = "Narrator";
+
 /** Characters left to what is said between two answers in an episode too long, tried in this order. */
 const SHORTENED_ROOMS = [600, 300, 150];
 
@@ -89,25 +93,68 @@ function rollLabel({ isSuccess, isPassive, ability, skill }: Roll): string {
 const isTold = ({ name, lines }: LoggedDialogue, { greatScenes }: GameData) =>
   lines.some((line) => line.isPlayer) || greatScenes.has(name);
 
-/** The dialogue entries of these histories, by key; the same conversation is written once. */
-export async function dialogueEntries(
-  { data, texts }: GameFiles,
-  histories: Iterable<History<LoggedDialogue>>,
-  hero: string,
-): Promise<Map<string, DialogueEntry>> {
-  const told = new Map<string, { dialogue: LoggedDialogue; atSec: number }>();
-  // A save made during a conversation holds the beginning of it: the last one has it all.
-  for (const { dialogue, atSec } of [...histories].flat()) told.set(dialogue.key, { dialogue, atSec });
-  for (const [key, { dialogue }] of told) if (!isTold(dialogue, data)) told.delete(key);
+/** The conversations up to a save, and the session it was made in. */
+export interface SaveHistory {
+  /** The save's id. */
+  id: string;
+  session: number;
+  history: History<LoggedDialogue>;
+}
 
+/** What a session adds to a conversation. */
+interface ToldPart {
+  key: string;
+  session: number;
+  atSec: number;
+  /** With the lines of this part only. */
+  dialogue: LoggedDialogue;
+  /** Lines of the conversation told so far, this part included. */
+  end: number;
+}
+
+/**
+ * The parts of each conversation, by its key. A save made during one holds the beginning of it. In
+ * the same session, the next saves complete it; what is said in a later one is told there, as a part
+ * of its own: the episode of the first one may be written already.
+ */
+function toldParts(histories: SaveHistory[], data: GameData): Map<string, ToldPart[]> {
+  const parts = new Map<string, ToldPart[]>();
+  for (const { session, history } of histories) {
+    for (const { dialogue, atSec } of history) {
+      const { key, lines } = dialogue;
+      const known = parts.get(key) ?? [];
+      if (lines.length <= (known[known.length - 1]?.end ?? 0) || !isTold(dialogue, data)) continue;
+      const earlier = known.filter((part) => part.session < session);
+      const start = earlier[earlier.length - 1]?.end ?? 0;
+      const part = { key: start > 0 ? `${key}+${start}` : key, session, atSec, dialogue: { ...dialogue, lines: lines.slice(start) }, end: lines.length };
+      parts.set(key, [...earlier, part]);
+    }
+  }
+  return parts;
+}
+
+/** The dialogue entries of these saves, by their id. The same conversation is written once. */
+export async function dialogueBySave(files: GameFiles, histories: SaveHistory[], hero: string): Promise<Map<string, DialogueEntry[]>> {
+  const parts = toldParts(histories, files.data);
+  const entries = await dialogueEntries(files, [...parts.values()].flat(), hero);
+  const upTo = ({ session, history }: SaveHistory) =>
+    history.flatMap(({ dialogue }) => (parts.get(dialogue.key) ?? []).filter((part) => part.session <= session));
+  return new Map(histories.map((save) => [save.id, upTo(save).flatMap((part) => entries.get(part.key) ?? [])]));
+}
+
+async function dialogueEntries({ data, texts }: GameFiles, parts: ToldPart[], hero: string): Promise<Map<string, DialogueEntry>> {
   const nameId = (line: LoggedLine) => data.nameByTemplate.get(line.template) ?? line.nameId;
-  const dialogues = [...told.values()].map((t) => t.dialogue);
+  const dialogues = parts.map((part) => part.dialogue);
   const lines = dialogues.flatMap((d) => d.lines);
   await texts.load([...lines.flatMap((l) => [l.textId, nameId(l)]), ...dialogues.map((d) => d.regionId)]);
 
   const entries = new Map<string, DialogueEntry>();
-  for (const [key, { dialogue, atSec }] of told) {
-    const spoken = toEntry(dialogue.lines, (line) => texts.speech(line), (line) => cleaned(texts.text(nameId(line)) ?? hero, hero), hero);
+  const nameOf = (line: LoggedLine) => {
+    const name = texts.text(nameId(line));
+    return name && cleaned(name, hero);
+  };
+  for (const { key, dialogue, atSec } of parts) {
+    const spoken = toEntry(dialogue.lines, (line) => texts.speech(line), nameOf, hero);
     if (!spoken) continue;
     entries.set(key, {
       key,
@@ -123,27 +170,30 @@ export async function dialogueEntries(
 function toEntry(
   lines: LoggedLine[],
   textOf: (line: LoggedLine) => string | undefined,
-  nameOf: (line: LoggedLine) => string,
+  nameOf: (line: LoggedLine) => string | undefined,
   hero: string,
 ): Pick<DialogueEntry, "speaker" | "lines"> | null {
-  const spoken: { text: string; isPlayer: boolean; isNarrator: boolean; name: string }[] = [];
+  /** `who` tells apart two characters without a name. */
+  const spoken: { text: string; isPlayer: boolean; isNarrator: boolean; name: string; who: string }[] = [];
   for (const line of lines) {
     const last = spoken[spoken.length - 1];
     const text = line.roll ? rollLabel(line.roll) : cleaned(textOf(line) ?? "", hero);
     if (!text) continue;
     const { isPlayer, isNarrator } = line;
-    const name = nameOf(line);
+    const found = nameOf(line);
+    const name = found || (isNarrator ? UNNAMED_NARRATOR : UNNAMED);
+    const who = found || `${line.template}/${line.nameId}`;
     // The die goes with the answer or the thought it decides; the same speaker going on, with what they said.
-    if (last && (line.roll || (!isPlayer && !last.isPlayer && last.name === name))) last.text += ` ${text}`;
-    else spoken.push({ text, isPlayer: isPlayer || line.roll !== undefined, isNarrator, name });
+    if (last && (line.roll || (!isPlayer && !last.isPlayer && last.who === who))) last.text += ` ${text}`;
+    else spoken.push({ text, isPlayer: isPlayer || line.roll !== undefined, isNarrator, name, who });
   }
   if (!lines.some((line) => !line.roll && textOf(line))) return null;
   const heard = spoken.filter((line) => !line.isPlayer);
-  const others = [...new Set(heard.filter((line) => !line.isNarrator).map((line) => line.name))];
+  const others = new Map(heard.filter((line) => !line.isNarrator).map((line) => [line.who, line.name]));
   return {
-    speaker: others.join(" & ") || heard[0]?.name || "The player alone",
+    speaker: [...new Set(others.values())].join(" & ") || heard[0]?.name || "The player alone",
     lines: spoken.map(({ text, isPlayer, isNarrator, name }): DialogueLine => {
-      const isLabeled = !isPlayer && (isNarrator ? others.length > 0 : others.length > 1);
+      const isLabeled = !isPlayer && (isNarrator ? others.size > 0 : others.size > 1);
       return { isPlayer, text: isLabeled ? `${name}: ${text}` : text };
     }),
   };
@@ -173,6 +223,8 @@ export function fittingEntries(entries: DialogueEntry[], maxChars: number): Dial
       const shorter = shortened(entries[i], room);
       size -= sizeOf([fitted[i]]) - sizeOf([shorter]);
       fitted[i] = shorter;
+      // One that repeats the one before is not in the prompt: only the whole tells the size.
+      if (size <= maxChars) size = sizeOf(fitted);
     }
   }
   return fitted;

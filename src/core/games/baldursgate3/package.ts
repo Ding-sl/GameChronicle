@@ -10,6 +10,7 @@ import { zstdDecompress } from "../zstd";
 const SIGNATURE = 0x4b50534c; // "LSPK"
 const VERSION = 18;
 const HEADER_SIZE = 40;
+const PART_COUNT_AT = 38;
 /** Before the list: how many files, and its packed size. */
 const LIST_HEADER_SIZE = 8;
 const ENTRY_SIZE = 272;
@@ -73,6 +74,9 @@ async function readExactly(io: Pick<Io, "readBytes">, path: string, length: numb
   return bytes;
 }
 
+/** The file of a part: `Big.pak`, then `Big_1.pak`… It holds the files' bytes and nothing else. */
+export const partPath = (path: string, part: number) => (part === 0 ? path : path.replace(/(?=\.[^.\\/]*$)/, `_${part}`));
+
 export class LarianPackage {
   private constructor(
     private readonly io: Pick<Io, "readBytes">,
@@ -99,6 +103,11 @@ export class LarianPackage {
     return this.header[21];
   }
 
+  /** How many files make the package: the others are `<package>_1`, `<package>_2`… */
+  get partCount(): number {
+    return viewOf(this.header).getUint16(PART_COUNT_AT, true);
+  }
+
   get names(): string[] {
     return [...this.entries.keys()];
   }
@@ -111,8 +120,7 @@ export class LarianPackage {
   async read(name: string): Promise<Uint8Array> {
     const entry = this.entries.get(name);
     if (!entry) throw new Error(`Missing in the package: ${name}`);
-    if (entry.part !== 0) throw new Error(`In another part of the package: ${name}`);
-    const packed = await readExactly(this.io, this.path, entry.packedSize, entry.offset);
+    const packed = await readExactly(this.io, partPath(this.path, entry.part), entry.packedSize, entry.offset);
     const bytes = await unpack(packed, entry.method, entry.size);
     if (entry.method !== 0 && bytes.length !== entry.size) throw new Error(`Cut short in the package: ${name}`);
     return bytes;

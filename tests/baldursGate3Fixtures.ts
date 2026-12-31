@@ -30,17 +30,28 @@ export interface PackageOptions {
   priority?: number;
   version?: number;
   flags?: number;
+  /** Files kept in the next file of the package. */
+  inNextPart?: string[];
 }
 
 /** A package (`.pak`, `.lsv`). */
-export function pak(files: Record<string, Uint8Array | string>, { method = 1, priority = 0, version = 18, flags = 0 }: PackageOptions = {}): Uint8Array {
+export const pak = (files: Record<string, Uint8Array | string>, options: PackageOptions = {}): Uint8Array => pakParts(files, options)[0];
+
+/** The two files of a package in two parts. */
+export function pakParts(
+  files: Record<string, Uint8Array | string>,
+  { method = 1, priority = 0, version = 18, flags = 0, inNextPart = [] }: PackageOptions = {},
+): [Uint8Array, Uint8Array] {
   const body: number[] = [];
+  const nextPart: number[] = [];
   const list: number[] = [];
   for (const [name, content] of Object.entries(files)) {
     const bytes = typeof content === "string" ? Uint8Array.from(text(content)) : content;
     const packed = (PACKERS[method] ?? plain)(bytes);
-    list.push(...pad(text(name), 256), ...u32(40 + body.length), ...u16(0), 0, method, ...u32(packed.length), ...u32(method === 0 ? 0 : bytes.length));
-    for (const byte of packed) body.push(byte);
+    const part = inNextPart.includes(name) ? 1 : 0;
+    const offset = part === 1 ? nextPart.length : 40 + body.length;
+    list.push(...pad(text(name), 256), ...u32(offset), ...u16(0), part, method, ...u32(packed.length), ...u32(method === 0 ? 0 : bytes.length));
+    for (const byte of packed) (part === 1 ? nextPart : body).push(byte);
   }
   const packedList = lz4Literals(list);
   const listBytes = [...u32(Object.keys(files).length), ...u32(packedList.length), ...packedList];
@@ -48,9 +59,9 @@ export function pak(files: Record<string, Uint8Array | string>, { method = 1, pr
   const sum = body.reduce((a, b) => (Math.imul(a, 31) + b) >>> 0, 7);
   const header = [
     ...text("LSPK"), ...u32(version), ...u32(40 + body.length), ...u32(0), ...u32(listBytes.length), flags, priority,
-    ...pad(u32(sum), 16), ...u16(1),
+    ...pad(u32(sum), 16), ...u16(inNextPart.length > 0 ? 2 : 1),
   ];
-  return Uint8Array.from([...header, ...body, ...listBytes]);
+  return [Uint8Array.from([...header, ...body, ...listBytes]), Uint8Array.from(nextPart)];
 }
 
 /** An attribute: its type, then its bytes. */
@@ -77,10 +88,12 @@ export interface LsfOptions {
   /** 1: nodes and attributes say where the next one is. */
   layout?: number;
   method?: number;
+  /** Bytes of the section of keys, which is not read. */
+  keys?: number[];
 }
 
 /** A binary resource (`.lsf`). */
-export function lsf(roots: LsfTree[], { version = 6, layout = 1, method = 2 }: LsfOptions = {}): Uint8Array {
+export function lsf(roots: LsfTree[], { version = 6, layout = 1, method = 2, keys = [] }: LsfOptions = {}): Uint8Array {
   const names: string[] = [];
   // One list per name.
   const idOf = (name: string) => (names.includes(name) ? names.indexOf(name) : names.push(name) - 1) * 0x10000;
@@ -99,22 +112,27 @@ export function lsf(roots: LsfTree[], { version = 6, layout = 1, method = 2 }: L
   };
   for (const root of roots) add(root, -1);
   const i32 = (n: number) => u32(n >>> 0);
+  // Without links, a number that says which attributes go together, and not which node has them.
+  const groupOf = (owner: number) => nodes.length - 2 - owner;
   const nodeBytes = nodes.flatMap(({ name, parent, first }) =>
     layout === 1 ? [...u32(name), ...i32(parent), ...i32(-1), ...i32(first)] : [...u32(name), ...i32(first), ...i32(parent)],
   );
   const attributeBytes = attributes.flatMap(({ name, type, node: owner, isLast, offset }, i) =>
-    layout === 1 ? [...u32(name), ...u32(type), ...i32(isLast ? -1 : i + 1), ...u32(offset)] : [...u32(name), ...u32(type), ...i32(owner)],
+    layout === 1 ? [...u32(name), ...u32(type), ...i32(isLast ? -1 : i + 1), ...u32(offset)] : [...u32(name), ...u32(type), ...i32(groupOf(owner))],
   );
   const nameBytes = [...u32(names.length), ...names.flatMap((name) => [...u16(1), ...u16(text(name).length), ...text(name)])];
-  const sections = version >= 6 ? [nameBytes, [], nodeBytes, attributeBytes, values] : [nameBytes, nodeBytes, attributeBytes, values];
+  // The keys are listed second and stored last.
+  const sections = [nameBytes, nodeBytes, attributeBytes, values, ...(version >= 6 ? [keys] : [])];
   const packed = sections.map((bytes, i) => {
     if (method === 0 || bytes.length === 0) return bytes;
     if (method === 3) return PACKERS[3](Uint8Array.from(bytes));
     return i === 0 ? lz4Literals(bytes) : lz4FrameOf(bytes);
   });
+  const sizes = sections.map((bytes, i) => [...u32(bytes.length), ...u32(method === 0 ? 0 : packed[i].length)]);
+  if (version >= 6) sizes.splice(1, 0, ...sizes.splice(4, 1));
   return Uint8Array.from([
     ...text("LSOF"), ...u32(version), ...u32(0), ...u32(0),
-    ...sections.flatMap((bytes, i) => [...u32(bytes.length), ...u32(method === 0 ? 0 : packed[i].length)]),
+    ...sizes.flat(),
     method, 0, 0, 0, ...u32(layout),
     ...packed.flat(),
   ]);

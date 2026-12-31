@@ -40,7 +40,8 @@ A save is a [package](#packages) whose files are [resources](#resources), but fo
 | `Globals.lsf`, `Journal` | `CurrentGameTime`, `DialogLogs`, `Quests` |
 | `Globals.lsf`, `OsirisVariableHelper` | the switches of the story, by UUID |
 
-- **Playthrough**: `GameSessionID` stays the same for a whole campaign; `GameID` changes.
+- **Playthrough**: `GameSessionID` stays the same for a whole campaign; `GameID` changes. It names the
+  folder of the copies, so only a UUID is taken; anything else, and the save is not read.
 - **Time played**: the game's own clock (`CurrentGameTime`, in seconds) starts over now and then,
   mostly after an update, and the names the game gives to saves follow it. `TotalDurationTimer` only
   goes forward, so it is the one that orders the saves and that the app shows.
@@ -67,6 +68,11 @@ conversation that the save before has and this one does not is either older than
 kept, or belongs to a branch given up by loading an older save, and dropped. When the game's clock
 starts over, the log is emptied with it: the former conversations are kept.
 
+A save made during a conversation only has its first lines. The next saves of the session complete
+it. When it goes on in a later session, the lines added are told there, under a key of their own (that
+of the conversation, `+`, the number of lines already told): the first episode may be written, and
+stays as it was.
+
 ### Quests
 
 `Quests` has, per quest, whether it is in the journal (`QuestUnlocked`), whether it is over
@@ -86,7 +92,7 @@ holds without it:
 
 - it is not copied yet: a copy always stays in the story;
 - another save follows it in the same session, and the sessions are cut at the same places;
-- the conversations told are the same, one by one and in the same order;
+- the conversations told are the same, one by one, to their last line and in the same order;
 - the place it was made in is already known from a save before it, or is that of the next one;
 - it is not what tells that a save before it belongs to an abandoned branch.
 
@@ -103,9 +109,24 @@ the saves there are, so that a copy never changes it.
   more.
 
 A save written in the last 15 seconds waits for the next run. A copy of another size than its
-save is made again. A save whose campaign is known but whose story is not understood is copied as
-`<save>_<seconds>.unknown.lsv`, for a later version to read. While a copy cannot be read, all the
-saves of its session are marked: it may be the only one to hold part of its conversations.
+save, or damaged, is made again while the game still has the save.
+
+A copy that cannot be read may be the only one to hold part of its session's conversations. The
+session is then marked, and its episode is neither written nor rewritten, nor is the next one, whose
+start is not known for sure:
+
+- a copy in use, always: it can be read later;
+- a damaged one, if it is the last of its session, or if the log of the next save does not go back to the
+  last conversation known before it. Damaged for good, it holds its episode back for good; once it
+  is taken out of the folder of the copies, the episode is told from what is left.
+
+Meanwhile, the saves older than the last copy that were not copied stay out of the story: the choice
+was made with the copy that is missing, and without it they would seem needed again.
+
+A save whose campaign is known but whose story is not understood is copied as
+`<save>_<seconds>.unknown.lsv`, for a later version to read. Nothing tells the hours
+played there, so it takes no part in the story and marks no session: the other saves are told
+without it.
 
 ## Packages
 
@@ -127,6 +148,12 @@ The list is a u32 count, a u32 packed size, then an LZ4 block of 272 bytes per f
 hold the same file, the one of the highest priority wins, which is how updates replace files;
 of two with the same priority, the module takes the one with the highest number.
 
+The parts after the first are files of their own beside the package, `<package>_1.pak`,
+`<package>_2.pak`…, which hold the bytes of the files and nothing else. As the name of an update
+could end this way too, `Patch8_1.pak` is taken for a part only if `Patch8.pak` says it has that many;
+`Patch8_HotFix10.pak` is always an update. None of the archives listed above has several parts in
+the version tried; the large ones for the textures do.
+
 The archives of the game are large: only the list and the files needed are read. What was read is
 dropped when an archive changes, as after an update of the game.
 
@@ -134,17 +161,19 @@ dropped when an archive changes, as after an update of the game.
 
 `.lsf` files (`lsf.ts`), versions 5 to 7: trees of nodes with typed attributes. After `LSOF`, the
 version (u32) and that of the game (i64) come the size and packed size of each section, the
-compression (u8, then 3 bytes) and the layout (u32). Sections: names, keys (from version 6 on), nodes,
-attributes, values. The names are one LZ4 block, the others LZ4 frames; or all are Zstandard.
+compression (u8, then 3 bytes) and the layout (u32). The sizes come in this order: names, keys (from
+version 6 on), nodes, attributes, values. The sections follow in the same order, but for the keys,
+stored last and not read. The names are one LZ4 block, the others LZ4 frames; or all are Zstandard.
 
 | Record | Layout 1 | Otherwise |
 | --- | --- | --- |
 | Node | name, parent, next sibling, first attribute | name, first attribute, parent |
-| Attribute | name, type and length, next attribute, offset of its value | name, type and length, node |
+| Attribute | name, type and length, next attribute, offset of its value | name, type and length, group |
 
 A name is a list number (high half) and a place in that list. The type is in the low 6 bits, the
-length in the others. In the second layout, the values follow each other. The last eight bytes of a
-UUID are swapped two by two.
+length in the others. In the second layout, the attributes of a node have the same group, a number
+that is not always that of the node, which gives the first one; the values follow each other. The last
+eight bytes of a UUID are swapped two by two.
 
 An attribute that is missing and one of another type than expected are told apart: the second is
 an error, and the save is not read.
@@ -187,6 +216,7 @@ the player answers in them.
 
 - **Dialogue** (`story.ts`): one entry per conversation, whose key is its file and its time on the
   game's clock. The result of a die goes with the answer or the thought it decides.
+  Somebody whose name is not found is "NPC", or "Narrator": the hero's name is never put in its place.
 - **Long sessions**: past 60,000 characters, a writing service would not get the end of the episode.
   What is said between two answers is then cut down to its first and last words, in the longest
   conversations first. The player's answers stay whole.
@@ -204,6 +234,10 @@ whose meaning was checked against the journal and the descriptions in the game's
 - `COMPANION_FLAGS`: a companion belongs to the team, in the party or at camp;
 - `ENEMIES`: a main enemy is defeated for good. Those who may come back or join the player are not
   in it.
+
+Both only hold identifiers, those by which the saves know the switches and the game its texts: the
+names told come from the game's files. The archives describe each switch, but in a file of its own
+among tens of thousands, and nothing there says which enemies matter.
 
 ## Known gaps
 
