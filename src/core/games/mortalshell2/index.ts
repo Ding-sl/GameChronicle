@@ -189,6 +189,12 @@ export function createMortalShell2Module(
     }
   }
 
+  /** What was read of a file written since: its date and size may not tell. */
+  function forget(path: string): void {
+    const start = `${path}|`.toLowerCase();
+    for (const key of parsed.keys()) if (key.toLowerCase().startsWith(start)) parsed.delete(key);
+  }
+
   const liveFiles = async (io: Io) => (await listDirSafe(io, settings.saveDir)).filter((e) => !e.isDir && SAVE_FILE.test(e.name));
 
   async function liveSaves(io: Io): Promise<(FoundSave & { entry: DirEntry })[]> {
@@ -350,6 +356,8 @@ export function createMortalShell2Module(
           warn("saves", "Mortal Shell II copy not made again", error, copy);
           skipped++;
           continue;
+        } finally {
+          forget(copy);
         }
         if (!(await holds(io, copy, found))) {
           skipped++;

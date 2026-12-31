@@ -449,6 +449,17 @@ describe("Mortal Shell II module", () => {
     expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
   });
 
+  it("reads a copy made again anew, even of the same size and date", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+    const copy = `${BACKUP}\\slot-0\\${FIRST.savedAtSec}-WorldState_0.sav`;
+    const other = saveFile({ ...FIRST, savedAtSec: FIRST.savedAtSec + 60 });
+    expect(other.length).toBe(saveFile(FIRST).length);
+    io.files.set(copy, other);
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 0 });
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
+    expect(io.files.get(copy)).toEqual(saveFile(FIRST));
+  });
+
   it("goes on when a damaged copy can be read but not replaced, not when none can be made", async () => {
     const { io, game } = setup({ "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST });
     const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
