@@ -3,8 +3,12 @@ import type { Io } from "../core/io";
 
 /** How often the process list is checked. */
 export const GAME_POLL_MS = 15_000;
-/** Lets the game finish writing its last files before the update reads them. */
-export const AFTER_EXIT_MS = 5_000;
+/**
+ * Lets the game finish writing its last files before the update reads them. Longer than the
+ * modules' `SETTLE_MS`: their backup skips files touched more recently, and the save made on
+ * quitting would be told without being copied.
+ */
+export const AFTER_EXIT_MS = 20_000;
 
 /**
  * Watches the game's process while the chronicle is open and calls `onExit` once the game
