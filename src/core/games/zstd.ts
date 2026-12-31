@@ -3,6 +3,8 @@
  * size. The platform's DecompressionStream does not know the format everywhere.
  */
 const MAGIC = 0xfd2fb528;
+/** Frames of data of any kind, to pass over: the last four bits may be anything. */
+const SKIPPABLE_MAGIC = 0x184d2a50;
 const MAX_BLOCK = 128 * 1024;
 const RAW_BLOCK = 0;
 const RLE_BLOCK = 1;
@@ -397,7 +399,12 @@ function decodeBlock(src: Uint8Array, dst: Uint8Array, at: number, frameStart: n
 
 /** Decodes a frame into `dst` from `start`, and returns where it ends. */
 function decodeFrame(reader: ByteReader, dst: Uint8Array, start: number): number {
-  check(reader.number(4) === MAGIC, "not a frame");
+  const magic = reader.number(4);
+  if (magic - (magic % 16) === SKIPPABLE_MAGIC) {
+    reader.take(reader.number(4));
+    return start;
+  }
+  check(magic === MAGIC, "not a frame");
   const flags = reader.number(1);
   const isSingleSegment = (flags & 0x20) !== 0;
   const hasChecksum = (flags & 0x04) !== 0;
