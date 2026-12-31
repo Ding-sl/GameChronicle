@@ -8,6 +8,7 @@ Game Chronicle raconte ce que les sauvegardes d'un jeu enregistrent : tous les r
 
 | Jeu | Dialogues | Quêtes | Lieux | Morts | Niveau | Temps de jeu |
 | --- | --- | --- | --- | --- | --- | --- |
+| [Baldur's Gate 3](baldurs-gate-3.fr.md) | oui | oui | oui | en partie | oui | oui |
 | [CONTROL Resonant](control-resonant.fr.md) | non | oui | oui | en partie | non | oui |
 | [Crimson Desert](crimson-desert.fr.md) | non | oui | en partie | non | non | non |
 | [Kingdom Come: Deliverance II](kingdom-come-2.fr.md) | oui | oui | oui | non | non | oui |

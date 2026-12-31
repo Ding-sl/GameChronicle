@@ -37,6 +37,7 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 | [Kingdom Come: Deliverance II](docs/games/kingdom-come-2.md) | conversations, quests, Henry's journal, places | |
 | [Mortal Shell II](docs/games/mortal-shell-2.md) | conversations, bosses, shells and their memories, places | |
 | [Stellar Blade](docs/games/stellar-blade.md) | scenes and dialogue, quests, bosses, documents, places | |
+| [Baldur's Gate 3](docs/games/baldurs-gate-3.md) | conversations, dice rolls, quests, companions, places | |
 
 Each game's page says what its story tells and what is missing;
 [Supported games](docs/games/README.md) compares them

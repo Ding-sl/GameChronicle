@@ -1,0 +1,350 @@
+import { describe, expect, it } from "vitest";
+import { loadView } from "../src/core/chronicle";
+import { createBaldursGate3Module } from "../src/core/games/baldursgate3";
+import { fittingEntries } from "../src/core/games/baldursgate3/story";
+import type { Io } from "../src/core/io";
+import { formatTranscript } from "../src/core/prompts";
+import type { DialogueEntry } from "../src/core/types";
+import {
+  BACKUPS, CAMPAIGN, GAME, gameFiles, GUSTAV, LAEZEL, LAEZEL_IN_TEAM, lsf, meta, pak, partyJson, QUESTS, RAGZLIN_DEFEATED, recentSave, save, saveId, savePath, SMITH, T0,
+  type SaveFixture, type TalkFixture,
+} from "./baldursGate3Fixtures";
+import { filesIo, replaceAsCopied } from "./skyrimFixtures";
+
+const DAY = 24 * 3600;
+const talk: TalkFixture = {
+  file: "MILL_Ulf",
+  at: 60,
+  region: "r_valley",
+  lines: [
+    { text: "t_lost", by: "n_ulf", template: SMITH },
+    { text: "t_find", by: "n_brynja", isPlayer: true },
+    { text: "", roll: { isSuccess: true, ability: 6, skill: 3 } },
+    { text: "t_look", by: "n_brynja", isPlayer: true },
+    { text: "t_thanks", by: "made_up_while_playing", template: LAEZEL, listener: 1 },
+  ],
+};
+const shout: TalkFixture = { file: "MILL_Baker", at: 70, lines: [{ text: "t_shout", by: "n_ulf" }] };
+const bridge: TalkFixture = { file: "MILL_BridgeFalls", at: 80, day: 1, lines: [{ text: "t_bridge", by: "n_narrator", isNarrator: true }] };
+const first: SaveFixture = { time: T0, minutes: 10, talks: [talk, shout], quests: { MILL_Bell: { steps: ["Ask"], objective: "FindBell" } } };
+const second: SaveFixture = {
+  time: T0 + DAY,
+  minutes: 70,
+  place: "MILL_Tower",
+  talks: [talk, shout, bridge],
+  party: [{ Origin: "Generic", Level: 4, Classes: [{ Main: "Bard", Sub: "LoreCollege" }] }, { Origin: "Laezel", Level: 4 }, { Origin: "", Level: 1 }],
+  quests: {
+    MILL_Bell: { steps: ["Ask", "Seen", "Hidden", "Done"], isClosed: true },
+    MILL_Ghost: { steps: ["One"] },
+    HIDDEN_Count: { steps: ["One"] },
+    ORI_Avatar_Laezel: { steps: ["One"] },
+  },
+  flags: [LAEZEL_IN_TEAM, RAGZLIN_DEFEATED],
+};
+const ID1 = saveId("AutoSave_1", first);
+const ID2 = saveId("QuickSave_2", second);
+const copyPath = (id: string) => `${BACKUPS}\\${CAMPAIGN}\\${id}.lsv`;
+const saves = () => ({ [savePath("AutoSave_1")]: save(first), [savePath("QuickSave_2")]: save(second) });
+
+const without = (io: Io, isLocked: (path: string) => boolean): Io => ({
+  ...io,
+  readBytes: async (file, ...range) => {
+    if (isLocked(file)) throw new Error("locked");
+    return io.readBytes(file, ...range);
+  },
+});
+
+function setUp(files: Record<string, Uint8Array> = { ...saves(), ...gameFiles() }, language: "en" | "fr" = "en", saveDir = "") {
+  const io = filesIo(files);
+  return { io, game: createBaldursGate3Module(io, { gameDir: GAME, saveDir }, language) };
+}
+const again = (io: Io) => createBaldursGate3Module(io, { gameDir: GAME }, "en");
+const episodesOf = async (io: Io, game = again(io)) => (await loadView(io, game, CAMPAIGN)).episodes;
+const hashes = async (io: Io) => (await episodesOf(io)).map((e) => [e.id, e.sourceHash]);
+
+describe("Baldur's Gate 3", () => {
+  it("makes one partie per campaign, the last played first", async () => {
+    const other = { ...first, campaign: CAMPAIGN.replace(/a$/, "b"), hero: "Astrid", time: T0 + 5 * DAY };
+    const { io, game } = setUp({ ...saves(), [savePath("Other")]: save(other), ...gameFiles() });
+    expect(await game.detect(io)).toBe(true);
+    expect(await game.listCharacters(io)).toEqual([
+      { id: other.campaign, name: "Astrid", level: 3, location: "Old Mill", lastPlayedMs: (T0 + 5 * DAY) * 1000, saveCount: 1 },
+      { id: CAMPAIGN, name: "Brynja", level: 4, location: "Bell Tower", lastPlayedMs: (T0 + DAY) * 1000, saveCount: 2 },
+    ]);
+    expect(await game.installDir?.(io)).toBe(`${GAME}\\bin`);
+  });
+
+  it.each([
+    ["the profiles", "D:\\Profiles", "D:\\Profiles\\Public\\Savegames\\Story"],
+    ["one profile", "D:\\Profiles\\Public", "D:\\Profiles\\Public\\Savegames\\Story"],
+    ["the saves themselves", "D:\\Somewhere\\Story", "D:\\Somewhere\\Story"],
+    ["Steam's cloud folder", "D:\\userdata\\1\\1086940\\remote", "D:\\userdata\\1\\1086940\\remote\\_SAVE_Public\\Savegames\\Story"],
+  ])("finds the saves from the folder of %s", async (_, saveDir, story) => {
+    const { io, game } = setUp({ [savePath("AutoSave_1", story)]: save(first) }, "en", saveDir);
+    expect((await game.listCharacters(io)).map((c) => c.name)).toEqual(["Brynja"]);
+  });
+
+  it("tells the conversations the player answers in and the great scenes, not what they only hear", async () => {
+    const { io, game } = setUp();
+    const { historyBySave } = await game.loadCharacter(io, CAMPAIGN, "en");
+    const told = {
+      key: "MILL_Ulf.lsj:60:0",
+      gameTime: 60,
+      gameDateLabel: "Day 1",
+      location: "The Valley",
+      speaker: "Ulf & Lae'zel",
+      lines: [
+        { isPlayer: false, text: "Ulf: The bell is gone. Nobody saw it." },
+        { isPlayer: true, text: "I will find it, or my name is not Brynja. (Dice roll, Persuasion: success)" },
+        { isPlayer: true, text: "(Look under the bell tower.)" },
+        { isPlayer: false, text: "Lae'zel: You are tired, friend." },
+      ],
+    };
+    expect(historyBySave.get(ID1)).toEqual([told]);
+    expect(historyBySave.get(ID2)).toEqual([
+      told,
+      { key: "MILL_BridgeFalls.lsj:80:0", gameTime: 80, gameDateLabel: "Day 2", location: undefined, speaker: "Narrator", lines: [{ isPlayer: false, text: "The bridge falls." }] },
+    ]);
+  });
+
+  it("gives the texts in the writing language, to a man or a woman, with the same keys", async () => {
+    const { io, game } = setUp();
+    const { historyBySave, saves: found, character } = await game.loadCharacter(io, CAMPAIGN, "fr");
+    const [entry] = historyBySave.get(ID1)!;
+    expect(entry.lines[0].text).toBe("Ulf: La cloche a disparu.");
+    expect(entry.lines[3].text).toBe("Lae'zel: Tu es fatiguée, l'amie.");
+    expect(entry.location).toBe("La vallée");
+    expect(found.map((s) => s.location)).toEqual(["Vieux Moulin", "Bell Tower"]);
+    // The list follows the language of the interface.
+    expect(character.location).toBe("Bell Tower");
+    const french = (await loadView(io, game, CAMPAIGN, "fr")).episodes.map((e) => e.sourceHash);
+    expect(french).toEqual((await hashes(io)).map(([, hash]) => hash));
+  });
+
+  it("gives the journal, the companions, the enemies, the class and the difficulty", async () => {
+    const { io, game } = setUp();
+    const progress = await game.readProgress!(io, CAMPAIGN, [ID1, ID2], "en");
+    expect(progress.get(ID1)).toEqual([
+      { id: "quest:MILL_Bell/Ask", text: 'Journal entry, quest "The Lost Bell"', detail: "Ulf lost his bell." },
+      { id: "class:Bard/LoreCollege", text: "The player's class: Bard (College of Lore)" },
+      { id: "difficulty:difficultymedium", text: "Difficulty of the game: Balanced" },
+    ]);
+    expect(progress.get(ID2)!.map((p) => [p.id, p.text])).toEqual([
+      ["quest:MILL_Bell/Ask", 'Journal entry, quest "The Found Bell"'],
+      ["quest:MILL_Bell/Seen", 'Journal entry, quest "The Found Bell"'],
+      ["quest:MILL_Bell/Done", 'Journal entry, quest "The Found Bell"'],
+      ["quest:MILL_Ghost/One", 'Journal entry, quest "The Mill"'],
+      ["companion:Laezel", "Lae'zel is one of the player's companions"],
+      ["enemy:Ragzlin", "Enemy defeated for good: The Bell Eater"],
+      ["party:Laezel", "With the player at the end: Lae'zel"],
+      ["class:Bard/LoreCollege", "The player's class: Bard (College of Lore)"],
+      ["difficulty:difficultymedium", "Difficulty of the game: Balanced"],
+    ]);
+  });
+
+  it("tells the quests of an origin character only when they are the hero", async () => {
+    const asLaezel = { ...second, hero: "Lae'zel", party: [{ Origin: "Laezel", Level: 4 }], difficulty: ["DifficultyMedium", "RulesetHonour"] };
+    const { io, game } = setUp({ [savePath("QuickSave_2")]: save(asLaezel), ...gameFiles() });
+    const ids = (await game.readProgress!(io, CAMPAIGN, [ID2], "en")).get(ID2)!.map((p) => p.id);
+    expect(ids).toContain("quest:ORI_Avatar_Laezel/One");
+    expect(ids).toContain("difficulty:rulesethonour");
+    expect(ids.filter((id) => /^(companion|party):/.test(id))).toEqual([]);
+  });
+
+  it("lists the quests of the journal with their objective", async () => {
+    const { io, game } = setUp();
+    const journals = await game.readJournals!(io, CAMPAIGN, [ID1, ID2], "fr");
+    expect(journals.get(ID1)).toEqual([
+      { id: "MILL_Bell", name: "La cloche perdue", status: "active", objectives: ["Trouver la cloche."], language: "fr" },
+    ]);
+    expect(journals.get(ID2)!.map((q) => [q.id, q.name, q.status])).toEqual([["MILL_Bell", "The Found Bell", "completed"], ["MILL_Ghost", "The Mill", "active"]]);
+  });
+
+  it("sums up the journal of a playthrough that is discovered late", async () => {
+    const steps = Array.from({ length: 200 }, (_, i) => `Step${i}`);
+    const names = ["MILL_Bell", "MILL_Ghost"];
+    const lateQuests = QUESTS.replace(/<node id="QuestStep"><attribute id="ID" type="FixedString" value="(?:Seen|One)" \/>/g, (node) =>
+      `${steps.map((s) => `<node id="QuestStep"><attribute id="ID" type="FixedString" value="${s}" /><attribute id="Description" type="TranslatedString" handle="s_ask" version="1" /></node>`).join("")}${node}`);
+    const late = { ...first, quests: Object.fromEntries(names.map((name) => [name, { steps }])) };
+    const later = { ...late, time: T0 + DAY, minutes: 70, quests: { ...late.quests, MILL_Bell: { steps: [...steps, "Ask", "Done"] } } };
+    const files = {
+      ...gameFiles(),
+      [`${GAME}\\Data\\Gustav.pak`]: pak({ ...GUSTAV, "Mods/Gustav/Story/Journal/quest_prototypes.lsx": lateQuests }),
+      [savePath("AutoSave_1")]: save(late),
+      [savePath("QuickSave_2")]: save(later),
+    };
+    const { io, game } = setUp(files);
+    const [past, next] = (await loadView(io, game, CAMPAIGN)).episodes.map((e) => e.progressNew!.filter((p) => p.id.startsWith("quest:")).map((p) => p.id));
+    expect(past).toHaveLength(250);
+    for (const name of names) expect(past).toContain(`quest:${name}/Step199`);
+    expect(next).toEqual(["quest:MILL_Bell/Ask", "quest:MILL_Bell/Done"]);
+  });
+
+  it("copies the saves the story needs, once", async () => {
+    const minor = { ...first, time: T0 - 300, minutes: 5, talks: [talk] };
+    const { io, game } = setUp({ ...saves(), [savePath("Minor")]: save(minor), ...gameFiles() });
+    const before = await hashes(io);
+    expect(await game.backup(io, CAMPAIGN)).toEqual({ copied: 2, skipped: 1, backupDir: `${BACKUPS}\\${CAMPAIGN}` });
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 0, skipped: 3 });
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUPS)).sort()).toEqual([copyPath(ID1), copyPath(ID2)]);
+    expect(io.files.get(copyPath(ID2))).toEqual(save(second));
+    for (const name of ["AutoSave_1", "QuickSave_2", "Minor"]) io.files.delete(savePath(name));
+    expect(await hashes(io)).toEqual(before);
+    expect((await again(io).listCharacters(io)).map((c) => c.id)).toEqual([CAMPAIGN]);
+  });
+
+  it("keeps the story whole while the game writes over its only save (Honour mode)", async () => {
+    const io = filesIo(gameFiles());
+    const live = savePath("HonourMode");
+    const written: (string | number)[][] = [];
+    // A conversation every ten minutes, an evening a day; the log keeps the last three.
+    const talks = Array.from({ length: 12 }, (_, i): TalkFixture => ({ ...talk, at: (i + 1) * 600 - 60 }));
+    for (let i = 2; i <= 12; i += 2) {
+      const evening = Math.floor((i - 1) / 4);
+      io.files.set(live, save({ ...first, time: T0 + evening * DAY + i * 600, minutes: i * 10, talks: talks.slice(Math.max(0, i - 3), i) }));
+      await again(io).backup(io, CAMPAIGN);
+      const episodes = (await episodesOf(io)).map((e) => [e.id, e.sourceHash]);
+      expect(episodes.slice(0, written.length)).toEqual(written);
+      if (i % 4 === 0) written.push(episodes[episodes.length - 1]);
+    }
+    const told = (await episodesOf(io)).flatMap((e) => e.entries.map((entry) => entry.gameTime));
+    expect(told).toEqual(talks.map((t) => t.at));
+  });
+
+  it("follows the player who goes back to an older save", async () => {
+    const lost = { ...talk, file: "MILL_Lost", at: 1500 };
+    const files = {
+      [savePath("A")]: save({ ...first, minutes: 20, talks: [talk] }),
+      [savePath("B")]: save({ ...first, time: T0 + 900, minutes: 30, talks: [talk, lost] }),
+      [savePath("C")]: save({ ...first, time: T0 + 1500, minutes: 28, talks: [talk, { ...lost, file: "MILL_Kept", at: 1600 }] }),
+    };
+    const { io, game } = setUp({ ...files, ...gameFiles() });
+    // The oldest says nothing more than the others; the abandoned branch may still be taken up again.
+    expect((await game.backup(io, CAMPAIGN)).copied).toBe(2);
+    const [episode, ...others] = await episodesOf(io);
+    expect(others).toEqual([]);
+    expect(episode.entries.map((e) => e.key)).toEqual(["MILL_Ulf.lsj:60:0", "MILL_Kept.lsj:1600:0"]);
+  });
+
+  it("reads the saves of the recent versions of the game", async () => {
+    const { io } = setUp();
+    const recent = filesIo({ [savePath("AutoSave_1")]: recentSave(first), [savePath("QuickSave_2")]: recentSave(second), ...gameFiles() });
+    expect(await hashes(recent)).toEqual(await hashes(io));
+  });
+
+  it("marks the dialogue as unreadable when the game is not there, and still opens the chronicle", async () => {
+    const { io, game } = setUp(saves());
+    const { saves: found, historyBySave, character } = await game.loadCharacter(io, CAMPAIGN, "en");
+    expect(character.name).toBe("Brynja");
+    expect(found.map((s) => s.isDialogueUnreadable)).toEqual([true, true]);
+    expect(historyBySave.size).toBe(0);
+    await expect(loadView(io, game, CAMPAIGN)).resolves.toBeDefined();
+  });
+
+  it.each(["Gustav.pak", "GustavX.pak", "Shared.pak", "Localization\\English.pak"])("tells nothing rather than less while %s is missing or damaged", async (archive) => {
+    const path = `${GAME}\\Data\\${archive}`;
+    const { io, game } = setUp();
+    const good = io.files.get(path)!;
+    for (const damage of [() => io.files.set(path, good.slice(0, good.length - 40)), () => io.files.delete(path)]) {
+      damage();
+      expect((await game.loadCharacter(io, CAMPAIGN, "en")).historyBySave.size).toBe(0);
+    }
+    io.files.set(path, good);
+    expect((await game.loadCharacter(io, CAMPAIGN, "en")).historyBySave.size).toBe(2);
+  });
+
+  it("takes the texts of an update of the game, even while the app is open", async () => {
+    const { io, game } = setUp();
+    const titles = async () => (await game.readJournals!(io, CAMPAIGN, [ID1], "en")).get(ID1)!.map((q) => q.name);
+    expect(await titles()).toEqual(["The Lost Bell"]);
+    const patch = { "Mods/Gustav/Story/Journal/quest_prototypes.lsx": QUESTS.replaceAll("q_bell", "q_mill") };
+    io.files.set(`${GAME}\\Data\\Patch1.pak`, pak(patch, { priority: 20 }));
+    expect(await titles()).toEqual(["The Mill"]);
+    // Of two updates with the same priority, the latest wins.
+    for (const [number, title] of [["9", "q_bell"], ["10", "q_mill"]]) {
+      const quests = { "Mods/Gustav/Story/Journal/quest_prototypes.lsx": QUESTS.replaceAll("q_bell", title) };
+      io.files.set(`${GAME}\\Data\\Patch2_HotFix${number}.pak`, pak(quests, { priority: 30 }));
+    }
+    expect(await titles()).toEqual(["The Mill"]);
+  });
+
+  it("makes a copy that was cut short again, and reads the live save meanwhile", async () => {
+    const { io, game } = setUp({ ...saves(), ...gameFiles(), [copyPath(ID2)]: save(second).subarray(0, 600) });
+    expect((await game.loadCharacter(io, CAMPAIGN, "en")).saves.map((s) => s.isDialogueUnreadable)).toEqual([undefined, undefined]);
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 2 });
+    expect(io.files.get(copyPath(ID2))).toEqual(save(second));
+  });
+
+  it("copies a save whose story it does not understand", async () => {
+    const strange = pak({ "meta.lsf": new Uint8Array(100), "Globals.lsf": new Uint8Array(100) });
+    const { io, game } = setUp({ ...saves(), [savePath("Strange")]: strange, ...gameFiles() });
+    // Not even the campaign it belongs to is known.
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 2, skipped: 0 });
+    const half = { ...first, time: T0 + 99, minutes: 12 };
+    io.files.set(savePath("Half"), pak({ "meta.lsf": lsf(meta(half)), "SaveInfo.json": partyJson(half), "Globals.lsf": new Uint8Array(100) }));
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 1 });
+    expect(io.files.has(copyPath(`Half_${half.time}.unknown`))).toBe(true);
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 0 });
+    expect((await episodesOf(io)).map((e) => e.id)).toEqual([ID1, ID2]);
+  });
+
+  it("makes no copy of a save the game replaces meanwhile", async () => {
+    const { io, game } = setUp();
+    replaceAsCopied(io, "QuickSave_2.lsv");
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 1, skipped: 1 });
+    expect(io.files.has(copyPath(ID2))).toBe(false);
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 1, skipped: 1 });
+  });
+
+  it("goes on copying when one save cannot be read, and copies it later", async () => {
+    const { io, game } = setUp();
+    expect(await game.backup(without(io, (p) => p === savePath("QuickSave_2")), CAMPAIGN)).toMatchObject({ copied: 1 });
+    expect(await game.backup(io, CAMPAIGN)).toMatchObject({ copied: 1 });
+  });
+
+  it("leaves an episode alone while one of its copies cannot be read, or got damaged", async () => {
+    const soonAfter = { ...second, time: T0 + 600, minutes: 20 };
+    const id2 = saveId("QuickSave_2", soonAfter);
+    const { io, game } = setUp({ [savePath("AutoSave_1")]: save(first), [savePath("QuickSave_2")]: save(soonAfter), ...gameFiles() });
+    await game.backup(io, CAMPAIGN);
+    for (const name of ["AutoSave_1", "QuickSave_2"]) io.files.delete(savePath(name));
+    const before = await episodesOf(io);
+    expect(before.map((e) => [e.id, e.saves.length, e.isUnreadable])).toEqual([[ID1, 2, undefined]]);
+    for (const id of [ID1, id2]) {
+      const episodes = await episodesOf(without(io, (p) => p === copyPath(id)), again(io));
+      expect(episodes.map((e) => [e.id, e.saves.length, e.isUnreadable])).toEqual([[ID1, 2, true]]);
+      const good = io.files.get(copyPath(id))!;
+      io.files.set(copyPath(id), good.subarray(0, 100));
+      expect((await episodesOf(io)).map((e) => [e.id, e.saves.length])).toEqual([[ID1, 2]]);
+      io.files.set(copyPath(id), good);
+    }
+    expect((await episodesOf(io))[0].sourceHash).toBe(before[0].sourceHash);
+  });
+
+  it("reads no folder but those of the campaigns", async () => {
+    const { io, game } = setUp();
+    await expect(game.loadCharacter(io, "..\\elsewhere", "en")).rejects.toMatchObject({ info: { code: "noSaves" } });
+  });
+});
+
+describe("a long episode of Baldur's Gate 3", () => {
+  const entry = (key: string, words: number): DialogueEntry => ({
+    key, gameTime: 0, gameDateLabel: "Day 1", speaker: "Ulf",
+    lines: [{ isPlayer: false, text: `Begin ${"word ".repeat(words)}end.` }, { isPlayer: true, text: `Answer ${"mine ".repeat(50)}` }],
+  });
+
+  it("is left as it is when it fits", () => {
+    const entries = [entry("a", 500), entry("b", 10)];
+    expect(fittingEntries(entries, 60_000)).toEqual(entries);
+  });
+
+  it("has its longest conversations cut to their first and last words, never the answers", () => {
+    const entries = [entry("a", 1000), entry("b", 10), entry("c", 300)];
+    const whole = formatTranscript(entries, Infinity).length;
+    const [a, b, c] = fittingEntries(entries, whole - 3000);
+    expect([b, c]).toEqual([entries[1], entries[2]]);
+    expect(a.lines[1]).toEqual(entries[0].lines[1]);
+    expect(a.lines[0].text).toMatch(/^Begin .*word \[…\] word.*end\.$/);
+    expect(formatTranscript([a, b, c], Infinity).length).toBeLessThanOrEqual(whole - 3000);
+  });
+});
