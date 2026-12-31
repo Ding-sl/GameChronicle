@@ -31,6 +31,11 @@ application data" stays unticked if the old version's uninstaller opens.
   the game's own lines, the quests and Henry's journal. Lines called out in passing,
   greetings, trade and fights are left out, and the saves do not tell who died. One
   playthrough per folder the game makes (`playline0`, `playline1`…).
+- Mortal Shell II: its saves record steps of the story, not the lines heard. The recap tells the
+  lines these steps confirm and leaves out the answers you may not have chosen, with the
+  bosses, the shells and their memories, the equipment, the places and your deaths. One playthrough
+  per save slot, and one more for each New Game+; everything played before the oldest save
+  found is one prologue episode.
 
 ## Use
 
@@ -42,7 +47,7 @@ by name or by last played. Choosing a game opens its page beside the list of the
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
-Kingdom Come), the last one chosen
+Kingdom Come, a save slot or its New Game+ in Mortal Shell II), the last one chosen
 being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -173,6 +178,7 @@ never in the files below.
 | Galactic Racer backups | `%APPDATA%\dev.local.gamechronicle\backups\star-wars-galactic-racer\shade\` (default; see `backupRoot`) |
 | Mass Effect backups | `%APPDATA%\dev.local.gamechronicle\backups\mass-effect-legendary-edition\ME<n>-<career>\` (default; see `backupRoot`) |
 | Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
+| Mortal Shell II backups | `%APPDATA%\dev.local.gamechronicle\backups\mortal-shell-2\slot-<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -209,6 +215,11 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\Saved Games\\kingdomcome2\\saves",
       "gameDir": "D:\\Games\\KingdomComeDeliverance2",
       "backupRoot": "D:\\Backups\\Kingdom Come"
+    },
+    "mortal-shell-2": {
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\MortalShell2\\Saved\\SaveGames",
+      "gameDir": "D:\\Games\\Mortal Shell II",
+      "backupRoot": "D:\\Backups\\Mortal Shell II"
     }
   }
 }
@@ -227,4 +238,6 @@ For Star Wars Galactic Racer, `saveDir` defaults to
 Edition, `saveDir` defaults to the folder above and `gameDir` (the folder holding `Game`) is
 found through Steam or Windows. For Kingdom Come: Deliverance II, `saveDir` defaults to
 `%USERPROFILE%\Saved Games\kingdomcome2\saves` and `gameDir` (the folder holding `Data` and
-`Localization`) is found through Steam.
+`Localization`) is found through Steam. For Mortal Shell II, `saveDir` defaults to
+`%LOCALAPPDATA%\MortalShell2\Saved\SaveGames` and `gameDir` (the folder holding
+`MortalShell2.exe`) is found through Steam or Windows.
