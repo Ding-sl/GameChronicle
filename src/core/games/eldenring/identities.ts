@@ -5,7 +5,7 @@
  * See docs/elden-ring.md#ids.
  */
 import type { Io } from "../../io";
-import { isShared, lastOf, restoredState, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
+import { isShared, lastOf, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
 
 export interface KnownCharacter {
   /** Its states, by key: they are its own for good. */
@@ -47,16 +47,15 @@ export function withFound(known: Identities, found: Characters, isSure: (kind: S
   const characters = new Map(known.characters);
   const imported = new Map(known.imported);
   let isNew = false;
-  for (const { id, kind, states } of found.lineages) {
+  for (const { id, kind, states, restored: back } of found.lineages) {
     const before = characters.get(id);
     const added = states.flatMap(stateKeys).filter((key) => !before?.states.has(key));
     const latest = lastOf(states);
     const isLater = !before || latest.savedAtSec >= before.last.savedAtSec;
     const last = isLater ? withKnownPlaces(latest, before?.last) : before.last;
     // Kept until the character is found further, or as it was: its files may be out of reach meanwhile.
-    const isOver = last.playtimeSec !== before?.last.playtimeSec || latest.currentPlaces.length > 0;
-    const isStillRestored = (state: Trace) => !isOver && state.playtimeSec === before?.restored?.playtimeSec;
-    const back = restoredState(states) ?? states.find(isStillRestored);
+    const isAsItWas = states.some((s) => s.playtimeSec === last.playtimeSec && s.currentPlaces.length > 0);
+    const isOver = last.playtimeSec !== before?.last.playtimeSec || isAsItWas;
     const restored = back ? withKnownPlaces(back, before?.restored) : isOver ? undefined : before?.restored;
     const isSame = added.length === 0 && last === before?.last && restored === before?.restored;
     if (isSame || !isSure(kind, states[0].state.name)) continue;

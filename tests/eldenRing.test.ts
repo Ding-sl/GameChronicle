@@ -316,16 +316,33 @@ describe("ids", () => {
 
   it("stay when a character brought back to an earlier save is moved to another slot, then played", async () => {
     const at = (hours: number, slot: number) => saveFile({ [slot]: { ...NEW_HERO, playtimeSec: hours * HOUR, regions: LONG_REGIONS.slice(0, hours) } });
-    const { io, game, put, ids } = setup({ [live("sl2")]: [T0, at(1, 0)] });
+    const { io, game, put, ids, episodes } = setup({ [live("sl2")]: [T0, at(1, 0)] });
     const [id] = await ids();
     await game.backup(io, "");
     put(live("sl2"), T0 + DAY, at(5, 0));
     await game.backup(io, "");
     put(live("sl2"), T0 + 2 * DAY, at(1, 0));
     expect(await ids()).toEqual([id]);
+    expect((await episodes(id)).map((e) => e.playtimeEndSec)).toEqual([HOUR]);
     put(live("sl2"), T0 + 3 * DAY, at(1, 3));
     expect(await ids()).toEqual([id]);
+    // What was given up does not come back.
+    expect((await episodes(id)).map((e) => e.playtimeEndSec)).toEqual([HOUR]);
     put(live("sl2"), T0 + 4 * DAY, at(2, 3));
+    expect(await ids()).toEqual([id]);
+    expect((await episodes(id)).map((e) => e.playtimeEndSec)).toEqual([HOUR, 2 * HOUR]);
+  });
+
+  it("stay when a character is brought back from a state no copy was made of, then played", async () => {
+    const at = (hours: number) => saveFile({ 0: { ...NEW_HERO, playtimeSec: hours * HOUR, regions: LONG_REGIONS.slice(0, hours) } });
+    const { io, game, put, ids } = setup({ [live("sl2")]: [T0, at(1)] });
+    const [id] = await ids();
+    await game.backup(io, "");
+    put(live("sl2"), T0 + DAY, at(5));
+    expect(await ids()).toEqual([id]);
+    put(live("sl2"), T0 + 2 * DAY, at(1));
+    expect(await ids()).toEqual([id]);
+    put(live("sl2"), T0 + 3 * DAY, at(2));
     expect(await ids()).toEqual([id]);
   });
 
@@ -717,6 +734,15 @@ describe("timeline", () => {
       const { ids, episodes, game, io } = setup({ [live("sl2")]: [T0, saveFile(both)] }, PAST);
       await game.backup(io, "");
       for (const id of await ids()) expect(await episodes(id)).toHaveLength(1);
+    });
+
+    it("dates nothing when two characters of the same name, little played, have it in one kind of save", async () => {
+      const young = { ...hero, regions: LONG_REGIONS.slice(0, 5) };
+      const { ids, episodes, game, io } = setup({ [live("sl2")]: [T0, saveFile({ 0: young, 1: { ...young, playtimeSec: 45 * HOUR } })] }, PAST);
+      await game.backup(io, "");
+      const both = await ids();
+      expect(both).toHaveLength(2);
+      for (const id of both) expect(await episodes(id)).toHaveLength(1);
     });
 
     it("dates a boss when the dates of the saves leave one character", async () => {

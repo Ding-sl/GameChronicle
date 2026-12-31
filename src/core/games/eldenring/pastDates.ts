@@ -148,15 +148,18 @@ function candidateOf(lineage: Lineage, ancestors: CharacterState[], flag: number
 export function attributeDates(lineages: Lineage[], account: number, dates: ReadonlyMap<number, number>): Map<string, Map<number, number>> {
   const ofAccount = lineages.filter((l) => l.states.some((s) => s.places.some((p) => p.account === account)));
   const ancestorsOf = (lineage: Lineage) =>
-    lineages.filter((l) => l !== lineage).flatMap((l) => l.states.filter((s) => s.state.cycle === 0 && isAncestor(s, lineage.states[0])));
+    lineages.filter((l) => l.kind !== lineage.kind).flatMap((l) => l.states.filter((s) => s.state.cycle === 0 && isAncestor(s, lineage.states[0])));
   const attributed = new Map<string, Map<number, number>>();
   for (const [flag, atSec] of dates) {
     const candidates = ofAccount.flatMap((l) => candidateOf(l, ancestorsOf(l), flag, atSec) ?? []);
     // A mod's save goes on from the game's own: a boss beaten before that is one victory in both.
     const isSameVictory = (a: Lineage, b: Lineage) => a.states.some((s) => s.state.flags.has(flag) && isAncestor(s, b.states[0]));
     const [one] = candidates;
+    // In one kind of save, two characters are two, however alike.
+    const isOnePerKind = new Set(candidates.map((c) => c.lineage.kind)).size === candidates.length;
     const isCertain =
       one !== undefined &&
+      isOnePerKind &&
       candidates.every((c) => c.shownIn && (c === one || isSameVictory(c.lineage, one.lineage) || isSameVictory(one.lineage, c.lineage)));
     if (!isCertain) continue;
     for (const { shownIn } of candidates) {

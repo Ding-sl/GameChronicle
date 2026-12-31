@@ -67,6 +67,8 @@ export interface Lineage {
   kind: SaveKind;
   /** Oldest first. */
   states: CharacterState[];
+  /** The one of them the player went back to, and has not played since. */
+  restored?: CharacterState;
 }
 
 export interface Characters {
@@ -198,6 +200,22 @@ function mergedStates(states: CharacterState[]): CharacterState[] {
 }
 
 /**
+ * An earlier state the player brought back and has not played since: the slot that had the last one
+ * has it again, whatever the dates, and the last one is nowhere in the game any more. `known`: what
+ * was recorded of the character, whose last state may be in no file, and which may have been moved
+ * to another slot since.
+ */
+function restoredState(states: CharacterState[], known: Pick<Gathered, "last" | "restored">): CharacterState | undefined {
+  const latest = lastOf(states);
+  const isLastGone = known.last !== undefined && known.last.savedAtSec > latest.savedAtSec && known.last.playtimeSec !== latest.playtimeSec;
+  if (!isLastGone && latest.currentPlaces.length > 0) return undefined;
+  const last: Trace = isLastGone ? known.last! : latest;
+  const isKnown = (s: CharacterState) =>
+    s.currentPlaces.length > 0 && s.playtimeSec === known.restored?.playtimeSec && last.playtimeSec === known.last?.playtimeSec;
+  return states.filter((s) => isShared(s.currentPlaces, last.places) || isKnown(s)).pop();
+}
+
+/**
  * The characters of the files. A state of `known` stays with its character whatever is found since,
  * even what shows that two are one, or that one is two: each id has notes of its own.
  */
@@ -233,26 +251,19 @@ export function charactersOf(found: FoundState[], known: Identities): Characters
         all.push({ id: number > FIRST_NUMBER ? `${base}-${number}` : base, states: [next] });
       }
     }
-    return all.filter(({ states }) => states.length > 0).map(({ id, states }): Lineage => ({ id, kind, states: mergedStates(states) }));
+    return all
+      .filter(({ states }) => states.length > 0)
+      .map(({ id, states, ...recorded }): Lineage => {
+        const merged = mergedStates(states);
+        return { id, kind, states: merged, restored: restoredState(merged, recorded) };
+      });
   });
   return { lineages, imported };
 }
 
-/**
- * An earlier state the player brought back and has not played since: the slot that had the last one
- * has it again, whatever the dates, and the last one is nowhere in the game any more.
- */
-export function restoredState(states: CharacterState[]): CharacterState | undefined {
-  const last = lastOf(states);
-  if (last.currentPlaces.length > 0) return undefined;
-  return states.filter((s) => isShared(s.currentPlaces, last.places)).pop();
-}
-
 export function partiesOf(lineages: Lineage[]): Partie[] {
-  return lineages.flatMap((lineage) => {
-    const { id, kind, states } = lineage;
+  return lineages.flatMap(({ id, kind, states, restored }) => {
     const cycles = [...new Set(states.map((s) => s.state.cycle))].sort((a, b) => a - b);
-    const restored = restoredState(states);
     // Up to their last state, even when the player went back: a later run was made from there.
     const runs: Partie[] = [];
     for (const cycle of cycles) {

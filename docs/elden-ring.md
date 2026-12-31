@@ -122,8 +122,8 @@ through the few states kept beside the save.
 - An item seen once stays known: sold and found again, it is not told twice.
 - When the player brings an earlier save back, its state keeps its first date, and the partie ends there
   as long as it is not played further: the last state is in none of the game's current files, and
-  its slot holds the earlier one. Episodes up to there do not change. Once played further, a state
-  with more playtime than a later one is given up.
+  its slot, or the one it was seen moved to since, holds the earlier one. Episodes up to there do
+  not change. Once played further, a state with more playtime than a later one is given up.
 
 ### The past
 
