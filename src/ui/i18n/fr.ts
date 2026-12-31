@@ -280,7 +280,7 @@ export const fr = {
   },
   journey: {
     title: "Parcours",
-    saveDates: "Dates des sauvegardes",
+    period: "Période racontée",
     dates: (start: string, end: string) => `du ${start} au ${end}`,
     playtime: "Temps de jeu",
     byCounter: (duration: string) => `${duration}, d'après le compteur du jeu`,

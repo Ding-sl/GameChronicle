@@ -278,7 +278,7 @@ export const es: Messages = {
   },
   journey: {
     title: "Recorrido",
-    saveDates: "Fechas de guardado",
+    period: "Periodo narrado",
     dates: (start, end) => `del ${start} al ${end}`,
     playtime: "Tiempo de juego",
     byCounter: (duration) => `${duration}, según el contador del juego`,

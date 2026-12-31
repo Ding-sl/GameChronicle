@@ -20,8 +20,8 @@ import { isServiceError } from "../core/errors";
 import type { CorrectionDraft } from "../core/history";
 import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
-import { journeyOf } from "../core/journey";
-import type { Language } from "../core/language";
+import { hasJourney } from "../core/journey";
+import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
 import { saveNotes, type Chronicle, type Notes } from "../core/store";
@@ -465,6 +465,7 @@ export function ChronicleScreen({
     id: ep.id,
     number: ep.number,
     title: ep.text?.title ?? t.chronicle.untitledInline,
+    language: ep.text && (ep.text.language ?? LEGACY_WRITING_LANGUAGE),
   }));
   const latestEpisodeId = view.episodes[view.episodes.length - 1]?.id;
   const isInTodos = (text: string) => todos.todos.some((todo) => todo.text === text.trim());
@@ -571,8 +572,6 @@ export function ChronicleScreen({
   const lastWritten = lastWrittenMs(chronicle);
   /** Null without a journal: the quest panel is left out. */
   const quests = activeQuests(view.episodes);
-  /** Null when the saves give neither playtime, level nor place. */
-  const journey = journeyOf(view.episodes);
   const keptCount = view.episodes.filter((ep) => !ep.isUnreadable && isKeptCorrection(ep)).length;
   /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
   const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length - keptCount + chapters.filter((c) => c.isComplete).length + 1;
@@ -716,8 +715,8 @@ export function ChronicleScreen({
             <div className="chronicle-rest">
               <div hidden={isSearching}>
                 <TodoSection controls={todoControls} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
-                {journey && (
-                  <JourneySection journey={journey} episodes={view.episodes} choices={episodeChoices} onGoToEpisode={goToEpisode} />
+                {hasJourney(view.episodes) && (
+                  <JourneySection episodes={view.episodes} choices={episodeChoices} onGoToEpisode={goToEpisode} />
                 )}
               </div>
 

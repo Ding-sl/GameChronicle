@@ -264,7 +264,7 @@ export const zhCN: Messages = {
   },
   journey: {
     title: "历程",
-    saveDates: "存档日期",
+    period: "故事涵盖的时间",
     dates: (start, end) => `${start}至${end}`,
     playtime: "游戏时间",
     byCounter: (duration) => `${duration}（按游戏内计时）`,

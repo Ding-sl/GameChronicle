@@ -277,7 +277,7 @@ export const ptBR: Messages = {
   },
   journey: {
     title: "Percurso",
-    saveDates: "Datas dos jogos salvos",
+    period: "Período narrado",
     dates: (start, end) => `de ${start} a ${end}`,
     playtime: "Tempo de jogo",
     byCounter: (duration) => `${duration}, segundo o contador do jogo`,

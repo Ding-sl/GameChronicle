@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { journeyOf } from "../src/core/journey";
+import { hasJourney, journeyOf } from "../src/core/journey";
 import { episodePrompt } from "../src/core/prompts";
 import { buildEpisodes, episodePlaytimeSec, type EpisodeSource } from "../src/core/timeline";
 import type { CharacterData, SaveInfo } from "../src/core/types";
@@ -43,7 +43,7 @@ describe("journey", () => {
     // The third one took part of the two hours after the first save: how much is not known.
     expect(episodes.map(episodePlaytimeSec)).toEqual([HOUR, undefined, undefined, 2 * HOUR]);
     expect(journeyOf(episodes)).toMatchObject({ playtimeSec: 3 * HOUR, unknownPlaytimeCount: 2, hasLevels: false, places: [] });
-    expect(journeyOf(episodes)!.level).toBeUndefined();
+    expect(journeyOf(episodes).level).toBeUndefined();
   });
 
   it("does not take an estimate for the game's counter, at either end of an episode", () => {
@@ -74,14 +74,22 @@ describe("journey", () => {
   });
 
   it("leaves out the total when no duration is known, and gives the level after a new game began", () => {
-    const journey = journeyOf(episodesOf([save(0, { level: 30, gameClockSec: 1000 }), save(24, { level: 2, gameClockSec: 5000 })]))!;
+    const journey = journeyOf(episodesOf([save(0, { level: 30, gameClockSec: 1000 }), save(24, { level: 2, gameClockSec: 5000 })]));
     expect("playtimeSec" in journey).toBe(false);
     expect(journey).toMatchObject({ unknownPlaytimeCount: 2, level: 2 });
   });
 
-  it("is nothing when the saves give neither playtime, level nor place, or without an episode", () => {
-    expect(journeyOf(episodesOf([save(0, { gameClockSec: 1000 }), save(24, { gameClockSec: 5000 })]))).toBeNull();
-    expect(journeyOf([])).toBeNull();
+  it("is there as soon as one episode has a playtime, a level or a place", () => {
+    const nothing = save(0, { gameClockSec: 1000 });
+    expect([hasJourney([]), hasJourney(episodesOf([nothing, save(24, { gameClockSec: 5000 })]))]).toEqual([false, false]);
+    for (const info of [{ gameClockSec: 5000, level: 2 }, { gameClockSec: 5000, location: "Harbour" }, { playtimeSec: HOUR }]) {
+      expect(hasJourney(episodesOf([nothing, save(24, info)]))).toBe(true);
+    }
+  });
+
+  it("starts at the first date told, even one worked out from a later save", () => {
+    const dated = { ...save(0, { gameClockSec: HOUR }), file: "S24-dated" };
+    expect(journeyOf(episodesOf([dated, save(24, { playtimeSec: 2 * HOUR })]))).toMatchObject({ startMs: T0, endMs: T0 + 24 * HOUR * 1000 });
   });
 });
 

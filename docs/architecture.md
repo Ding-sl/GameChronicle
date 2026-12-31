@@ -477,8 +477,9 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; â€
   the removed ones folded in a `details` with "Remettre".
 - `JourneySection.tsx`: "Parcours", closed at first: the playthrough in short, a table with one row
   per episode and the places of the saves. `src/core/journey.ts` works it out from the episodes
-  already loaded: the durations are added up, and those the saves do not give are counted, not
-  guessed. A game that gives neither playtime, level nor place has no such section.
+  already loaded, once it is open: the durations are added up, and those the saves do not give are counted, not
+  guessed. The period goes from the first episode's date to the last one's, not from a save to
+  another: a module may date sessions older than any save known. A game that gives neither playtime, level nor place has no such section.
   A duration is shown, there, on the episode's card and in the Markdown export, only when the
   game's counter is known at both ends of the episode (`episodePlaytimeSec`): neither after a save
   without one, nor from an estimate (`isPlaytimeEstimated`), nor when the counter also has the

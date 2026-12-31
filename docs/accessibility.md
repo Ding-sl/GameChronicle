@@ -83,7 +83,7 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   (`zoomHotkeysEnabled`).
 - **Language**: `<html lang>` follows the interface language (set by `App.tsx`). Text in
   another language carries its own `lang`: generated recaps (their stored writing
-  language) and the options of the language pickers (each named in its own language).
+  language), their titles in links included (`EpisodeTitle.tsx`), and the options of the language pickers (each named in its own language).
   New strings go into every dictionary of `src/ui/i18n`; check that the longer languages
   (Russian, Portuguese) still wrap cleanly at 200 % zoom.
 - **Symbols**: arrows and separators that a screen reader would read literally get an

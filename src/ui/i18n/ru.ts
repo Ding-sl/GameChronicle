@@ -296,7 +296,7 @@ export const ru: Messages = {
   },
   journey: {
     title: "Путь",
-    saveDates: "Даты сохранений",
+    period: "Период рассказа",
     dates: (start, end) => `${start} — ${end}`,
     playtime: "Время в игре",
     byCounter: (duration) => `${duration}, по счётчику игры`,
