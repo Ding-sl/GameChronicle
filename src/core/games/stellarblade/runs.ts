@@ -23,7 +23,7 @@ export interface Run {
   saveCount: number;
   /** Camps found before the oldest save known: when is lost. */
   undatedCamps: ReadonlySet<string>;
-  /** The runs whose saves it was read from: itself, and the New Game+ that followed. */
+  /** The runs whose saves it was read from: itself, and every New Game+ that followed. */
   readFrom: string[];
 }
 
@@ -50,10 +50,14 @@ function savedRuns(saves: StellarBladeSave[]): SavedRun[] {
 
 const lastOf = <T>(items: T[]): T => items[items.length - 1];
 
-/** Whether a run ended as `end`: no two runs complete a quest at the same moment. One without a date says nothing. */
+/**
+ * Whether a run ended as `end`: no two runs complete a quest at the same moment. One without a date
+ * says nothing. Any save will do: the last one may be of a way the player gave up.
+ */
 function endsAs({ saves }: SavedRun, end: RunState): boolean {
   const known = new Map(end.quests.map((q) => [q.id, q.updatedAtMs]));
-  return lastOf(saves).state.quests.some((q) => q.state === "completed" && q.updatedAtMs > 0 && known.get(q.id) === q.updatedAtMs);
+  const isShared = (q: RunState["quests"][number]) => q.state === "completed" && q.updatedAtMs > 0 && known.get(q.id) === q.updatedAtMs;
+  return saves.some((s) => s.state.quests.some(isShared));
 }
 
 /** The run a New Game+ came from, when some of its saves are known. */
@@ -136,13 +140,10 @@ function endPoint(id: string, state: RunState, clock: number, last?: RunPoint["i
   return { info: { file: `${id}_${inSeconds(endedMs)}-end`, realTimeMs: endedMs, ...time }, state };
 }
 
-/**
- * The playtime a run cannot have passed: it goes on in the New Game+ that followed. A save that
- * tells more was left behind by loading an older one before that New Game+.
- */
-function playtimeLimit(run: SavedRun, nextOf: Map<SavedRun, SavedRun>): number {
+/** Every New Game+ that followed a run, in order. */
+function runsAfter(run: SavedRun, nextOf: Map<SavedRun, SavedRun>): SavedRun[] {
   const next = nextOf.get(run);
-  return next ? Math.min(...next.saves.map((s) => s.playtimeSec), playtimeLimit(next, nextOf)) : Infinity;
+  return next ? [next, ...runsAfter(next, nextOf)] : [];
 }
 
 export function runsOf(saves: StellarBladeSave[]): Run[] {
@@ -162,14 +163,17 @@ export function runsOf(saves: StellarBladeSave[]): Run[] {
   }
   for (const run of saved) {
     const id = runId(run.saves[0]);
-    const limit = playtimeLimit(run, nextOf);
+    const after = runsAfter(run, nextOf);
+    // The playtime goes on from one run to the next: a save that tells more than those that
+    // followed was left behind by loading an older one.
+    const limit = Math.min(...after.flatMap((r) => r.saves.map((s) => s.playtimeSec)));
     const points = savePoints(id, run).filter((p) => clockOf(p.info) <= limit);
-    const next = nextOf.get(run)?.saves[0];
+    const next = after[0]?.saves[0];
     const end = next?.before && withoutCarried(next.before, run.saves[0].before);
     const last = points.length > 0 ? lastOf(points) : undefined;
     if (end && !last) points.push(endPoint(id, end, limit));
     else if (end && last && hasMore(end, last.state)) points.push(endPoint(id, end, clockOf(last.info) + CLOCK_STEP_SEC, last.info));
-    const readFrom = next ? [id, runId(next)] : [id];
+    const readFrom = [run, ...after].map((r) => runId(r.saves[0]));
     runs.push({ id, cycle: run.cycle, saveCount: run.saves.length, readFrom, ...withPast(id, run.cycle, points) });
   }
   return runs;

@@ -622,6 +622,31 @@ describe("Stellar Blade module", () => {
       expect((await told(RUN)).flat()).not.toContain('Found the camp "Harbour Camp"');
     });
 
+    it("finds the run before it although the last save of that run is of a way given up", async () => {
+      const gaveUp: SaveFixture = {
+        ...SAVE_2,
+        savedAtMs: at(26),
+        playtimeSec: AGAIN.playtimeSec + 1,
+        state: runState({ quests: [quest("Quest_Epic_01", at(25.9))] }),
+      };
+      const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: SAVE_2 });
+      const before = await game.loadCharacter(io, RUN, "en");
+      io.files.set(`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`, saveFile(gaveUp));
+      expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([RUN, NEXT]);
+      expect((await game.loadCharacter(io, RUN, "en")).saves).toEqual(before.saves);
+    });
+
+    it("waits for a copy of any New Game+ that followed, as its playtime tells what was given up", async () => {
+      const third: SaveFixture = { ...AGAIN, savedAtMs: at(53), startedAtMs: at(52), playtimeSec: 30_000, cycle: 2, before: AGAIN.state };
+      const { io, game } = setup({ [LIVE]: third, [OLD]: SAVE_2, [`${BACKUP}\\${NEXT}\\1-StellarBladeSave.sav`]: AGAIN });
+      expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([RUN, NEXT, runIdAt(at(52))]);
+      const damaged = `${BACKUP}\\${runIdAt(at(52))}\\1-StellarBladeSave.sav`;
+      io.files.set(damaged, saveFile(third).subarray(0, 300));
+      for (const id of [RUN, NEXT]) {
+        await expect(game.loadCharacter(io, id, "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path: damaged } });
+      }
+    });
+
     it("keeps the playtime of a run whose last save is its end", async () => {
       const last = { ...SAVE_2, savedAtMs: at(27.5), state: END };
       const { io, game } = setup({ [LIVE]: AGAIN, [OLD]: last, [`${BACKUP}\\${RUN}\\1-StellarBladeSave.sav`]: SAVE_1 });
