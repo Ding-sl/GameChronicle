@@ -9,6 +9,7 @@ import { createKingdomCome2Module, KINGDOM_COME_2_ID } from "./kingdomcome2";
 import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
 import { createMortalShell2Module, MORTAL_SHELL_2_ID } from "./mortalshell2";
 import { createSkyrimModule } from "./skyrim";
+import { createStarfieldModule, STARFIELD_ID } from "./starfield";
 import { createStellarBladeModule, STELLAR_BLADE_ID } from "./stellarblade";
 
 /**
@@ -25,5 +26,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createKingdomCome2Module(io, config.gameSettings[KINGDOM_COME_2_ID], uiLanguage),
     createMortalShell2Module(io, config.gameSettings[MORTAL_SHELL_2_ID], uiLanguage),
     createStellarBladeModule(io, config.gameSettings[STELLAR_BLADE_ID]),
+    createStarfieldModule(io, config.gameSettings[STARFIELD_ID]),
   ];
 }
