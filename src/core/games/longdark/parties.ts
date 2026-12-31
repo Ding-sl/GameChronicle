@@ -22,6 +22,8 @@ export interface Partie {
   /** Oldest first; none for an ended run known by its record only. */
   saves: FoundSave[];
   record?: SurvivalRecord;
+  /** Its record may be in a copy that cannot be read: the end of the run waits, rather than being untold. */
+  unreadEnd?: { stamp: string; ms: number };
 }
 
 /** What a survival slot of the game's folder holds. */
@@ -37,14 +39,19 @@ const MIN_END_SEC = 120;
 export const partieIdOf = (save: LongDarkSave) => `${save.kind}-${save.seed >>> 0}`;
 /** Key of a save in the timeline, and the name of its copy; the same whatever the time zone. */
 export const saveId = ({ stamp, slot }: Pick<FoundSave, "stamp" | "slot">) => `${stamp}_${slot}`;
-const recordId = (record: SurvivalRecord) => `record-${record.stamp}`;
+const recordId = (record: Pick<SurvivalRecord, "stamp">) => `record-${record.stamp}`;
 
 /**
- * `liveSlots`: by file name.
+ * `liveSlots`: by file name. `unreadRecords`: the latest end told by each copy that cannot be read.
  * A record is given to a run only when nothing else fits, and shown as a run of its own only when
  * it can be none of the known ones: the same run is never told twice.
  */
-export function partiesOf(found: FoundSave[], records: SurvivalRecord[], liveSlots: Map<string, LiveSlot>): Partie[] {
+export function partiesOf(
+  found: FoundSave[],
+  records: SurvivalRecord[],
+  liveSlots: Map<string, LiveSlot>,
+  unreadRecords: { stamp: string; ms: number }[],
+): Partie[] {
   const parties = new Map<string, Partie>();
   for (const save of [...found].sort((a, b) => a.savedAtMs - b.savedAtMs)) {
     const partie = parties.get(save.partieId);
@@ -55,22 +62,25 @@ export function partiesOf(found: FoundSave[], records: SurvivalRecord[], liveSlo
   const survivals = [...parties.values()].filter((partie) => partie.kind === "survival");
   const lastOf = (partie: Partie) => partie.saves[partie.saves.length - 1];
   /** The game still has the run: a file that cannot be read may be it, unless written since its end. */
-  const isLive = (partie: Partie, record: SurvivalRecord) => {
+  const isLive = (partie: Partie, endedAtMs: number) => {
     const live = liveSlots.get(lastOf(partie).slot);
     if (!live) return false;
-    return live.partieId ? live.partieId === partie.id : live.writtenMs <= record.endedAtMs;
+    return live.partieId ? live.partieId === partie.id : live.writtenMs <= endedAtMs;
   };
   const closes = (record: SurvivalRecord, partie: Partie) => {
     const { save } = lastOf(partie);
-    return save !== undefined && !isLive(partie, record) && compareRun(record, save) === "same";
+    return save !== undefined && !isLive(partie, record.endedAtMs) && compareRun(record, save) === "same";
   };
   const mayBe = (record: SurvivalRecord, partie: Partie) =>
-    partie.saves.some(({ save, savedAtMs }) => (save ? compareRun(record, save) !== "other" : savedAtMs <= record.endedAtMs));
+    partie.saves.some(({ save }) => save !== undefined && compareRun(record, save) !== "other");
+  /** Nothing of it can be read: it may be any run old enough. */
+  const isUnknown = (record: SurvivalRecord, partie: Partie) =>
+    partie.saves.every(({ save }) => save === undefined) && partie.saves[0].savedAtMs <= record.endedAtMs;
 
   const alone: Partie[] = [];
   for (const record of records) {
     const possible = survivals.filter((partie) => mayBe(record, partie));
-    if (possible.length === 0) {
+    if (possible.length === 0 && !survivals.some((partie) => isUnknown(record, partie))) {
       alone.push({ id: recordId(record), kind: "survival", saves: [], record });
       continue;
     }
@@ -78,6 +88,10 @@ export function partiesOf(found: FoundSave[], records: SurvivalRecord[], liveSlo
     const isCertain = possible.length === 1 && closes(record, partie) && records.filter((r) => closes(r, partie)).length === 1;
     if (isCertain) partie.record = record;
     else warn("saves", "The Long Dark survival record left out: its run is not certain", new Error("ambiguous record"));
+  }
+  for (const partie of survivals) {
+    const last = lastOf(partie).savedAtMs;
+    if (!partie.record) partie.unreadEnd = unreadRecords.find(({ ms }) => ms >= last && !isLive(partie, ms));
   }
   return [...parties.values(), ...alone];
 }
@@ -99,6 +113,7 @@ export function timelineOf(partie: Partie, location: (state: RunState) => string
       location: found.save && location(found.save),
     }),
   );
+  if (partie.unreadEnd) return [...infos, { file: recordId(partie.unreadEnd), realTimeMs: partie.unreadEnd.ms }];
   if (!partie.record) return infos;
   const lastClock = infos[infos.length - 1]?.gameClockSec ?? 0;
   return [

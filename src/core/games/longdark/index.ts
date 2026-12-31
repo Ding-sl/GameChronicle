@@ -34,8 +34,9 @@ const PROFILE_FILE = /^(?:profile_survival|user001)(?:\.\d+)?$/i;
 /** Copied save: `<its date>_<its name>`. */
 const BACKUP_FILE = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_([a-z]+\d+)$/i;
 const BACKUP_DIR = /^(?:survival|story)-\d+$/;
-/** Copies of the profile, for its survival records. */
+/** Copies of the profile, for its survival records: `<end of the latest one>_<its name>`. */
 const RECORDS_DIR = "records";
+const RECORDS_FILE = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_(?:profile_survival|user001)(?:\.\d+)?$/i;
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 
@@ -83,16 +84,16 @@ export function createLongDarkModule(
     return null;
   }
 
-  // A file is read once per app run, and again when it changes.
-  const parsed = new Map<string, Promise<unknown>>();
+  // A file is read once per app run, and again when it changes: the game writes over a save many
+  // times, so only its latest version is kept. What is kept of one is small, whatever its size.
+  const parsed = new Map<string, { version: string; reading: Promise<unknown> }>();
   function parse<T>(io: Io, path: string, { mtimeMs, size }: DirEntry, read: (bytes: Uint8Array) => T): Promise<T> {
-    const key = `${path}|${mtimeMs}|${size}`;
-    let reading = parsed.get(key) as Promise<T> | undefined;
-    if (!reading) {
-      reading = io.readBytes(path).then(read);
-      reading.catch(() => parsed.delete(key));
-      parsed.set(key, reading);
-    }
+    const version = `${mtimeMs}|${size}`;
+    const known = parsed.get(path);
+    if (known?.version === version) return known.reading as Promise<T>;
+    const reading = io.readBytes(path).then(read);
+    reading.catch(() => parsed.get(path)?.reading === reading && parsed.delete(path));
+    parsed.set(path, { version, reading });
     return reading;
   }
 
@@ -106,12 +107,16 @@ export function createLongDarkModule(
     }
   }
 
-  async function parseProfile(io: Io, path: string, entry: DirEntry): Promise<SurvivalRecord[]> {
+  /** Undefined, with a warning, for a profile that cannot be read. */
+  async function parseProfile(io: Io, path: string, entry: DirEntry): Promise<SurvivalRecord[] | undefined> {
     try {
-      return await parse(io, path, entry, readRecords);
+      const { records, errors } = await parse(io, path, entry, readRecords);
+      // Each time, for the diagnostics: the profile itself is read once.
+      for (const error of errors) warn("saves", "The Long Dark survival record not read", error, path);
+      return records;
     } catch (error) {
       warn("saves", "The Long Dark profile not read: no survival record", error, path);
-      return [];
+      return undefined;
     }
   }
 
@@ -163,17 +168,23 @@ export function createLongDarkModule(
     const files = [...(await filesIn(io, survivalDir, PROFILE_FILE)), ...(await filesIn(io, settings.saveDir, PROFILE_FILE))];
     const profiles = [];
     for (const entry of files.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
-      profiles.push({ entry, records: await parseProfile(io, entry.path, entry) });
+      profiles.push({ entry, records: (await parseProfile(io, entry.path, entry)) ?? [] });
     }
     return profiles;
   }
 
-  async function backedUpRecords(io: Io): Promise<SurvivalRecord[]> {
+  /** The records copied, and the date of the latest one of each copy that cannot be read. */
+  async function backedUpRecords(io: Io) {
     const records: SurvivalRecord[] = [];
+    const unread: { stamp: string; ms: number }[] = [];
     for (const entry of await listDirSafe(io, recordsDir)) {
-      if (!entry.isDir) records.push(...(await parseProfile(io, joinPath(recordsDir, entry.name), entry)));
+      const [, date, hours, minutes, seconds] = RECORDS_FILE.exec(entry.name) ?? [];
+      if (entry.isDir || !date) continue;
+      const found = await parseProfile(io, joinPath(recordsDir, entry.name), entry);
+      if (found) records.push(...found);
+      else unread.push(readDate(`${date} ${hours}:${minutes}:${seconds}`));
     }
-    return records;
+    return { records, unread };
   }
 
   /** Every run, with its states copied or still in the game's folder; the same one may be in both. */
@@ -185,10 +196,11 @@ export function createLongDarkModule(
       if (!states.get(key)?.save) states.set(key, found);
     }
     const records = new Map<string, SurvivalRecord>();
-    for (const record of [...(await liveProfiles(io)).flatMap((profile) => profile.records), ...(await backedUpRecords(io))]) {
+    const copies = await backedUpRecords(io);
+    for (const record of [...(await liveProfiles(io)).flatMap((profile) => profile.records), ...copies.records]) {
       if (!records.has(recordKey(record))) records.set(recordKey(record), record);
     }
-    return partiesOf([...states.values()], [...records.values()], slots);
+    return partiesOf([...states.values()], [...records.values()], slots, copies.unread);
   }
 
   // The texts are kept as long as the game's file stays the same: the app may be left open while
@@ -205,12 +217,11 @@ export function createLongDarkModule(
       textsFile = found;
       textsByLanguage.clear();
     }
-    let texts = textsByLanguage.get(language);
-    if (!texts) {
-      texts = loadGameTexts(io, dir, language);
-      texts.catch(() => textsByLanguage.delete(language));
-      textsByLanguage.set(language, texts);
-    }
+    const known = textsByLanguage.get(language);
+    if (known) return known;
+    const texts = loadGameTexts(io, dir, language);
+    texts.catch(() => textsByLanguage.get(language) === texts && textsByLanguage.delete(language));
+    textsByLanguage.set(language, texts);
     return texts;
   }
 
@@ -284,7 +295,7 @@ export function createLongDarkModule(
         const { entry } = found;
         await copy(entry, joinPath(settings.backupRoot, found.partieId), saveId(found), (known) => known?.size !== entry.size);
       }
-      const kept = new Set((await backedUpRecords(io)).map(recordKey));
+      const kept = new Set((await backedUpRecords(io)).records.map(recordKey));
       for (const { entry, records } of await liveProfiles(io)) {
         const latest = records.map((record) => record.stamp).sort().pop();
         if (latest) await copy(entry, recordsDir, `${latest}_${entry.name}`, () => records.some((record) => !kept.has(recordKey(record))));

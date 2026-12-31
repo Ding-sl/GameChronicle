@@ -84,7 +84,9 @@ Without a playtime, two saves less than 20 minutes apart are in the same session
 file, so each copy usually makes an episode; a long sitting of the story, whose saves may be further
 apart, may be told as several.
 
-`progress.ts` turns a state into progress items:
+`progress.ts` turns a state into progress items. Days, counters and notes are worded after the last save of the
+episode before, and their ids hold what they were compared with: when an older copy appears between two
+episodes, the later one is told again. When that save cannot be read, the later episode waits as it is.
 
 - each day of the journal: regions and places, injuries and illnesses, rest, condition. A day already
   begun in the previous episode is told from where it was left. When more than 100 days are told at
@@ -122,7 +124,8 @@ one that is not exactly as expected is left out, with a warning in the diagnosti
 - A record that contradicts every known run is a partie of its own, `record-<end date>`, with one episode
   and no save.
 - In doubt, it is neither: the same run is never told twice.
-- The profile is copied to `<backupRoot>\records\` when it holds a record not copied yet.
+- The profile is copied to `<backupRoot>\records\` when it holds a record not copied yet. While such a copy
+  cannot be read, the runs it may close show an end that waits.
 
 ## Known gaps
 

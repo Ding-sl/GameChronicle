@@ -1,6 +1,7 @@
 /**
- * What a save tells, as facts for the story. The id of a fact comes from its own save and holds
- * no word of any language; its text says only what the previous episode has not told already.
+ * What a save tells, as facts for the story. A text says only what the previous episode has not told
+ * already: the id of such a fact holds what it was compared with too, so that an episode is told
+ * again when another state comes before it. An id holds no word of any language.
  */
 import type { ProgressItem } from "../../types";
 import type { SurvivalRecord } from "./records";
@@ -128,7 +129,16 @@ const toldAfflictions = (page: DayPage) => page.afflictions.filter((name) => AFF
 
 const healthText = ({ conditionLow: low, conditionHigh: high }: DayPage) => (low === high ? `health ${high}%` : `health ${low} to ${high}%`);
 
-function dayItem(page: DayPage, { texts, sendsNotes, known, isOver, isBrief }: DayWording): ProgressItem {
+const daySignature = (page: DayPage) =>
+  signature(
+    JSON.stringify([page.places.map((place) => place.key), toldAfflictions(page), page.hoursRested, page.conditionLow, page.conditionHigh, page.note]),
+  );
+
+/** None when the day is as it was at the end of the previous episode. */
+function dayItems(page: DayPage, { texts, sendsNotes, known, isOver, isBrief }: DayWording): ProgressItem[] {
+  const now = daySignature(page);
+  const before = known && daySignature(known);
+  if (now === before) return [];
   const places = addedTo(known?.places ?? [], page.places, (a, b) => a.key === b.key);
   const afflictions = addedTo(known ? toldAfflictions(known) : [], toldAfflictions(page), (a, b) => a === b);
   const placesPart = placesText(places, texts);
@@ -142,20 +152,23 @@ function dayItem(page: DayPage, { texts, sendsNotes, known, isOver, isBrief }: D
     ...(page.conditionHigh > 0 && (isPoor || !isBrief) ? [healthText(page)] : []),
     ...(hasNewNote && sendsNotes ? [`the player's own note in the journal: "${page.note.replace(/\s+/g, " ")}"`] : []),
   ];
-  const facts = [page.places.map((place) => place.key), toldAfflictions(page), page.hoursRested, page.conditionLow, page.conditionHigh, page.note];
-  return {
-    id: `day-${page.day}:${signature(JSON.stringify(facts))}`,
-    text: `Day ${page.day}${isOver ? "" : " (not over yet)"}${known ? ", continued" : ""}: ${parts.join("; ")}.`,
-  };
+  return [
+    {
+      id: `day-${page.day}:${before ? `${before}-` : ""}${now}`,
+      text: `Day ${page.day}${isOver ? "" : " (not over yet)"}${known ? ", continued" : ""}: ${parts.join("; ")}.`,
+    },
+  ];
 }
 
-function counterItem(counter: Counter, now: number, before: number): ProgressItem {
-  const id = `${counter}:${rounded(now)}`;
+/** None when the counter has not moved up; an older save played otherwise may have a lower one. */
+function counterItems(counter: Counter, state: RunState, previous: RunState | undefined): ProgressItem[] {
+  const total = rounded(state.counters[counter]);
+  const before = rounded(previous?.counters[counter] ?? 0);
+  if (total <= before) return [];
+  const id = `${counter}:${before}-${total}`;
   // The game counts a weight, not the fish.
-  if (counter === "FishCaught") return { id, text: `${COUNTER_TEXTS[counter]}, how many is not recorded.` };
-  const added = rounded(now) - rounded(before);
-  const total = rounded(now);
-  return { id, text: `${COUNTER_TEXTS[counter]}: ${added < total ? `${added} more (${total} since the start)` : total}.` };
+  if (counter === "FishCaught") return [{ id, text: `${COUNTER_TEXTS[counter]}, how many is not recorded.` }];
+  return [{ id, text: `${COUNTER_TEXTS[counter]}: ${before > 0 ? `${total - before} more (${total} since the start)` : total}.` }];
 }
 
 function missionItems(save: LongDarkSave, texts: GameTexts): ProgressItem[] {
@@ -209,23 +222,31 @@ export function locationOf(state: RunState, texts: GameTexts): string | undefine
   return (isSave(state) && placeText(state.placeKey, texts)) || lastPlace(state, texts)?.name;
 }
 
-function notesItem(notes: string, known: string, { sendsNotes }: ProgressOptions): ProgressItem {
+/** None when the notes are as they were at the end of the previous episode. */
+function notesItems(notes: string, known: string, { sendsNotes }: ProgressOptions): ProgressItem[] {
+  if (notes === "" || notes === known) return [];
   const added = notes.startsWith(known) ? notes.slice(known.length) : notes;
-  return {
-    id: `notes:${signature(notes)}`,
-    text: sendsNotes
-      ? `The player wrote in the general notes of the journal: "${added.replace(/\s+/g, " ").trim()}"`
-      : "The general notes of the journal were completed (nothing to tell).",
-  };
+  return [
+    {
+      id: `notes:${known ? `${signature(known)}-` : ""}${signature(notes)}`,
+      text: sendsNotes
+        ? `The player wrote in the general notes of the journal: "${added.replace(/\s+/g, " ").trim()}"`
+        : "The general notes of the journal were completed (nothing to tell).",
+    },
+  ];
 }
 
-/** Facts of `state`, worded after `previous`, the last state of the episode before. */
+/**
+ * Facts of `state`, after `previous`, the last state of the episode before: those that have moved
+ * since for the days, counters and notes, all of them for the others.
+ */
 export function progressItems(state: RunState, previous: RunState | undefined, options: ProgressOptions): ProgressItem[] {
   const { texts } = options;
   const isSurvival = !isSave(state) || state.kind === "survival";
   const mode = isSurvival ? texts.get(`GAMEPLAY_${state.mode}`) : undefined;
   const known = new Map(pagesOf(previous).map((page) => [page.day, page]));
   const pages = pagesOf(state);
+  const isBrief = pages.filter((page) => !known.has(page.day)).length > MANY_DAYS;
   const day = isSave(state) ? state.day : (pages[pages.length - 1]?.day ?? 0);
   return [
     ...(mode ? [{ id: `mode:${state.mode}`, text: `Survival run, at the difficulty the game calls "${mode}".` }] : []),
@@ -233,15 +254,9 @@ export function progressItems(state: RunState, previous: RunState | undefined, o
       id: `survived:${rounded(state.hours * 60)}`,
       text: `The session ends on day ${day}, after ${rounded(state.hours)} in-game hours in all. The days below are in order; each gives the places entered, in order, region by region, then, when worth telling, what was suffered, the rest, and the health from its lowest to its highest. The game records nothing else: neither what was done at a place nor why, nor the weather, nor how a fight or an accident went. Make none of it up; when there is little, one or two sentences are enough.`,
     },
-    ...pages.map((page) =>
-      dayItem(page, { ...options, known: known.get(page.day), isOver: isRecord(state) || page.day < day, isBrief: pages.length - known.size > MANY_DAYS }),
-    ),
-    ...(state.generalNotes ? [notesItem(state.generalNotes, previous?.generalNotes ?? "", options)] : []),
-    ...(isSurvival
-      ? COUNTERS.filter((counter) => rounded(state.counters[counter]) > 0).map((counter) =>
-          counterItem(counter, state.counters[counter], previous?.counters[counter] ?? 0),
-        )
-      : []),
+    ...pages.flatMap((page) => dayItems(page, { ...options, known: known.get(page.day), isOver: isRecord(state) || page.day < day, isBrief })),
+    ...notesItems(state.generalNotes, previous?.generalNotes ?? "", options),
+    ...(isSurvival ? COUNTERS.flatMap((counter) => counterItems(counter, state, previous)) : []),
     ...(isSave(state) ? missionItems(state, texts) : []),
     ...(isSave(state) && isSurvival ? documentItems(state, texts) : []),
     ...(isRecord(state) ? [endItem(state, texts)] : []),

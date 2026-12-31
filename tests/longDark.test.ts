@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadView } from "../src/core/chronicle";
+import { loadView, type ChronicleView } from "../src/core/chronicle";
 import { createLongDarkModule } from "../src/core/games/longdark";
 import { parseObject, readNumber, readText } from "../src/core/games/longdark/json";
 import { lzf } from "../src/core/games/longdark/lzf";
 import { readSave } from "../src/core/games/longdark/saveFile";
 import { loadGameTexts } from "../src/core/games/longdark/texts";
 import { SWITCH_OFF } from "../src/core/gameSettings";
+import { PROMPT_VERSION } from "../src/core/prompts";
 import type { Language } from "../src/core/language";
+import { saveChronicle } from "../src/core/store";
 import { withWarnings } from "../src/core/warnings";
 import {
   globalParts,
@@ -121,6 +123,24 @@ function setup(settings: Record<string, string> = {}) {
     view: (id = PARTIE, language?: Language) => loadView(io, game, id, language),
   };
 }
+
+const hashesOf = ({ episodes }: ChronicleView) => episodes.map((ep) => ep.sourceHash);
+
+/** As if every episode of this view had been written. */
+async function writeAll(io: ReturnType<typeof filesIo>, view: ChronicleView): Promise<void> {
+  const text = { title: "T", summary: "S", generatedAt: "", promptVersion: PROMPT_VERSION };
+  const episodes = Object.fromEntries(view.episodes.map((ep) => [ep.id, { ...text, sourceHash: ep.sourceHash }]));
+  await saveChronicle(io, "longdark", view.character.id, { ...view.chronicle, episodes });
+}
+
+const isLocked = (io: ReturnType<typeof filesIo>, path: string) => {
+  const { readBytes } = io;
+  io.readBytes = async (asked, ...range) => {
+    if (asked === path) throw new Error("in use");
+    return readBytes(asked, ...range);
+  };
+  return () => void (io.readBytes = readBytes);
+};
 
 const textsOf = (episode: { progressNew?: { text: string }[] }) => (episode.progressNew ?? []).map((item) => item.text);
 const started = (episode: { progressNew?: { text: string }[] }, start: string) => textsOf(episode).filter((text) => text.startsWith(start));
@@ -431,6 +451,52 @@ describe("the end of a survival run", () => {
     expect((await view()).episodes).toHaveLength(1);
   });
 
+  it("does not take a second visit to the same place for another one", async () => {
+    const pages: PageFixture[] = [{ day: 1, places: [CABIN, CABIN] }];
+    const { copy, put, die, game, io } = setup();
+    await copy({ ...FIRST, pages, today: { day: 2, places: [CABIN] } });
+    die();
+    put(PROFILE, profileFile([survivalRecord({ endedAt: "2026-01-12 19:30:00", hours: 40, pages: [...pages, { day: 2, places: [CABIN] }] })]));
+    const { messages } = await warningsOf(() => game.listCharacters(io));
+    expect(messages).toContain("The Long Dark survival record left out: its run is not certain");
+  });
+
+  it("stays told while a save of another run cannot be read", async () => {
+    const { copy, view, put, die, io, module } = setup();
+    await copy({ ...FIRST, seed: 9 });
+    await copy(SECOND);
+    die();
+    put(PROFILE, profileFile([RECORD]));
+    isLocked(io, `${BACKUP}\\survival-9\\2026-01-10_20-00-00_sandbox1`);
+    expect((await view()).episodes).toHaveLength(2);
+    expect((await warningsOf(() => loadView(io, module(), PARTIE))).result.episodes).toHaveLength(2);
+  });
+
+  it("waits, still in its place, while its only copy cannot be read", async () => {
+    const { copy, view, put, die, game, io, module } = setup();
+    await copy(SECOND);
+    die();
+    put(PROFILE, profileFile([RECORD]));
+    await game.backup(io, "");
+    io.files.delete(PROFILE);
+    const written = await view();
+    await writeAll(io, written);
+    isLocked(io, `${BACKUP}\\records\\2026-01-12_19-30-00_profile_survival.123`);
+    const { result } = await warningsOf(() => loadView(io, module(), PARTIE));
+    expect(result.episodes.map((ep) => ep.isUnreadable ?? false)).toEqual([false, true]);
+    expect(hashesOf(result)).toEqual(hashesOf(written));
+  });
+
+  it("is read beside an entry that is no record at all", async () => {
+    const { put, game, io } = setup();
+    put(PROFILE, profileFile([null, "oops", RECORD] as object[]));
+    const { result, messages } = await warningsOf(() => game.listCharacters(io));
+    expect(result).toHaveLength(1);
+    const expected = ["The Long Dark survival record not read", "The Long Dark survival record not read"];
+    expect(messages).toEqual(expected);
+    expect((await warningsOf(() => game.listCharacters(io))).messages).toEqual(expected);
+  });
+
   it("leaves out a record that is not as expected, and challenges", async () => {
     const { put, game, io } = setup();
     const odd = [{ ...RECORD, m_EndDate: 12 }, { ...RECORD, m_Stats: undefined }, { ...RECORD, m_ExperienceModeType: "Nightmare" }, { ...RECORD, m_ElapsedHours: 0 }];
@@ -460,15 +526,95 @@ describe("the story", () => {
   });
 });
 
+describe("an episode already written", () => {
+  const THIRD: SaveFixture = { ...SECOND, savedAt: "2026-01-12 21:00:00", hours: 60, counters: { WolvesKilled: 5 }, notes: "Go north." };
+  const copyOf = (stamp: string) => `${BACKUP}\\${PARTIE}\\${stamp}_sandbox1`;
+
+  it("is told again when an older copy appears before it, but not the ones it does not touch", async () => {
+    const { copy, view, put, io } = setup();
+    for (const save of [FIRST, SECOND, THIRD]) await copy(save);
+    await writeAll(io, await view());
+    const today: PageFixture = { day: 2, places: [CABIN, PIER] };
+    put(copyOf("2026-01-11_10-00-00"), saveFile({ ...FIRST, savedAt: "2026-01-11 10:00:00", hours: 45, today, counters: { WolvesKilled: 2 } }));
+    const { episodes } = await view();
+    expect(episodes.map((ep) => ep.isOutdated)).toEqual([false, true, true, false]);
+    expect(started(episodes[1], "Wolves")).toEqual(["Wolves killed: 1 more (2 since the start)."]);
+    expect(started(episodes[2], "Wolves")).toEqual(["Wolves killed: 1 more (3 since the start)."]);
+    expect(started(episodes[2], "Day 2")[0]).toMatch(/^Day 2, continued: no other place recorded; suffered Food Poisoning/);
+  });
+
+  it("has another id for each fact worded otherwise", async () => {
+    const { copy, view, put } = setup();
+    await copy({ ...FIRST, notes: "Oil." });
+    await copy({ ...SECOND, notes: "Oil. Rope. Tea." });
+    const before = new Map((await view()).episodes[1].progressNew!.map((item) => [item.id, item.text]));
+    const today: PageFixture = { day: 2, places: [CABIN, PIER] };
+    put(copyOf("2026-01-11_10-00-00"), saveFile({ ...FIRST, savedAt: "2026-01-11 10:00:00", hours: 45, today, counters: { ...FIRST.counters, WolvesKilled: 2 }, notes: "Oil. Rope." }));
+    const after = (await view()).episodes[2].progressNew!;
+    expect(after.filter((item) => before.has(item.id) && before.get(item.id) !== item.text)).toEqual([]);
+    expect(after.filter((item) => !before.has(item.id)).map((item) => item.id.split(":")[0])).toEqual(["day-2", "notes", "WolvesKilled"]);
+  });
+
+  it.each(["locked", "damaged"])("keeps its hash while the save before it is %s, and once it is read again", async (failure) => {
+    const { copy, view, io, put, module } = setup();
+    for (const save of [FIRST, SECOND, THIRD]) await copy(save);
+    const written = await view();
+    await writeAll(io, written);
+    const path = copyOf("2026-01-11_21-00-00");
+    const whole = io.files.get(path)!;
+    const unlock = isLocked(io, path);
+    if (failure === "damaged") {
+      unlock();
+      put(path, new Uint8Array([3, 1]));
+    }
+    const { result: during } = await warningsOf(() => loadView(io, module(), PARTIE));
+    expect(during.episodes.map((ep) => ep.isUnreadable ?? false)).toEqual([false, true, true]);
+    expect(hashesOf(during)).toEqual(hashesOf(written));
+    expect(during.episodes.some((ep) => ep.isOutdated)).toBe(false);
+    unlock();
+    put(path, whole);
+    const after = await loadView(io, module(), PARTIE);
+    expect(hashesOf(after)).toEqual(hashesOf(written));
+    expect(after.episodes.some((ep) => ep.isOutdated || ep.isUnreadable)).toBe(false);
+  });
+
+  it("does not change when another run begins in the slot", async () => {
+    const { copy, view, io, game } = setup();
+    for (const save of [FIRST, SECOND]) await copy(save);
+    await writeAll(io, await view());
+    await copy({ ...FIRST, seed: 9, savedAt: "2026-01-12 10:00:00", hours: 4, pages: [], today: { day: 1, places: [PIER] }, counters: { WolvesKilled: 1 } });
+    expect((await view()).episodes.map((ep) => ep.isOutdated)).toEqual([false, false]);
+    expect(await game.listCharacters(io)).toHaveLength(2);
+    // The new run starts from nothing, not from the one before it in the slot.
+    expect(started((await view("survival-9")).episodes[0], "Wolves")).toEqual(["Wolves killed: 1."]);
+  });
+
+  it("tells no counter that an older save, loaded back, has lower", async () => {
+    const { copy, view } = setup();
+    await copy({ ...FIRST, counters: { WolvesKilled: 4 } });
+    await copy({ ...SECOND, counters: { WolvesKilled: 2 } });
+    expect(started((await view()).episodes[1], "Wolves")).toEqual([]);
+  });
+});
+
 describe("files that cannot be read", () => {
-  const isLocked = (io: ReturnType<typeof filesIo>, path: string) => {
+  it("are read again when they change, and only the latest version of one is kept", async () => {
+    const { io, play, mtimes, game } = setup();
+    const path = `${SURVIVAL}\\sandbox1`;
     const { readBytes } = io;
+    let reads = 0;
     io.readBytes = async (asked, ...range) => {
-      if (asked === path) throw new Error("in use");
+      if (asked === path) reads++;
       return readBytes(asked, ...range);
     };
-    return () => void (io.readBytes = readBytes);
-  };
+    const list = async (mtime: number) => {
+      mtimes.set(path, mtime);
+      await game.listCharacters(io);
+      return reads;
+    };
+    play(FIRST);
+    expect([await list(1), await list(1), await list(2), await list(2), await list(1)]).toEqual([1, 1, 2, 2, 3]);
+  });
 
   it.each(["locked", "damaged"])("a %s copy keeps its place and its episode waits", async (failure) => {
     const { copy, io, module } = setup();

@@ -4,8 +4,7 @@
  * real file yet: a record that is not exactly as expected is left out. See
  * docs/the-long-dark.md#runs-that-have-ended.
  */
-import { warn } from "../../warnings";
-import { asObject, readNumber, readObjects, readText, type JsonObject } from "./json";
+import { asObject, readList, readNumber, readText, type JsonObject } from "./json";
 import { readCounters, readDate, readFileObject, readPages, type DayPage, type LongDarkSave, type RunState } from "./saveFile";
 
 export interface SurvivalRecord extends RunState {
@@ -23,7 +22,7 @@ const SURVIVAL_MODES = ["Pilgrim", "Voyageur", "Stalker", "Interloper", "Misery"
 const OTHER_MODES = /^(Challenge|Event|FourDaysOfNight|Story)/;
 /** The record and the save may round the hours apart. */
 const HOURS_MARGIN = 0.05;
-/** Places a save and a record must share: two runs may well begin at the same one. */
+/** Different places a save and a record must share: two runs may well begin at the same one. */
 const MIN_SHARED_PLACES = 2;
 
 function readRecord(record: JsonObject): SurvivalRecord | null {
@@ -47,18 +46,25 @@ function readRecord(record: JsonObject): SurvivalRecord | null {
   };
 }
 
-/** The records of a profile, the ones that are not as expected left out with a warning. */
-export function readRecords(profile: Uint8Array): SurvivalRecord[] {
+export interface ProfileRecords {
+  records: SurvivalRecord[];
+  /** Why each of the others was left out: it is not as expected. */
+  errors: unknown[];
+}
+
+/** The records of a profile; one that cannot be read leaves the others. */
+export function readRecords(profile: Uint8Array): ProfileRecords {
   const records: SurvivalRecord[] = [];
-  for (const item of readObjects(readFileObject(profile), "m_SandboxRecords")) {
+  const errors: unknown[] = [];
+  for (const item of readList(readFileObject(profile), "m_SandboxRecords")) {
     try {
-      const record = readRecord(item);
+      const record = readRecord(asObject(item, "m_SandboxRecords"));
       if (record) records.push(record);
     } catch (error) {
-      warn("saves", "The Long Dark survival record not read", error);
+      errors.push(error);
     }
   }
-  return records;
+  return { records, errors };
 }
 
 const samePlaces = (a: DayPage["places"], b: DayPage["places"]) => a.every((place, i) => place.key === b[i]?.key);
@@ -87,6 +93,7 @@ export function compareRun(record: SurvivalRecord, save: LongDarkSave): "same" |
     !save.pages.every((page) => samePage(page, pageOf.get(page.day))) ||
     (save.today !== undefined && pageToday !== undefined && !samePlaces(save.today.places, pageToday.places));
   if (isContradicted) return "other";
-  const shared = [...save.pages, ...(save.today && pageToday ? [save.today] : [])].flatMap((page) => page.places);
-  return record.name === save.name && shared.length >= MIN_SHARED_PLACES ? "same" : "unsure";
+  const sharedPages = [...save.pages, ...(save.today && pageToday ? [save.today] : [])];
+  const sharedPlaces = new Set(sharedPages.flatMap((page) => page.places.map((place) => place.key)));
+  return record.name === save.name && sharedPlaces.size >= MIN_SHARED_PLACES ? "same" : "unsure";
 }
