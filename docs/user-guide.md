@@ -26,8 +26,8 @@ by name or by last played. Choosing a game opens its page beside the list of the
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
-Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade), the last one chosen
-being marked; the chronicle opens in the same panel. Each game shows its image
+Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade),
+the last one chosen being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
 "Games" (the hub) and "Settings". Secondary actions are icons: their label shows on

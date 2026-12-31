@@ -14,6 +14,7 @@ Game Chronicle raconte ce que les sauvegardes d'un jeu enregistrent : tous les r
 | [Mass Effect Legendary Edition](mass-effect-legendary-edition.fr.md) | non | en partie | en partie | en partie | oui | oui |
 | [Mortal Shell II](mortal-shell-2.fr.md) | en partie | en partie | en partie | en partie | oui | oui |
 | [Star Wars Galactic Racer](star-wars-galactic-racer.fr.md) | oui | en partie | en partie | non | non | non |
+| [Stellar Blade](stellar-blade.fr.md) | oui | oui | en partie | en partie | non | en partie |
 | [The Elder Scrolls V: Skyrim](skyrim-se.fr.md) | oui | oui | oui | en partie | oui | oui |
 
 - **Dialogues** : les répliques entendues dans le jeu

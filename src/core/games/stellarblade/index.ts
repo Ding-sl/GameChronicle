@@ -9,6 +9,7 @@ import { FALLBACK_LANGUAGE, type Language } from "../../language";
 import type { BackupReport, CharacterData, CharacterSummary, GameModule, ProgressItem, Quest, SaveInfo } from "../../types";
 import { warn } from "../../warnings";
 import { findSteamGame } from "../steam";
+import { STELLAR_BLADE_COVERAGE } from "./coverage";
 import { runId, runsOf, type Run, type RunPoint } from "./runs";
 import { readSave, type StellarBladeSave } from "./saveFile";
 import { loadScenes, type Scenes } from "./scenes";
@@ -209,6 +210,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
       es: "Las escenas, las misiones y los jefes de cada partida",
       "pt-BR": "As cenas, as missões e os chefes de cada jogo",
     },
+    coverage: STELLAR_BLADE_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };
