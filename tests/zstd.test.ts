@@ -46,6 +46,15 @@ describe("zstdDecompress", () => {
     expect(Buffer.compare(zstdDecompress(packed, first.length + second.length), Buffer.concat([first, second]))).toBe(0);
   });
 
+  it("passes over the frames that hold something else", () => {
+    const data = story(500);
+    const other = (magic: number, length: number) => Uint8Array.of(magic, 0x2a, 0x4d, 0x18, length, 0, 0, 0, 1, 2, 3);
+    const around = Buffer.concat([other(0x50, 3), pack(data), other(0x5f, 3), pack(data)]);
+    expect(Buffer.compare(zstdDecompress(around, 2 * data.length), Buffer.concat([data, data]))).toBe(0);
+    expect(() => zstdDecompress(Buffer.concat([pack(data), other(0x50, 4)]), data.length)).toThrow(/Zstandard.*cut short/);
+    expect(() => zstdDecompress(other(0x60, 3), 0)).toThrow(/Zstandard.*not a frame/);
+  });
+
   it("refuses another size than the one expected", () => {
     const data = story(2_000);
     for (const size of [0, data.length - 1, data.length + 1]) {

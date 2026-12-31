@@ -46,6 +46,15 @@ describe("lz4Frame", () => {
     const sum = [1, 2, 3, 4];
     const header = [...u32(0x184d2204), 0x5c, 0x40, ...u32(2), ...u32(0), 0];
     expect(frame([...header, ...stored(STORED), ...sum, ...u32(0), ...sum], 2)).toBe("fg");
+    for (const last of [[], sum.slice(1)]) {
+      expect(() => frame([...header, ...stored(STORED), ...sum, ...u32(0), ...last], 2)).toThrow("LZ4 frame cut short");
+    }
+  });
+
+  it("keeps the copies of a block in it when the frame says that each stands alone", () => {
+    const alone = [...u32(0x184d2204), 0x60, 0x40, 0];
+    expect(frame([...alone, ...packed(FIRST), ...packed(FIRST), ...u32(0)], 20)).toBe("abcabcabcdabcabcabcd");
+    expect(() => frame([...alone, ...packed(FIRST), ...packed(SECOND), ...u32(0)], 15)).toThrow("Malformed LZ4 block");
   });
 
   it("refuses other data, a frame cut short, and one of another size", () => {

@@ -3,13 +3,16 @@ const STORED_BLOCK = 0x80000000;
 const FRAME_MAGIC = 0x184d2204;
 /** Version 1 of the frame format, in the top two bits of its flags. */
 const FRAME_VERSION = 1;
+/** Each block stands alone: its copies stay in it. */
+const FLAG_INDEPENDENT = 0x20;
 const FLAG_BLOCK_CHECKSUM = 0x10;
 const FLAG_CONTENT_SIZE = 0x08;
+const FLAG_CONTENT_CHECKSUM = 0x04;
 const FLAG_DICTIONARY = 0x01;
 
 /**
  * Decodes a block into `dst`, at `from`, and returns where it ends. Its copies may go back
- * to the beginning of `dst`: the blocks of a frame go on from one to the next.
+ * to the beginning of `dst`: the blocks of a frame may go on from one to the next.
  */
 function decodeBlock(src: Uint8Array, dst: Uint8Array, from: number): number {
   let i = 0;
@@ -64,7 +67,7 @@ export function lz4Block(src: Uint8Array, size: number): Uint8Array {
 
 /**
  * Decodes one LZ4 frame, of known decompressed size: a header, then blocks up to an empty one.
- * Its checksums, optional, are passed over.
+ * Its checksums, optional, must be there but are not checked.
  */
 export function lz4Frame(src: Uint8Array, size: number): Uint8Array {
   const view = new DataView(src.buffer, src.byteOffset, src.byteLength);
@@ -87,14 +90,16 @@ export function lz4Frame(src: Uint8Array, size: number): Uint8Array {
     const length = header % STORED_BLOCK;
     const start = take(length);
     const block = src.subarray(start, start + length);
-    if (header < STORED_BLOCK) end = decodeBlock(block, dst, end);
-    else {
+    if (header < STORED_BLOCK) {
+      end = flags & FLAG_INDEPENDENT ? end + decodeBlock(block, dst.subarray(end), 0) : decodeBlock(block, dst, end);
+    } else {
       if (end + length > size) throw new Error("LZ4 frame longer than expected");
       dst.set(block, end);
       end += length;
     }
     if (flags & FLAG_BLOCK_CHECKSUM) take(4);
   }
+  if (flags & FLAG_CONTENT_CHECKSUM) take(4);
   if (end !== size) throw new Error(`LZ4 frame decoded to ${end} bytes, expected ${size}`);
   return dst;
 }
