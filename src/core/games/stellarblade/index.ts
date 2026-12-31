@@ -101,6 +101,12 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     return saves;
   }
 
+  /** What was read of a file written since: its date and size may not tell. */
+  function forget(path: string): void {
+    const start = `${path}|`.toLowerCase();
+    for (const key of parsed.keys()) if (key.toLowerCase().startsWith(start)) parsed.delete(key);
+  }
+
   /** In the save folder itself, or in its account folders, with the game's own copies. */
   async function liveFiles(io: Io): Promise<SaveFile[]> {
     const accounts = (await listDirSafe(io, settings.saveDir)).filter((e) => e.isDir).map((e) => joinPath(settings.saveDir, e.name));
@@ -260,6 +266,8 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
           warn("saves", "Stellar Blade copy not made again", error, copy);
           skipped++;
           continue;
+        } finally {
+          forget(copy);
         }
         if (!(await holds(io, copy, save))) {
           skipped++;

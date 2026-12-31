@@ -490,6 +490,17 @@ describe("Stellar Blade module", () => {
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
   });
 
+  it("reads a copy made again anew, even of the same size and date", async () => {
+    const { io, game } = setup({ [LIVE]: SAVE_1 });
+    const copy = `${BACKUP}\\${RUN}\\${SAVE_1.savedAtMs / 1000}-StellarBladeSave.sav`;
+    const other = saveFile({ ...SAVE_1, savedAtMs: SAVE_1.savedAtMs + 60_000 });
+    expect(other.length).toBe(saveFile(SAVE_1).length);
+    io.files.set(copy, other);
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 0 });
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+    expect(io.files.get(copy)).toEqual(saveFile(SAVE_1));
+  });
+
   it("goes on when a damaged copy can be read but not replaced, not when none can be made", async () => {
     const { io, game } = setup({ [OLD]: SAVE_1, [LIVE]: SAVE_2 });
     const copyOf = (save: SaveFixture) => `${BACKUP}\\${RUN}\\${save.savedAtMs / 1000}-StellarBladeSave.sav`;
