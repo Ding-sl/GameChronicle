@@ -71,6 +71,14 @@ describe("example game", () => {
     expect(io.files.has(`${BACKUPS}\\${START_MS}.json`)).toBe(false);
   });
 
+  it("makes again a copy cut short", async () => {
+    const copy = `${BACKUPS}\\${START_MS}.json`;
+    const io = filesIo({ [`${SAVES}\\slot1.json`]: FIRST, [copy]: FIRST.slice(0, 20) });
+    expect(await createExampleModule(io).backup(io, "slot1")).toMatchObject({ copied: 1, skipped: 0 });
+    expect(await io.readText(copy)).toBe(FIRST);
+    expect(await createExampleModule(io).backup(io, "slot1")).toMatchObject({ copied: 0, skipped: 1 });
+  });
+
   it("tells each session's quests in its own episode", async () => {
     const io = played();
     const { episodes } = await loadView(io, createExampleModule(io), "slot1", "en");

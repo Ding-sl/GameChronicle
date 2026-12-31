@@ -65,8 +65,8 @@ export interface Io {
   writeText(path: string, text: string): Promise<void>;
   /**
    * Creates parent folders and replaces the destination atomically: a copy cut short is never
-   * left there. False, with nothing written, when the source is gone, no longer as `seen` in its
-   * folder's list, or changes while it is copied: a game may replace a save at any moment.
+   * left there. False, with nothing written, when the source is gone, in use, no longer as `seen`
+   * in its folder's list, or changes while it is copied: a game may replace a save at any moment.
    */
   copyFile(src: string, dst: string, seen: SeenFile): Promise<boolean>;
   exists(path: string): Promise<boolean>;

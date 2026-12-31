@@ -86,8 +86,9 @@ Rules a module must keep:
   app's own folder, and leaves alone a file the game may still be writing.
 - **A copy is whole, or not made.** Give `copySave` (`src/core/games/copySave.ts`) the entry
   `listDir` returned: it answers false, and writes nothing, when the game has replaced the file
-  since. Count that save as skipped, the next backup takes it. For a save made of several files,
-  stop there, and copy last the file that tells the save is complete.
+  since. Count that save as skipped, the next backup takes it. Compare the size of a copy already
+  there with the save's: another one was cut short, and is made again. For a save made of several
+  files, stop at the first false, and copy last the file that tells the save is complete.
 - **Everything goes through `Io`.** No import from Node, Tauri, `src/ui` or `src/io`: the
   module also runs in the command line and in the tests.
 - **Never invent.** What the save does not say, the story must not say. Leave out what you

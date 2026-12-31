@@ -341,7 +341,7 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `list_dir` | entries with size and mtime |
 | `read_bytes` | raw bytes (optionally from an offset, optionally only N), returned as a binary IPC response |
 | `write_text` | atomic write, creates folders; only inside the app data folder or a backup folder set in `config.json` (`backupRoot`), never a whole drive; unit-tested with `cargo test` |
-| `copy_file` | atomic copy, creates folders; same destinations as `write_text`; copies nothing and returns false when the source is gone or no longer as `list_dir` gave it (`seen`), before or after the copy; unit-tested with `cargo test` |
+| `copy_file` | atomic copy, creates folders; same destinations as `write_text`; copies nothing and returns false when the source is gone, in use or no longer as `list_dir` gave it (`seen`), before or after the copy; unit-tested with `cargo test` |
 | `path_exists` | |
 | `run_claude` | spawns Claude Code for one text (a model, the instructions, a JSON schema and the prompt, sent through stdin); its options are fixed in `claude.rs`, no tools and no MCP server; returns stdout/stderr/exit code; can be stopped by its id (`calls.rs`); unit-tested with `cargo test` |
 | `claude_version` | `claude --version` |

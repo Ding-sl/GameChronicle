@@ -183,13 +183,14 @@ export function createExampleModule(
     async backup(io, slot) {
       const backupDir = joinPath(backupRoot, slot);
       const save = await liveSave(io, slot);
-      const copy = save && joinPath(backupDir, `${save.save.savedAtMs}.json`);
-      if (!save || !copy || (await io.exists(copy)) || Date.now() - save.entry.mtimeMs <= SETTLE_MS) {
-        return { copied: 0, skipped: save ? 1 : 0, backupDir };
-      }
+      if (!save) return { copied: 0, skipped: 0, backupDir };
+      const copyName = `${save.save.savedAtMs}.json`;
+      // A copy of another size was cut short: it is made again.
+      const isCopied = (await listDirSafe(io, backupDir)).some((e) => e.name === copyName && e.size === save.entry.size);
+      const isSettled = Date.now() - save.entry.mtimeMs > SETTLE_MS;
       // False when the game has just replaced it: the next backup has the new one.
-      const isCopied = await copySave(io, save.path, copy, save.entry);
-      return { copied: isCopied ? 1 : 0, skipped: isCopied ? 0 : 1, backupDir };
+      const isMade = !isCopied && isSettled && (await copySave(io, save.path, joinPath(backupDir, copyName), save.entry));
+      return { copied: isMade ? 1 : 0, skipped: isMade ? 0 : 1, backupDir };
     },
 
     async backupFolders(io) {

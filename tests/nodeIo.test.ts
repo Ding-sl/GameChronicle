@@ -27,6 +27,13 @@ describe("copies on disk", () => {
     expect(await io.copyFile(save, copy, await seen())).toBe(true);
     expect(await readFile(copy, "utf-8")).toBe("the save that follows");
 
+    // What another copy under way has staged is left to it.
+    const staged = join(dir, "backups", "Save1.ess.tmp");
+    await writeFile(staged, "half");
+    expect(await io.copyFile(save, copy, await seen())).toBe(true);
+    expect(await readFile(staged, "utf-8")).toBe("half");
+    await rm(staged);
+
     const last = await seen();
     await rm(save);
     expect(await io.copyFile(save, copy, last)).toBe(false);

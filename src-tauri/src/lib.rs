@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,16 +105,24 @@ fn write_text(app: tauri::AppHandle, path: String, text: String) -> Result<(), S
     fs::rename(&tmp, target).map_err(err)
 }
 
-/// Copies to the same places `write_text` writes to. False when the source is no longer as
-/// `seen`: nothing is written then.
+/// Copies to the same places `write_text` writes to. False when the source is in use or no
+/// longer as `seen`: nothing is written then.
 #[tauri::command]
 fn copy_file(app: tauri::AppHandle, src: String, dst: String, seen: SeenFile) -> Result<bool, String> {
     let target = Path::new(&dst);
-    let tmp = PathBuf::from(format!("{dst}.tmp"));
+    let tmp = staging_file(target);
     let app_data = app_data_dir(&app)?;
     check_writable(target, &app_data)?;
-    check_writable(&tmp, &app_data)?; // a link there would be followed
+    check_writable(&tmp, &app_data)?;
     copy_as_seen(Path::new(&src), target, &tmp, &seen).map_err(err)
+}
+
+/// A name of its own for each copy: the command line may be copying the same save.
+fn staging_file(target: &Path) -> PathBuf {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let mut name = target.as_os_str().to_owned();
+    name.push(format!(".{}-{nanos}.tmp", std::process::id()));
+    PathBuf::from(name)
 }
 
 /// Through `tmp`, so that a copy cut short never takes the place of `target`.
@@ -125,18 +133,27 @@ fn copy_as_seen(src: &Path, target: &Path, tmp: &Path, seen: &SeenFile) -> std::
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
+    fs::File::create_new(tmp)?; // fails rather than take over the file of another copy
     let copied = copy_unchanged(src, tmp, seen)
         .and_then(|is_whole| if is_whole { fs::rename(tmp, target).map(|_| true) } else { Ok(false) });
     if !matches!(copied, Ok(true)) {
-        let _ = fs::remove_file(tmp); // may not be there; the next copy writes over it
+        let _ = fs::remove_file(tmp); // no save is read under that name
     }
     copied
 }
 
 /// Whether `tmp` now holds the file as it was `seen`: a game may replace it meanwhile.
 fn copy_unchanged(src: &Path, tmp: &Path, seen: &SeenFile) -> std::io::Result<bool> {
-    let copied = fs::copy(src, tmp)?;
-    Ok(copied == seen.size && seen.is_still(src)?)
+    match fs::copy(src, tmp) {
+        Ok(copied) => Ok(copied == seen.size && seen.is_still(src)?),
+        Err(e) if is_in_use(&e) || !seen.is_still(src)? => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Windows' sharing and lock violations: another program, the game maybe, holds the file.
+fn is_in_use(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
 #[tauri::command]
@@ -609,7 +626,7 @@ mod write_tests {
         let (_, base) = app_data("copy", |base| base.join("backups"));
         let src = base.join("game").join("Save1.ess");
         let copy = base.join("backups").join("Brynja_0A1B2C3D").join("Save1.ess");
-        let tmp = base.join("backups").join("Brynja_0A1B2C3D").join("Save1.ess.tmp");
+        let tmp = staging_file(&copy);
         fs::write(&src, "first save").unwrap();
         let first = seen(&src);
         assert!(copy_as_seen(&src, &copy, &tmp, &first).unwrap());
@@ -622,7 +639,12 @@ mod write_tests {
         // The same, found once the copy is made.
         assert!(!copy_unchanged(&src, &tmp, &first).unwrap());
 
-        // One cut short, and what an interrupted copy left beside it, are replaced.
+        // The file of another copy under way is left to it.
+        assert!(copy_as_seen(&src, &copy, &tmp, &seen(&src)).is_err());
+        assert!(tmp.exists());
+        fs::remove_file(&tmp).unwrap();
+
+        // One cut short is replaced.
         fs::write(&copy, "the sa").unwrap();
         assert!(copy_as_seen(&src, &copy, &tmp, &seen(&src)).unwrap());
         assert_eq!(fs::read_to_string(&copy).unwrap(), "the save that follows");
@@ -633,9 +655,41 @@ mod write_tests {
         older.mtime_ms -= 1.0;
         assert!(!copy_as_seen(&src, &copy, &tmp, &older).unwrap());
 
+        // Gone before the copy, then as it is made.
+        let last = seen(&src);
         fs::remove_file(&src).unwrap();
-        assert!(!copy_as_seen(&src, &copy, &tmp, &older).unwrap());
+        assert!(!copy_as_seen(&src, &copy, &tmp, &last).unwrap());
+        assert!(!copy_unchanged(&src, &tmp, &last).unwrap());
         assert!(copy.exists() && !tmp.exists());
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_is_an_error() {
+        let (_, base) = app_data("unwritable", |base| base.join("backups"));
+        let src = base.join("game").join("Save1.ess");
+        fs::write(&src, "a save").unwrap();
+        // A file where the folder should be, then no folder at all.
+        fs::write(base.join("backups"), "").unwrap();
+        let copy = base.join("backups").join("Save1.ess");
+        assert!(copy_as_seen(&src, &copy, &staging_file(&copy), &seen(&src)).is_err());
+        assert!(copy_unchanged(&src, &base.join("nowhere").join("Save1.ess"), &seen(&src)).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_the_game_holds_waits_for_the_next_backup() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_, base) = app_data("held", |base| base.join("backups"));
+        let src = base.join("game").join("Save1.ess");
+        let copy = base.join("backups").join("Save1.ess");
+        let tmp = staging_file(&copy);
+        fs::write(&src, "a save").unwrap();
+        let listed = seen(&src);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&src).unwrap();
+        assert!(!copy_as_seen(&src, &copy, &tmp, &listed).unwrap());
+        assert!(!copy.exists() && !tmp.exists());
+        drop(held);
+        assert!(copy_as_seen(&src, &copy, &tmp, &listed).unwrap());
     }
 
     #[test]
