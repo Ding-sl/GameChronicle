@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isSwitchOn, SWITCH_OFF, SWITCH_ON } from "../core/gameSettings";
 import type { Io } from "../core/io";
 import type { GameModule } from "../core/types";
 import { GameDataTransfer } from "./GameDataTransfer";
@@ -21,7 +22,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** Settings that belong to one game (updates, folders), apart from the app-wide settings. */
+/** Settings that belong to one game (updates, options, folders), apart from the app-wide settings. */
 export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
@@ -29,6 +30,8 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const switches = game.settingFields.filter((field) => field.kind === "switch");
+  const folders = game.settingFields.filter((field) => field.kind !== "switch");
 
   // Announce the new screen and start keyboard navigation from its top.
   useEffect(() => heading.current?.focus(), []);
@@ -64,9 +67,31 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
         </div>
       </fieldset>
 
+      {switches.length > 0 && (
+        <div className="card">
+          {switches.map((field) => {
+            const helpId = `${game.id}-${field.key}-help`;
+            return (
+              <div key={field.key} className="field">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isSwitchOn(draft[field.key], field.defaultValue)}
+                    onChange={(e) => setDraft({ ...draft, [field.key]: e.target.checked ? SWITCH_ON : SWITCH_OFF })}
+                    aria-describedby={helpId}
+                  />{" "}
+                  {field.label[language]}
+                </label>
+                <span className="muted" id={helpId}>{field.help[language]}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="card">
         <p className="muted">{t.gameSettings.intro}</p>
-        {game.settingFields.map((field) => {
+        {folders.map((field) => {
           const inputId = `${game.id}-${field.key}`;
           const defaultText = field.defaultDescription?.[language] ?? field.defaultValue;
           return (
