@@ -1,5 +1,5 @@
 /**
- * Minimal reader for Skyrim SE plugins (.esm/.esp/.esl): header, masters, and the records
+ * Minimal reader for plugins (.esm/.esp/.esl): header, masters, and the records
  * the plugin itself defines.
  *
  * Record: char[4] type, u32 data size, u32 flags, u32 form id, 8 bytes of version info,
@@ -8,9 +8,9 @@
  * gives the u32 size of the next one.
  */
 import { inflate } from "../zlib";
-import { decodeText } from "./saveFile";
+import { decodeText } from "./strings";
 
-const HEADER_SIZE = 24;
+export const RECORD_HEADER_SIZE = 24;
 const FLAG_LOCALIZED = 0x80;
 const FLAG_COMPRESSED = 0x40000;
 const OBJECT_MASK = 0xffffff;
@@ -35,7 +35,8 @@ export interface Plugin {
   ownRecords: Map<number, number>;
 }
 
-const ascii = (bytes: Uint8Array, start: number) =>
+/** The four letters at the start of a record, a group or a subrecord. */
+export const typeAt = (bytes: Uint8Array, start: number) =>
   String.fromCharCode(bytes[start], bytes[start + 1], bytes[start + 2], bytes[start + 3]);
 
 export function parseSubrecords(data: Uint8Array): Subrecord[] {
@@ -44,7 +45,7 @@ export function parseSubrecords(data: Uint8Array): Subrecord[] {
   let p = 0;
   let nextSize: number | null = null;
   while (p + 6 <= data.length) {
-    const type = ascii(data, p);
+    const type = typeAt(data, p);
     let size = view.getUint16(p + 4, true);
     if (type === "XXXX") {
       nextSize = view.getUint32(p + 6, true);
@@ -67,55 +68,72 @@ export function zstring(data: Uint8Array): string {
   return decodeText(data.subarray(0, end < 0 ? data.length : end));
 }
 
-export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
+export interface PluginHeader {
+  flags: number;
+  masters: string[];
+  isLocalized: boolean;
+  /** Bytes the header takes: the plugin's groups follow. */
+  size: number;
+}
+
+export function parsePluginHeader(name: string, bytes: Uint8Array): PluginHeader {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (ascii(bytes, 0) !== "TES4") throw new Error(`${name} is not a plugin`);
-  const headerData = view.getUint32(4, true);
+  if (typeAt(bytes, 0) !== "TES4") throw new Error(`${name} is not a plugin`);
+  const size = RECORD_HEADER_SIZE + view.getUint32(4, true);
   const flags = view.getUint32(8, true);
-  const masters = parseSubrecords(bytes.subarray(HEADER_SIZE, HEADER_SIZE + headerData))
+  const masters = parseSubrecords(bytes.subarray(RECORD_HEADER_SIZE, size))
     .filter((s) => s.type === "MAST")
     .map((s) => zstring(s.data));
+  return { flags, masters, isLocalized: (flags & FLAG_LOCALIZED) !== 0, size };
+}
+
+export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const { masters, isLocalized, size: headerSize } = parsePluginHeader(name, bytes);
 
   // A record is the plugin's own when the index byte of its form id is not one of its
   // masters (the engine maps any higher index to the plugin itself).
   const ownRecords = new Map<number, number>();
-  const stack: [number, number][] = [[HEADER_SIZE + headerData, bytes.length]];
+  const stack: [number, number][] = [[headerSize, bytes.length]];
   while (stack.length > 0) {
     let [p, end] = stack.pop()!;
-    while (p + HEADER_SIZE <= end) {
+    while (p + RECORD_HEADER_SIZE <= end) {
       const size = view.getUint32(p + 4, true);
-      if (ascii(bytes, p) === "GRUP") {
+      if (typeAt(bytes, p) === "GRUP") {
         // A group's size counts its own header; a smaller one would never move on.
-        if (size < HEADER_SIZE) throw new Error(`${name}: malformed group at ${p}`);
-        stack.push([p + HEADER_SIZE, p + size]);
+        if (size < RECORD_HEADER_SIZE) throw new Error(`${name}: malformed group at ${p}`);
+        stack.push([p + RECORD_HEADER_SIZE, p + size]);
         p += size;
         continue;
       }
       const formId = view.getUint32(p + 12, true);
       if (formId >>> 24 >= masters.length) ownRecords.set(formId & OBJECT_MASK, p);
-      p += HEADER_SIZE + size;
+      p += RECORD_HEADER_SIZE + size;
     }
   }
-  return { name, masters, isLocalized: (flags & FLAG_LOCALIZED) !== 0, bytes, ownRecords };
+  return { name, masters, isLocalized, bytes, ownRecords };
 }
 
 /** Type of a record the plugin defines ("CELL"…), without reading it; null if absent. */
 export function ownRecordType(plugin: Plugin, objectId: number): string | null {
   const p = plugin.ownRecords.get(objectId);
-  return p === undefined ? null : ascii(plugin.bytes, p);
+  return p === undefined ? null : typeAt(plugin.bytes, p);
 }
 
 export async function readRecord(plugin: Plugin, objectId: number): Promise<PluginRecord | null> {
   const p = plugin.ownRecords.get(objectId);
-  if (p === undefined) return null;
-  const { bytes } = plugin;
+  return p === undefined ? null : readRecordAt(plugin.bytes, p);
+}
+
+/** The record that starts at `p`. */
+export async function readRecordAt(bytes: Uint8Array, p: number): Promise<PluginRecord> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const size = view.getUint32(p + 4, true);
   const flags = view.getUint32(p + 8, true);
-  let data = bytes.subarray(p + HEADER_SIZE, p + HEADER_SIZE + size);
+  let data = bytes.subarray(p + RECORD_HEADER_SIZE, p + RECORD_HEADER_SIZE + size);
   // Compressed records: u32 uncompressed size, then a zlib stream.
   if (flags & FLAG_COMPRESSED) data = await inflate(data.subarray(4));
-  return { type: ascii(bytes, p), subrecords: parseSubrecords(data) };
+  return { type: typeAt(bytes, p), subrecords: parseSubrecords(data) };
 }
 
 /** Plugin and object id a form id stored inside `plugin` points to. */

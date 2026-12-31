@@ -12,10 +12,12 @@
 import { joinPath, type Io } from "../../io";
 import { sha256 } from "../../store";
 import type { DialogueEntry } from "../../types";
+import { formOfRefId, keyOf, REF_FORM_TABLE, type FormKey, type FormTables } from "../bethesda/forms";
+import { originOf, ownRecordType, parsePlugin, readRecord, zstring, type Plugin, type PluginRecord } from "../bethesda/plugin";
+import { parseStrings } from "../bethesda/strings";
 import { findSteamGame } from "../steam";
-import { originOf, ownRecordType, parsePlugin, readRecord, zstring, type Plugin, type PluginRecord } from "./plugin";
-import { parseSaveTables, type SaveTables } from "./saveFile";
-import { parseStrings, readBsaFile } from "./strings";
+import { readBsaFile } from "./bsa";
+import { parseSaveTables } from "./saveFile";
 import { warn } from "../../warnings";
 
 export interface NameSources {
@@ -25,11 +27,6 @@ export interface NameSources {
   language: string;
   /** Latest .ess of the character; needed for references to forms added by mods. */
   savePath?: string;
-}
-
-export interface FormKey {
-  plugin: string;
-  objectId: number;
 }
 
 interface NamesCache {
@@ -51,38 +48,14 @@ const PLACE_TYPES = new Set(["CELL", "WRLD"]);
 export const UNNAMED_PLACE = "???";
 /** DSD entry type of quest objective texts; their "index" is the objective's. */
 const OBJECTIVE_TYPE = "QUST NNAM";
-const REF_FORM_TABLE = 0;
-const REF_FIRST_PLUGIN = 1;
-const LIGHT_INDEX = 0xfe;
-const CREATED_INDEX = 0xff;
 /** References, templates: how many records to follow before giving up. */
 const MAX_DEPTH = 4;
 
-export const keyOf = ({ plugin, objectId }: FormKey) => `${plugin.toLowerCase()}|${objectId.toString(16)}`;
-
 /** Plugin and object id a RefID ("42BF9E") points to; null for created or unknown forms. */
-export function refIdToForm(refId: string, tables?: SaveTables): FormKey | null {
+export function refIdToForm(refId: string, tables?: FormTables): FormKey | null {
   const value = parseInt(refId, 16);
   if (refId.length !== 6 || Number.isNaN(value)) return null;
-  return formOfRefId(value, tables);
-}
-
-/** Same as refIdToForm, from the 24-bit value. */
-export function formOfRefId(value: number, tables?: SaveTables): FormKey | null {
-  const kind = value >>> 22;
-  const payload = value & 0x3fffff;
-  if (kind === REF_FIRST_PLUGIN) return { plugin: tables?.plugins[0] ?? FIRST_PLUGIN, objectId: payload };
-  if (kind !== REF_FORM_TABLE || !tables || payload === 0) return null;
-  const formId = tables.formIds[payload - 1];
-  if (formId === undefined) return null;
-  const index = formId >>> 24;
-  if (index === CREATED_INDEX) return null;
-  if (index === LIGHT_INDEX) {
-    const plugin = tables.lightPlugins[(formId >>> 12) & 0xfff];
-    return plugin ? { plugin, objectId: formId & 0xfff } : null;
-  }
-  const plugin = tables.plugins[index];
-  return plugin ? { plugin, objectId: formId & 0xffffff } : null;
+  return formOfRefId(value, tables, FIRST_PLUGIN);
 }
 
 /** Reads plugins, strings and translations on demand, each at most once. */
@@ -393,7 +366,7 @@ export async function resolveDialogueNames(io: Io, sources: NameSources, entries
   const names = await GameNames.open(io, sources);
   if (!names) return;
   const needsTables = [...refs].some((ref) => parseInt(ref, 16) >>> 22 === REF_FORM_TABLE);
-  let tables: SaveTables | undefined;
+  let tables: FormTables | undefined;
   if (needsTables && sources.savePath) {
     try {
       tables = parseSaveTables(await io.readBytes(sources.savePath));

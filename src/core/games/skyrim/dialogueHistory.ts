@@ -6,7 +6,7 @@
  *          lines: [{ line, wav }] }  — player lines have an empty wav.
  */
 import type { DialogueEntry, DialogueLine } from "../../types";
-import { decodeText } from "./saveFile";
+import { decodeText } from "../bethesda/strings";
 
 interface RawLine {
   line: string;

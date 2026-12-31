@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { DialogueEntry } from "../src/core/types";
+import { parsePlugin, readRecord } from "../src/core/games/bethesda/plugin";
+import { parseStrings } from "../src/core/games/bethesda/strings";
+import { readBsaFile } from "../src/core/games/skyrim/bsa";
 import { decodeLz4Block, decodeLz4Frame } from "../src/core/games/skyrim/compression";
 import { GameNames, refIdToForm, resolveDialogueNames } from "../src/core/games/skyrim/names";
-import { parsePlugin, readRecord } from "../src/core/games/skyrim/plugin";
 import { parseSaveTables } from "../src/core/games/skyrim/saveFile";
-import { parseStrings, readBsaFile } from "../src/core/games/skyrim/strings";
 import { bsa, compressed, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, text, u32, zstr } from "./skyrimFixtures";
 
 describe("LZ4", () => {

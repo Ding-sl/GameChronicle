@@ -8,9 +8,10 @@
  */
 import type { Io } from "../../io";
 import type { Quest, QuestStatus } from "../../types";
-import { changeForms, readVsval } from "./changeForms";
-import { formOfRefId, type GameNames } from "./names";
-import { readCachedSaves } from "./saveCache";
+import { formOfRefId, readVsval } from "../bethesda/forms";
+import { readCachedSaves } from "../bethesda/saveCache";
+import { changeForms } from "./changeForms";
+import type { GameNames } from "./names";
 import { parseSaveTables } from "./saveFile";
 
 const CHANGE_FORM_QUEST = 8;

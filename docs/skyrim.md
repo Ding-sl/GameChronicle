@@ -81,9 +81,9 @@ game rotates or the user deletes saves.
 
 ## Real names
 
-Code: `names.ts` (resolution and cache), `plugin.ts`, `strings.ts`, `compression.ts`,
-`parseSaveTables` in `saveFile.ts`. Runs inside `loadCharacter`; any failure leaves the
-transcript as Dialogue History recorded it.
+Code: `names.ts` (resolution and cache), `bsa.ts`, `compression.ts`, `parseSaveTables` in
+`saveFile.ts`, and the readers in `../bethesda/` (`plugin.ts`, `strings.ts`, `forms.ts`).
+Runs inside `loadCharacter`; any failure leaves the transcript as Dialogue History recorded it.
 
 ### RefIDs
 
