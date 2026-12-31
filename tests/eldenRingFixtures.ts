@@ -9,6 +9,9 @@ const LIST_AT = 0x300 + 10 * PART_SIZE;
 /** Where the slot of the first character begins, checksum included. */
 export const FIRST_SLOT_AT = 0x300;
 export const LIST_CHECKSUM_AT = LIST_AT;
+/** The part the game encrypts, never read: only its place and its size matter. */
+const ENCRYPTED_AT = LIST_AT + 0x10 + LIST_SIZE;
+const ENCRYPTED_SIZE = 0x40;
 
 export interface SlotFixture {
   name?: string;
@@ -91,9 +94,9 @@ export function slotBytes(fixture: SlotFixture): Uint8Array {
   return bytes;
 }
 
-/** The save of an account; `slots` by number. The part the game encrypts is left out. */
+/** The save of an account; `slots` by number. */
 export function saveFile(slots: Record<number, SlotFixture>, account = 4242): Uint8Array {
-  const file = new Uint8Array(LIST_AT + 0x10 + LIST_SIZE);
+  const file = new Uint8Array(ENCRYPTED_AT + ENCRYPTED_SIZE);
   const view = new DataView(file.buffer);
   file.set([0x42, 0x4e, 0x44, 0x34]);
   view.setUint32(0x0c, 12, true);
@@ -104,7 +107,9 @@ export function saveFile(slots: Record<number, SlotFixture>, account = 4242): Ui
     view.setUint32(entry + 8, i < 10 ? PART_SIZE : 0x10 + LIST_SIZE, true);
     view.setUint32(entry + 16, FIRST_SLOT_AT + i * PART_SIZE, true);
   }
-  const list = file.subarray(LIST_AT + 0x10);
+  view.setUint32(0x40 + 11 * 0x20 + 8, ENCRYPTED_SIZE, true);
+  view.setUint32(0x40 + 11 * 0x20 + 16, ENCRYPTED_AT, true);
+  const list = file.subarray(LIST_AT + 0x10, ENCRYPTED_AT);
   const listView = new DataView(file.buffer, LIST_AT + 0x10);
   listView.setUint32(4, account, true);
   listView.setUint32(8, 0x01100001, true);

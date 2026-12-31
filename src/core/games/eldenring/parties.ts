@@ -34,14 +34,23 @@ export interface FoundState {
   playtimeSec: number;
   /** When the file was written, in whole seconds. */
   savedAtSec: number;
+  /** The file is the one the game goes on from: neither a copy nor the state before. */
+  isCurrent: boolean;
   state: SlotState;
+}
+
+interface Place {
+  account: number;
+  slot: number;
 }
 
 /** A state of a character, whatever the number of files it is in. */
 export interface CharacterState {
   /** One for each content found at the same playtime. */
   digests: string[];
-  places: { account: number; slot: number }[];
+  places: Place[];
+  /** Those of them where the game has this state now. */
+  currentPlaces: Place[];
   playtimeSec: number;
   /** Date of the oldest file that has it: the character was last played then, or before. */
   savedAtSec: number;
@@ -63,7 +72,7 @@ export interface Partie {
   cycle: number;
   /** Oldest first. */
   states: CharacterState[];
-  /** The run just before, when it is known. */
+  /** The run just before; missing when no save of it is known, even if one of an earlier run is. */
   before?: Partie;
   /** A New Game+ follows. */
   isFinished: boolean;
@@ -80,13 +89,15 @@ export interface PartiePoint {
   isRest?: boolean;
 }
 
-const lastOf = <T>(items: readonly T[]): T => items[items.length - 1];
+export const lastOf = <T>(items: readonly T[]): T => items[items.length - 1];
 const byDate = (a: CharacterState, b: CharacterState) => a.savedAtSec - b.savedAtSec || a.playtimeSec - b.playtimeSec;
 
 function sharedRegions(a: SlotState, b: SlotState): number {
   const different = a.regions.findIndex((region, i) => region !== b.regions[i]);
   return different < 0 ? a.regions.length : different;
 }
+
+const isShared = (a: Place[], b: Place[]) => a.some((p) => b.some((q) => p.account === q.account && p.slot === q.slot));
 
 const isSamePerson = (a: SlotState, b: SlotState) => a.name === b.name && a.classId === b.classId;
 
@@ -101,8 +112,7 @@ function isOfLineage(next: CharacterState, { states }: Lineage): boolean {
   if (states.some((s) => sharedRegions(s.state, next.state) >= SAME_JOURNEY_REGIONS)) return true;
   // Too little played to be sure from the regions alone: the slot must be the same, and the time go on.
   const last = lastOf(states);
-  const isSameSlot = last.places.some((p) => next.places.some((q) => p.account === q.account && p.slot === q.slot));
-  if (!isSameSlot) return false;
+  if (!isShared(last.places, next.places)) return false;
   return isAncestor(last, next) || (next.state.cycle > last.state.cycle && next.playtimeSec >= last.playtimeSec);
 }
 
@@ -116,9 +126,17 @@ function distinctStates(found: FoundState[], kind: SaveKind): CharacterState[] {
   const states = new Map<string, CharacterState>();
   for (const f of found.filter((other) => other.kind === kind && !ofGame.has(keyOf(other)))) {
     const place = { account: f.account, slot: f.slot };
-    const known = states.get(keyOf(f));
-    if (known) known.places.push(place);
-    else states.set(keyOf(f), { digests: [f.digest], places: [place], playtimeSec: f.playtimeSec, savedAtSec: oldest.get(keyOf(f))!, state: f.state });
+    const state = states.get(keyOf(f)) ?? {
+      digests: [f.digest],
+      places: [],
+      currentPlaces: [],
+      playtimeSec: f.playtimeSec,
+      savedAtSec: oldest.get(keyOf(f))!,
+      state: f.state,
+    };
+    state.places.push(place);
+    if (f.isCurrent) state.currentPlaces.push(place);
+    states.set(keyOf(f), state);
   }
   return [...states.values()].sort(byDate);
 }
@@ -132,6 +150,7 @@ function addState(lineage: Lineage, next: CharacterState): void {
   }
   same.digests.push(...next.digests);
   same.places.push(...next.places);
+  same.currentPlaces.push(...next.currentPlaces);
   same.state = next.state;
 }
 
@@ -154,10 +173,23 @@ export function lineagesOf(found: FoundState[]): Lineage[] {
   });
 }
 
+/**
+ * An earlier state the player brought back and has not played since: the slot that had the last one
+ * has it again, whatever the dates, and the last one is nowhere in the game any more.
+ */
+function restoredState({ states }: Lineage): CharacterState | undefined {
+  const last = lastOf(states);
+  if (last.currentPlaces.length > 0) return undefined;
+  return states.filter((s) => isShared(s.currentPlaces, last.places)).pop();
+}
+
 export function partiesOf(lineages: Lineage[]): Partie[] {
-  return lineages.flatMap(({ id, kind, states }) => {
+  return lineages.flatMap((lineage) => {
+    const { id, kind, states } = lineage;
     const cycles = [...new Set(states.map((s) => s.state.cycle))].sort((a, b) => a - b);
-    const parties: Partie[] = [];
+    const restored = restoredState(lineage);
+    // Up to their last state, even when the player went back: a later run was made from there.
+    const runs: Partie[] = [];
     for (const cycle of cycles) {
       const later = states.filter((s) => s.state.cycle > cycle);
       // The time goes on from one run to the next: a state further than those that followed was given up.
@@ -165,17 +197,20 @@ export function partiesOf(lineages: Lineage[]): Partie[] {
       const own = states.filter((s) => s.state.cycle === cycle);
       const kept = own.filter(isKept);
       const known = kept.length > 0 ? kept : own;
-      parties.push({
+      runs.push({
         id: cycle > 0 ? `${id}-ng${cycle}` : id,
         kind,
         cycle,
         states: known,
-        before: lastOf(parties),
+        before: runs.find((r) => r.cycle === cycle - 1),
         // Unless the player came back to it since, by loading an earlier save.
         isFinished: later.some((l) => l.savedAtSec >= lastOf(known).savedAtSec),
       });
     }
-    return parties;
+    return runs.map((run) => {
+      const at = restored ? run.states.indexOf(restored) : -1;
+      return at < 0 ? run : { ...run, states: run.states.slice(0, at + 1), isFinished: false };
+    });
   });
 }
 

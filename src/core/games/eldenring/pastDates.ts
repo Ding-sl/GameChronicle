@@ -118,12 +118,23 @@ interface Candidate {
   shownIn?: CharacterState;
 }
 
+/**
+ * Whether what was done at that moment may be in none of the states: a New Game+ began between the
+ * two around it, or an earlier save was brought back.
+ */
+const mayHaveLost = (states: CharacterState[], atSec: number) =>
+  states.some((next, i) => {
+    const before = states[i - 1];
+    if (!before || atSec <= before.savedAtSec || atSec > next.savedAtSec) return false;
+    return next.state.cycle > before.state.cycle || next.playtimeSec < before.playtimeSec;
+  });
+
 /** `ancestors`: states the character had in another kind of save, before this one. */
 function candidateOf(lineage: Lineage, ancestors: CharacterState[], flag: number, atSec: number): Candidate | null {
   const hasBoss = (s: CharacterState) => s.state.flags.has(flag);
   // In a New Game+, bosses beaten in the runs before may be gone from the save.
   if (lineage.states[0].state.cycle > 0) return { lineage };
-  if (!lineage.states.some(hasBoss)) return null;
+  if (!lineage.states.some(hasBoss)) return mayHaveLost(lineage.states, atSec) ? { lineage } : null;
   const ofFirstRun = lineage.states.filter((s) => s.state.cycle === 0);
   const chain = chainOf(ofFirstRun);
   const known = [...ancestors, ...chain];

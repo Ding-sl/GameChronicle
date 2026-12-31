@@ -20,6 +20,8 @@ const SLOT_SIZE = 0x280000;
 const LIST_SIZE = 0x60000;
 const slotAt = (slot: number) => HEADER_SIZE + slot * (MD5_SIZE + SLOT_SIZE);
 const LIST_AT = slotAt(SLOT_COUNT);
+const ENCRYPTED_PART = SLOT_COUNT + 1;
+const ENCRYPTED_AT = LIST_AT + MD5_SIZE + LIST_SIZE;
 
 /** In the list of characters. */
 const STEAM_ID_AT = 4;
@@ -204,17 +206,23 @@ function itemId(handle: number, idOfHandle: Map<number, number>): number | undef
   return idOfHandle.get(handle);
 }
 
-/** The parts of the file are where every version of the game puts them. */
-function checkHeader(header: Uint8Array): void {
+/**
+ * The parts of the file are where every version of the game puts them, and `fileSize` holds them
+ * all: the last one, which is not read, is part of a whole save.
+ */
+function checkHeader(header: Uint8Array, fileSize: number): void {
   check(header.length === HEADER_SIZE, "file too short");
   const view = viewOf(header);
   check(String.fromCharCode(...header.subarray(0, 4)) === "BND4", "not a save");
   check(view.getUint32(0x0c, true) === ENTRY_COUNT, "unexpected number of parts");
+  const sizeOf = (part: number) => view.getUint32(ENTRIES_AT + part * ENTRY_SIZE + 8, true);
+  const placeOf = (part: number) => view.getUint32(ENTRIES_AT + part * ENTRY_SIZE + 16, true);
   for (let i = 0; i <= SLOT_COUNT; i++) {
-    const entry = ENTRIES_AT + i * ENTRY_SIZE;
     const size = MD5_SIZE + (i < SLOT_COUNT ? SLOT_SIZE : LIST_SIZE);
-    check(view.getUint32(entry + 8, true) === size && view.getUint32(entry + 16, true) === slotAt(i), "unexpected layout");
+    check(sizeOf(i) === size && placeOf(i) === slotAt(i), "unexpected layout");
   }
+  check(placeOf(ENCRYPTED_PART) === ENCRYPTED_AT, "unexpected layout");
+  check(fileSize >= ENCRYPTED_AT + sizeOf(ENCRYPTED_PART), "file too short");
 }
 
 /** A part of the file, whose checksum must be right. */
@@ -231,25 +239,24 @@ async function readPart(io: Io, path: string, at: number, size: number): Promise
 export type KnownStates = Map<string, SlotState>;
 
 async function readSlot(io: Io, path: string, slot: number, known: KnownStates): Promise<Pick<FileSlot, "digest" | "state" | "error">> {
-  const digest = toHex(await io.readBytes(path, MD5_SIZE, slotAt(slot)));
-  const seen = known.get(digest);
-  if (seen) return { digest, state: seen };
-  const part = await readPart(io, path, slotAt(slot), SLOT_SIZE);
+  // Read even when its state is known: the checksum alone does not tell that this file still holds it.
+  const { digest, bytes } = await readPart(io, path, slotAt(slot), SLOT_SIZE);
   try {
-    const state = readSlotState(part.bytes);
-    known.set(part.digest, state);
-    return { digest: part.digest, state };
+    const state = known.get(digest) ?? readSlotState(bytes);
+    known.set(digest, state);
+    return { digest, state };
   } catch (error) {
-    return { digest: part.digest, error };
+    return { digest, error };
   }
 }
 
 /**
- * Fails when the file is damaged, of another kind, or replaced by the game meanwhile. A slot
- * whose checksum is right and that is not understood only leaves its own character out.
+ * `fileSize` is the one its folder gives. Fails when the file is damaged, cut short, of another
+ * kind, or replaced by the game meanwhile. A slot whose checksum is right and that is not understood
+ * only leaves its own character out.
  */
-export async function readSaveFile(io: Io, path: string, known: KnownStates): Promise<SaveFile> {
-  checkHeader(await io.readBytes(path, HEADER_SIZE));
+export async function readSaveFile(io: Io, path: string, fileSize: number, known: KnownStates): Promise<SaveFile> {
+  checkHeader(await io.readBytes(path, HEADER_SIZE), fileSize);
   const list = await readPart(io, path, LIST_AT, LIST_SIZE);
   const view = viewOf(list.bytes);
   const slots: FileSlot[] = [];

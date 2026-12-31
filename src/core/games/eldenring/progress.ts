@@ -6,7 +6,7 @@ import { MIN_EPISODE_PLAYTIME_SEC } from "../../timeline";
 import type { Language } from "../../language";
 import type { ProgressItem } from "../../types";
 import { areaOfRegion, localName } from "./names";
-import { chainOf, type CharacterState, type Partie, type PartiePoint } from "./parties";
+import { chainOf, lastOf, type CharacterState, type Partie, type PartiePoint } from "./parties";
 import type { SlotState } from "./saveFile";
 import { BOSSES } from "./tables/bosses";
 import { GRACES } from "./tables/graces";
@@ -32,7 +32,17 @@ const ITEM_BY_ID = new Map<number, { kind: ItemKind; name: string }>(
 /** A weapon's number also says its affinity and its upgrade: one in ten thousand is its own. */
 const WEAPON_VARIANTS = 10_000;
 const FIRST_NOT_WEAPON = 0x10000000;
-const itemOf = (id: number) => ITEM_BY_ID.get(id < FIRST_NOT_WEAPON ? id - (id % WEAPON_VARIANTS) : id);
+/** Spirit ashes are a thousand apart, each followed by its upgrades. */
+const FIRST_GOODS = 0x40000000;
+const SPIRIT_ASHES_VARIANTS = 1000;
+const MAX_SPIRIT_ASHES_UPGRADE = 10;
+
+function itemOf(id: number): { kind: ItemKind; name: string } | undefined {
+  if (id < FIRST_NOT_WEAPON) return ITEM_BY_ID.get(id - (id % WEAPON_VARIANTS));
+  const upgrade = (id - FIRST_GOODS) % SPIRIT_ASHES_VARIANTS;
+  const base = upgrade > 0 && upgrade <= MAX_SPIRIT_ASHES_UPGRADE ? ITEM_BY_ID.get(id - upgrade) : undefined;
+  return base?.kind === "spiritAshes" ? base : ITEM_BY_ID.get(id);
+}
 
 const slug = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, "-");
 
@@ -106,8 +116,6 @@ function carriedIds(states: CharacterState[], before: Partie | undefined, langua
   return new Set([...atEnd.keys()].filter((id) => atStart.has(id) && !takenBack.some((kind) => id.startsWith(kind))));
 }
 
-const lastOf = <T>(items: readonly T[]): T => items[items.length - 1];
-
 function deathItems(deaths: number, isWholeStory: boolean): ProgressItem[] {
   if (deaths <= 0) return [];
   return [{ id: `deaths-${deaths}`, text: `Deaths of the character since ${isWholeStory ? "the beginning" : "the start of this New Game+"}: ${deaths} in all` }];
@@ -115,7 +123,7 @@ function deathItems(deaths: number, isWholeStory: boolean): ProgressItem[] {
 
 const START_UNKNOWN: ProgressItem = {
   id: "start-unknown",
-  text: "This New Game+ follows a run of which no save is known: part of what is listed, and of the deaths, may come from that earlier run",
+  text: "No save of the run just before this New Game+ is known: part of what is listed, of the deaths and of the playtime may come from an earlier run",
 };
 const FINISHED: ProgressItem = {
   id: "finished",
@@ -132,7 +140,7 @@ export function progressByPoint({ states, before, cycle, isFinished }: Partie, p
   const carried = carriedIds(states, before, language);
   const deathsBefore = before ? lastOf(before.states).state.deaths : 0;
   const endSec = lastOf(states).playtimeSec;
-  const isStartUnknown = cycle > 0 && before?.cycle !== cycle - 1;
+  const isStartUnknown = cycle > 0 && !before;
 
   const itemsOf = (from: CharacterState): ProgressItem[] => {
     const known = facts.get(from)?.values() ?? factsOf(from.state, language);

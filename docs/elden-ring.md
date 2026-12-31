@@ -51,13 +51,14 @@ matter (`readSlotState` in `saveFile.ts`):
 - the event flags: one bit each, by blocks of a thousand flags, 125 bytes per block, highest bit
   first. The order of the blocks is not that of their numbers: `tables/flagBlocks.ts` gives it.
 
-A save is refused when an MD5 is wrong, when a part is not at its place, or when the game replaces
-it meanwhile. A slot whose MD5 is right must also agree with the list (name, level) and with what is known
-of the flags: exactly one of flags 50 to 58 is set, 6001 is, 6000 is not. If not, the game's format has
-changed: this character is left out, and the others are read.
+A save is refused when it is cut short, the encrypted part included, when an MD5 is wrong, when a part
+is not at its place, or when the game replaces it meanwhile. A slot whose MD5 is right must also agree
+with the list (name, level) and with what is known of the flags: exactly one of flags 50 to 58 is set,
+6001 is, 6000 is not. If not, the game's format has changed: this character is left out, and the others
+are read.
 
-A character nobody plays keeps the same MD5 from one save to the next: each is read once,
-however many files hold it.
+A character nobody plays keeps the same MD5 from one save to the next. Its content is interpreted once,
+but the MD5 is checked in every file: the one written in a file does not prove that what follows is whole.
 
 ## Parties
 
@@ -77,8 +78,10 @@ Otherwise it is another character, `sl2-<n>-2`.
 - **New Game+.** Flags 50 to 58 count the runs; each New Game+ is another partie, `sl2-<n>-ng1`. What
   was there at the end of the run before and is still there in the first state of the new one is not
   told again; for bosses, graces and regions, only if none of them is gone, since that would mean the
-  game took them back. Playtime and deaths are counted from the end of the run before. **No save in New
-  Game+ has been seen yet**: this follows the format, and is not checked.
+  game took them back. Playtime and deaths are counted from the end of the run before. Only the run
+  just before counts: when no save of it is known, even if one of an earlier run is, the
+  first episode says that part of what it lists, of the deaths and of the playtime may come from an
+  earlier run. **No save in New Game+ has been seen yet**: this follows the format, and is not checked.
 
 ## Timeline
 
@@ -89,6 +92,10 @@ through the few states kept beside the save.
   before when another one was played since.
 - The first state tells everything before it as a prologue, except what follows.
 - An item seen once stays known: sold and found again, it is not told twice.
+- When the player brings an earlier save back, its state keeps its first date, and the partie ends there
+  as long as it is not played further: the last state is in none of the game's current files, and
+  its slot holds the earlier one. Episodes up to there do not change. Once played further, a state
+  with more playtime than a later one is given up.
 
 ### The past
 
@@ -98,7 +105,9 @@ Steam keeps when each achievement was unlocked, in
 achievement is unlocked once per account, whichever character does it, so a date is used only when a
 single known character can have it: the boss is beaten in its save, not before that date,
 and still not in a state saved after it. A character first known in New Game+ leaves a doubt on every
-date. Achievements unlocked within a minute of each other are ignored: the game gave them afterwards.
+date. So does one that does not have the boss, for a date between two of its states where a New Game+
+began or an earlier save was brought back: it may have beaten the boss and lost the trace of it.
+Achievements unlocked within a minute of each other are ignored: the game gave them afterwards.
 
 These dates make episodes that tell the bosses only, without level nor playtime, a new one after three
 hours without a victory. Those too close to a save are told with it. The other facts have no
@@ -114,8 +123,12 @@ past is told in one episode.
 A copy is the whole file, `<backupRoot>\<sl2, co2 or err>\<seconds>-<content>.<extension>`,
 `<seconds>` being the date of the save and `<content>` a checksum of what its characters are at. None is
 made when every character is as in a copy already there: opening the game without playing
-costs nothing. A copy that can no longer be read is made again while the game still has the save; until
-then, the parties of its kind wait, rather than being told without it.
+costs nothing. A save just written is copied at once if it is whole: the game saves all the time, and a
+state that was told must have its copy.
+
+A copy that can no longer be read is made again while the game still has the save; until then, the
+parties of its kind wait, rather than being told without it. They also wait for a file of the game's
+folder that cannot be read, unless a copy at least as recent holds what it had.
 
 ## Progress
 
@@ -126,7 +139,8 @@ then, the parties of its kind wait, rather than being told without it.
 - each area entered, with its rank in the journey: several regions of the save make one area;
 - each Site of Grace found;
 - each weapon, shield, talisman, spirit ashes, map, Great Rune and key item, in the order obtained.
-  Affinities and upgrades of weapons are left out.
+  Affinities of weapons, and upgrades of weapons and spirit ashes, are left out: an upgraded one is
+  the same item.
 
 Two dragons that flee from a first fight have a flag for it: it is not a victory, and is not told.
 
@@ -159,6 +173,9 @@ The places that have one are mostly the regions and the great castles; the small
   not in the tables: they are not told.
 - When several maps share a tile of the open world, the episode has no place.
 - Two characters with the same name, class and first 20 regions would be taken for one.
+- Only playtime tells that a state was given up: when an earlier save is brought back and played for
+  longer than the state it replaced, that state is told as part of the journey.
+- In a mod, going back to the character as the game's own save has it is not noticed until it is played.
 - Whether helping to beat a boss in someone else's game counts as a victory in the save was not
   checked.
 

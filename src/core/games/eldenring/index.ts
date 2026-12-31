@@ -15,7 +15,7 @@ import { ELDEN_RING_COVERAGE } from "./coverage";
 import { md5 } from "./md5";
 import { localName, placeOfMap } from "./names";
 import { attributeDates, formatDecidedDates, readBossDates, readDecidedDates, STEAM_APP_ID, type DecidedDates } from "./pastDates";
-import { lineagesOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
+import { lastOf, lineagesOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
 import { progressByPoint } from "./progress";
 import { readSaveFile, type SaveFile, type SlotState } from "./saveFile";
 import { defaultEldenRingSettings, ELDEN_RING_ID, settingFields, type EldenRingSettings } from "./settings";
@@ -25,6 +25,7 @@ const STEAM_FOLDER = "ELDEN RING";
 const GAME_EXE = "eldenring.exe";
 /** The game's save, those of the mods, and the state before each, kept beside it. */
 const LIVE_FILE = /^ER0000\.(sl2|co2|err)(?:\.bak)?$/i;
+const CURRENT_FILE = /^ER0000\.(?:sl2|co2|err)$/i;
 /** Copies that ELDEN RING Reforged makes of its save. */
 const REFORGED_BACKUP_DIR = "ERR Backups";
 const REFORGED_BACKUP_FILE = /ER0000\.(err)$/i;
@@ -33,8 +34,6 @@ const COPY_FILE = /^(\d+)-[0-9a-f]+\.(?:sl2|co2|err)$/i;
 /** Dates of the bosses, beside the copies. */
 const DATES_DIR = "steam";
 const DATES_FILE = "dates.json";
-/** Files touched more recently than this may still be written by the game. */
-const SETTLE_MS = 15_000;
 
 const KIND_SUFFIX: Record<SaveKind, string> = { sl2: "", co2: " — Seamless Co-op", err: " — Reforged" };
 
@@ -45,14 +44,17 @@ interface FoundFile {
   size: number;
   /** When the game wrote it: a copy may have another date of its own. */
   savedAtSec: number;
+  /** The game goes on from this file: neither a copy nor the state before. */
+  isCurrent: boolean;
 }
 interface ReadFile extends FoundFile {
   save: SaveFile;
 }
-/** What could not be read of a copy: everything, or one character. */
+/** What could not be read of a file: everything, or one character. */
 interface Unread {
-  kind: SaveKind;
-  path: string;
+  file: FoundFile;
+  /** In the game's folder, and all it can hold is in the copies. */
+  isCopied?: boolean;
   character?: string;
   detail: string;
 }
@@ -94,12 +96,12 @@ export function createEldenRingModule(
   async function readFiles(io: Io, found: FoundFile[], onUnread?: (unread: Unread) => void): Promise<ReadFile[]> {
     const read: ReadFile[] = [];
     for (const file of found) {
-      const { kind, path, mtimeMs, size } = file;
+      const { path, mtimeMs, size } = file;
       const key = path.toLowerCase();
       const version = `${mtimeMs}|${size}`;
       let entry = files.get(key);
       if (entry?.version !== version) {
-        const latest = { version, save: readSaveFile(io, path, states) };
+        const latest = { version, save: readSaveFile(io, path, size, states) };
         latest.save.catch(() => {
           if (files.get(key) === latest) files.delete(key);
         });
@@ -110,12 +112,12 @@ export function createEldenRingModule(
         const known = await entry.save;
         for (const { name, error } of known.slots) {
           if (error === undefined) continue;
-          onUnread?.({ kind, path, character: name, detail: detailOf(error) });
+          onUnread?.({ file, character: name, detail: detailOf(error) });
           warn("saves", "Elden Ring character not read", error, path);
         }
         read.push({ ...file, save: known });
       } catch (error) {
-        onUnread?.({ kind, path, detail: detailOf(error) });
+        onUnread?.({ file, detail: detailOf(error) });
         warn("saves", "Elden Ring save not read", error, path);
       }
     }
@@ -136,7 +138,8 @@ export function createEldenRingModule(
   async function liveFilesIn(io: Io, dir: string, pattern: RegExp): Promise<FoundFile[]> {
     return (await listDirSafe(io, dir)).flatMap(({ name, isDir, mtimeMs, size }) => {
       const kind = isDir ? undefined : (pattern.exec(name)?.[1].toLowerCase() as SaveKind | undefined);
-      return kind ? [{ kind, path: joinPath(dir, name), mtimeMs, size, savedAtSec: Math.floor(mtimeMs / 1000) }] : [];
+      const isCurrent = CURRENT_FILE.test(name);
+      return kind ? [{ kind, path: joinPath(dir, name), mtimeMs, size, savedAtSec: Math.floor(mtimeMs / 1000), isCurrent }] : [];
     });
   }
 
@@ -157,23 +160,26 @@ export function createEldenRingModule(
       const dir = joinPath(settings.backupRoot, kind);
       for (const { name, isDir, mtimeMs, size } of await listDirSafe(io, dir)) {
         const copy = isDir ? null : COPY_FILE.exec(name);
-        if (copy) found.push({ kind, path: joinPath(dir, name), mtimeMs, size, savedAtSec: Number(copy[1]) });
+        if (copy) found.push({ kind, path: joinPath(dir, name), mtimeMs, size, savedAtSec: Number(copy[1]), isCurrent: false });
       }
     }
     return found;
   }
 
   const statesIn = (read: ReadFile[]): FoundState[] =>
-    read.flatMap(({ kind, savedAtSec, save: { account, slots } }) =>
-      slots.flatMap(({ slot, digest, playtimeSec, state }) => (state ? [{ kind, account, slot, digest, playtimeSec, savedAtSec, state }] : [])),
+    read.flatMap(({ kind, savedAtSec, isCurrent, save: { account, slots } }) =>
+      slots.flatMap(({ slot, digest, playtimeSec, state }) => (state ? [{ kind, account, slot, digest, playtimeSec, savedAtSec, isCurrent, state }] : [])),
     );
 
-  /** `unread`: of the copies, and of the game's folder too when `isLiveNeeded`. */
-  async function allLineages(io: Io, isLiveNeeded = false): Promise<{ lineages: Lineage[]; unread: Unread[] }> {
+  /** `unread`: of the copies and of the game's folder. */
+  async function allLineages(io: Io): Promise<{ lineages: Lineage[]; unread: Unread[] }> {
     const unread: Unread[] = [];
-    const onUnread = (u: Unread) => void unread.push(u);
-    const copies = await readFiles(io, await copiedFiles(io), onUnread);
-    const live = await readFiles(io, await liveFiles(io), isLiveNeeded ? onUnread : undefined);
+    const copies = await readFiles(io, await copiedFiles(io), (u) => unread.push(u));
+    const live = await readFiles(io, await liveFiles(io), (u) => {
+      // What the game's folder had when the newest copy was made was copied with it, or already had been.
+      const isCopied = copies.some((c) => c.kind === u.file.kind && c.savedAtSec >= u.file.savedAtSec);
+      unread.push({ ...u, isCopied });
+    });
     const read = [...copies, ...live];
     forgetStatesNotIn(read);
     return { lineages: lineagesOf(statesIn(read)), unread };
@@ -185,17 +191,19 @@ export function createEldenRingModule(
     });
 
   /**
-   * Fails while a copy it may depend on cannot be read: without it the sessions would be cut
+   * Fails while a file it may depend on cannot be read: without it the sessions would be cut
    * otherwise, and episodes already written would change.
    */
   async function findPartie(io: Io, id: string): Promise<Partie> {
     const { lineages, unread } = await allLineages(io);
     const partie = partiesOf(lineages).find((p) => p.id === id);
-    const isNeeded = ({ kind, character }: Unread) =>
+    const isNeeded = ({ file: { kind }, character }: Unread) =>
       // Of a mod's characters, those the game's own save has as they are are left out.
       !partie || ((kind === partie.kind || kind === "sl2") && (character === undefined || character === partie.states[0].state.name));
-    const missing = unread.find(isNeeded);
-    if (missing) throw new AppError({ code: "unreadableFile", path: missing.path, detail: missing.detail });
+    // Where the game goes on from may be there, if it is nowhere else: an earlier state, brought back.
+    const isLost = partie !== undefined && lastOf(partie.states).currentPlaces.length === 0;
+    const missing = unread.find((u) => isNeeded(u) && (!u.isCopied || (isLost && u.file.isCurrent)));
+    if (missing) throw new AppError({ code: "unreadableFile", path: missing.file.path, detail: missing.detail });
     if (!partie) throw new AppError({ code: "noSaves", characterId: id });
     return partie;
   }
@@ -206,7 +214,7 @@ export function createEldenRingModule(
   };
 
   function summaryOf({ id, kind, cycle, states }: Partie, language: Language): CharacterSummary {
-    const { state, savedAtSec } = states[states.length - 1];
+    const { state, savedAtSec } = lastOf(states);
     return {
       id,
       name: `${state.name}${KIND_SUFFIX[kind]}${cycle > 0 ? ` — New Game+${cycle > 1 ? ` ${cycle}` : ""}` : ""}`,
@@ -219,7 +227,7 @@ export function createEldenRingModule(
 
   /** Settles, for each state seen for the first time, which bosses Steam dates in it. */
   async function decideDates(io: Io): Promise<void> {
-    const { lineages, unread } = await allLineages(io, true);
+    const { lineages, unread } = await allLineages(io);
     const decided = await decidedDates(io);
     const known = lineages.flatMap((l) => l.states);
     const undecided = known.flatMap((s) => s.digests).filter((digest) => !decided.has(digest));
@@ -278,15 +286,14 @@ export function createEldenRingModule(
       // By what they hold: a copy cut short, or damaged since, is made again.
       const copies = new Set((await readFiles(io, await copiedFiles(io))).map(keyOf));
       const live = await readFiles(io, await liveFiles(io));
-      const now = Date.now();
       let copied = 0;
       let skipped = 0;
       for (const found of live) {
-        const { kind, path, mtimeMs, savedAtSec, save } = found;
+        const { kind, path, savedAtSec, save } = found;
         const isNew = save.slots.length > 0 && !copies.has(keyOf(found));
         const copy = joinPath(settings.backupRoot, kind, `${savedAtSec}-${contentKey(save)}.${kind}`);
-        const isReady = isNew && now - mtimeMs > SETTLE_MS;
-        if (!isReady || !(await copySave(io, path, copy, found).finally(() => forget(copy)))) {
+        // Even one just written, whose checksums are right: it is told at once, and the game replaces it soon.
+        if (!isNew || !(await copySave(io, path, copy, found).finally(() => forget(copy)))) {
           skipped++;
           continue;
         }

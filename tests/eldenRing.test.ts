@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createEldenRingModule } from "../src/core/games/eldenring";
 import { md5 } from "../src/core/games/eldenring/md5";
-import { readSaveFile, readSlotState } from "../src/core/games/eldenring/saveFile";
+import { readSaveFile, readSlotState, type KnownStates } from "../src/core/games/eldenring/saveFile";
 import { FLAG_BLOCKS } from "../src/core/games/eldenring/tables/flagBlocks";
 import { BOSSES } from "../src/core/games/eldenring/tables/bosses";
 import { GRACES } from "../src/core/games/eldenring/tables/graces";
@@ -95,7 +95,7 @@ describe("save", () => {
     expect(readSlotState(slotBytes({ playtimeSec: 1, version: 81, deaths: 5, weapons: [DAGGER] })).deaths).toBe(5);
   });
 
-  const read = (bytes: Uint8Array) => readSaveFile(filesIo({ "S:\\a": bytes }), "S:\\a", new Map());
+  const read = (bytes: Uint8Array, known: KnownStates = new Map()) => readSaveFile(filesIo({ "S:\\a": bytes }), "S:\\a", bytes.length, known);
 
   it("gives the account, the slots and their playtime", async () => {
     const save = await read(saveFile({ 0: NEW_HERO, 7: { ...NEW_HERO, name: "Sigrun", playtimeSec: 77 } }));
@@ -111,9 +111,18 @@ describe("save", () => {
     damagedList[LIST_CHECKSUM_AT + 0x40] ^= 1;
     const other = whole.slice();
     other[0x48] ^= 1;
-    for (const bytes of [damaged, damagedList, other, whole.subarray(0, LIST_CHECKSUM_AT + 100), whole.subarray(0, 100), new Uint8Array(0)]) {
+    for (const bytes of [damaged, damagedList, other, whole.subarray(0, LIST_CHECKSUM_AT + 100), whole.subarray(0, whole.length - 1), whole.subarray(0, 100), new Uint8Array(0)]) {
       await expect(read(bytes)).rejects.toThrow(/Elden Ring save/);
     }
+  });
+
+  it("refuses a damaged character even when the same one was read in another file", async () => {
+    const known: KnownStates = new Map();
+    const whole = saveFile({ 0: NEW_HERO });
+    await read(whole, known);
+    const damaged = whole.slice();
+    damaged[FIRST_SLOT_AT + 0x5000] ^= 1;
+    await expect(read(damaged, known)).rejects.toThrow(/damaged/);
   });
 
   it("refuses a file the game replaces meanwhile", async () => {
@@ -124,7 +133,7 @@ describe("save", () => {
       if (++reads === 4) io.files.set("S:\\a", saveFile({ 0: NEW_HERO, 1: NEW_HERO }));
       return readBytes(path, size, at);
     };
-    await expect(readSaveFile(io, "S:\\a", new Map())).rejects.toThrow(/changed/);
+    await expect(readSaveFile(io, "S:\\a", io.files.get("S:\\a")!.length, new Map())).rejects.toThrow(/changed/);
   });
 
   it("only leaves out a character it does not understand", async () => {
@@ -202,12 +211,22 @@ describe("backup", () => {
     expect(copies().map((c) => c.split("\\")[0]).sort()).toEqual(["co2", "err", "err"]);
   });
 
-  it("copies neither a damaged save, nor one the game may still be writing, nor one without characters", async () => {
+  it("copies a save told while the game is still running: the next one replaces it", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { game, io, put, episodes, ids } = setup({ [live("sl2")]: [now, saveFile({ 0: NEW_HERO })] });
+    await game.backup(io, "");
+    const [id] = await ids();
+    const [told] = await episodes(id);
+    put(live("sl2"), now + 60, saveFile({ 0: { ...NEW_HERO, playtimeSec: HOUR + 60 } }));
+    await game.backup(io, "");
+    expect((await episodes(id)).map((e) => e.id)).toEqual([told.id]);
+  });
+
+  it("copies neither a damaged save nor one without characters", async () => {
     const damaged = saveFile({ 0: NEW_HERO });
     damaged[FIRST_SLOT_AT + 0x5000] ^= 1;
     const { game, io } = setup({
       [live("sl2")]: [T0, damaged],
-      [live("co2")]: [Math.floor(Date.now() / 1000), saveFile({ 0: NEW_HERO })],
       [live("err")]: [T0, saveFile({})],
     });
     expect(await game.backup(io, "")).toMatchObject({ copied: 0 });
@@ -220,6 +239,39 @@ describe("backup", () => {
     io.files.set(path, io.files.get(path)!.subarray(0, 5000));
     expect(await start().backup(io, "")).toMatchObject({ copied: 1 });
     expect(io.files.get(path)!.length).toBeGreaterThan(5000);
+  });
+
+  it("makes again a copy damaged in a character, or cut short in the part that is not read", async () => {
+    for (const damage of [(b: Uint8Array) => b.map((v, i) => (i === FIRST_SLOT_AT + 0x5000 ? v ^ 1 : v)), (b: Uint8Array) => b.slice(0, b.length - 1)]) {
+      const { game, io, copies, put } = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO })] });
+      await game.backup(io, "");
+      const path = `${BACKUP}\\${copies()[0]}`;
+      const whole = io.files.get(path)!;
+      put(path, T0 + 1, damage(whole));
+      expect(await game.backup(io, "")).toMatchObject({ copied: 1 });
+      expect(Buffer.compare(io.files.get(path)!, whole)).toBe(0);
+    }
+  });
+
+  it("fails while a save not copied yet, and already told, cannot be read", async () => {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO })] });
+    await all.game.backup(all.io, "");
+    const [id] = await all.ids();
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: { ...NEW_HERO, playtimeSec: 2 * HOUR } }));
+    expect(await all.episodes(id)).toHaveLength(2);
+    all.put(live("sl2"), T0 + DAY + 1, new Uint8Array(10));
+    await expect(all.game.loadCharacter(all.io, id)).rejects.toMatchObject({ info: { code: "unreadableFile", path: live("sl2") } });
+    // The other kinds of saves do not wait for a mod's.
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: { ...NEW_HERO, playtimeSec: 2 * HOUR } }));
+    all.put(live("err"), T0 + DAY, new Uint8Array(10));
+    expect(await all.episodes(id)).toHaveLength(2);
+  });
+
+  it("does not wait for a damaged file whose content was copied", async () => {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO })], [live("sl2.bak")]: [T0 - DAY, new Uint8Array(10)] });
+    await all.game.backup(all.io, "");
+    const [id] = await all.ids();
+    expect(await all.episodes(id)).toHaveLength(1);
   });
 
   it("copies a character it does not understand, and says that it cannot be read", async () => {
@@ -316,6 +368,68 @@ describe("timeline", () => {
     expect((await episodes(id)).map((e) => e.ids.filter((i) => i.startsWith("boss")))).toEqual([[], [`boss-${MARGIT}`]]);
   });
 
+  describe("a save brought back and not played since", () => {
+    const early = { ...NEW_HERO, regions: LONG_REGIONS };
+    const late = { ...early, playtimeSec: 5 * HOUR, level: 30, flags: [GRACE, GODRICK] };
+
+    it("ends there, with the episodes before it as they were", async () => {
+      const all = await played([[T0, early], [T0 + DAY, late]]);
+      const [id] = await all.ids();
+      const [first] = await all.episodes(id);
+      // Its date is the one it had, or the one it was brought back on.
+      for (const atSec of [T0, T0 + 2 * DAY]) {
+        all.put(live("sl2"), atSec, saveFile({ 0: early }));
+        await all.game.backup(all.io, "");
+        expect((await all.game.listCharacters(all.io)).map((c) => [c.id, c.level])).toEqual([[id, 9]]);
+        expect(await all.episodes(id)).toEqual([first]);
+      }
+      all.put(live("sl2"), T0 + 3 * DAY, saveFile({ 0: { ...early, playtimeSec: 2 * HOUR, flags: [GRACE, MARGIT] } }));
+      expect((await all.episodes(id)).map((e) => e.ids.filter((i) => i.startsWith("boss")))).toEqual([[], [`boss-${MARGIT}`]]);
+    });
+
+    it("fails while the file it may be in cannot be read", async () => {
+      const all = await played([[T0, early], [T0 + DAY, late]]);
+      const [id] = await all.ids();
+      all.put(live("sl2"), T0, new Uint8Array(10));
+      await expect(all.game.loadCharacter(all.io, id)).rejects.toMatchObject({ info: { code: "unreadableFile" } });
+    });
+
+    it("goes on when the character is played in another account, or its file is gone", async () => {
+      const all = await played([[T0, early]]);
+      const other = `${SAVES}\\5678\\ER0000.sl2`;
+      all.put(other, T0 + DAY, saveFile({ 0: late }, 5151));
+      await all.game.backup(all.io, "");
+      const [id] = await all.ids();
+      expect(await all.episodes(id)).toHaveLength(2);
+      all.io.files.delete(other);
+      expect(await all.episodes(id)).toHaveLength(2);
+    });
+
+    it("leaves the New Game+ begun since as it was", async () => {
+      const again = { ...late, cycle: 1, playtimeSec: 8 * HOUR };
+      const all = await played([[T0, early], [T0 + DAY, late], [T0 + 2 * DAY, again]]);
+      const [first, second] = await all.ids();
+      const told = await all.episodes(second);
+      expect((await all.episodes(first)).flatMap((e) => e.ids)).toContain("finished");
+      all.put(live("sl2"), T0 + 3 * DAY, saveFile({ 0: early }));
+      await all.game.backup(all.io, "");
+      expect(await all.episodes(second)).toEqual(told);
+      expect((await all.episodes(first)).flatMap((e) => e.ids)).not.toContain("finished");
+    });
+  });
+
+  it("tells upgraded spirit ashes once, under their own name", async () => {
+    const tiche = 0x40030d40;
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, held: [tiche + 3] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 2 * HOUR, held: [tiche + 10] }],
+      [T0 + 2 * DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, held: [tiche + 11] }],
+    ]);
+    const told = await episodes((await ids())[0]);
+    expect(told.map((e) => e.told.filter((t) => t.startsWith("Spirit")))).toEqual([["Spirit ashes: Black Knife Tiche"], [], []]);
+    expect(told[0].ids).toContain("spiritAshes-black-knife-tiche");
+  });
+
   it("makes a New Game+ another partie, without what it kept", async () => {
     const end = { ...NEW_HERO, playtimeSec: 80 * HOUR, regions: LONG_REGIONS, deaths: 100, flags: [GRACE, MARGIT, GODRICK, RENNALA], weapons: [DAGGER] };
     const { ids, episodes, game, io } = await played([
@@ -330,6 +444,16 @@ describe("timeline", () => {
     expect(again).toMatchObject({ playtimeStartSec: 0, playtimeEndSec: 2 * HOUR });
     // Bosses were taken back, so the one there was beaten again; graces, regions and items were not.
     expect(again.told).toEqual(["Deaths of the character since the start of this New Game+: 3 in all", "Defeated Margit, the Fell Omen, in Stormveil Castle", "Weapon: Black Knife"]);
+  });
+
+  it("takes nothing from an earlier run than the one just before", async () => {
+    const start = { ...NEW_HERO, playtimeSec: 80 * HOUR, regions: LONG_REGIONS, deaths: 100 };
+    const { ids, episodes } = await played([[T0, start], [T0 + DAY, { ...start, cycle: 2, playtimeSec: 200 * HOUR, deaths: 300 }]]);
+    const [, third] = await ids();
+    const [only] = await episodes(third);
+    expect(only.ids).toEqual(expect.arrayContaining(["start-unknown", "deaths-300", "area-limgrave", `grace-${GRACE}`, "weapon-dagger"]));
+    expect(only.playtimeEndSec).toBe(200 * HOUR);
+    expect(only.told[0]).toContain("may come from an earlier run");
   });
 
   it("says so when the run before a New Game+ is not known", async () => {
@@ -393,6 +517,27 @@ describe("timeline", () => {
       const all = setup({ [live("sl2")]: [T0, saveFile({ 0: hero })], [live("err")]: [T0 + DAY, saveFile({ 0: { ...hero, playtimeSec: 50 * HOUR } })] }, PAST);
       await all.game.backup(all.io, "");
       for (const id of await all.ids()) expect(await all.episodes(id)).toHaveLength(3);
+    });
+
+    it("dates nothing when a character without the boss may have beaten it and lost it since", async () => {
+      const sigrun = { ...hero, name: "Sigrun", flags: [] };
+      const later = [
+        // A New Game+ took it back, or an earlier save was brought back.
+        { ...sigrun, cycle: 1, playtimeSec: 60 * HOUR },
+        { ...sigrun, playtimeSec: 30 * HOUR },
+      ];
+      for (const now of later) {
+        const all = await played([[T0 - 40 * DAY, sigrun], [T0 - DAY, now]], PAST);
+        all.put(live("co2"), T0, saveFile({ 0: hero }));
+        await all.game.backup(all.io, "");
+        const coop = (await all.ids()).find((id) => id.startsWith("co2"))!;
+        expect(await all.episodes(coop)).toHaveLength(1);
+      }
+      // One who goes on without it has not beaten it.
+      const all = await played([[T0 - 40 * DAY, sigrun], [T0 - DAY, { ...sigrun, playtimeSec: 60 * HOUR }]], PAST);
+      all.put(live("co2"), T0, saveFile({ 0: hero }));
+      await all.game.backup(all.io, "");
+      expect(await all.episodes((await all.ids()).find((id) => id.startsWith("co2"))!)).toHaveLength(3);
     });
 
     it("dates nothing when a character split between two saves may have done it in either", async () => {
