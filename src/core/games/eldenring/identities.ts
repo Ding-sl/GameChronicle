@@ -28,6 +28,16 @@ export const NOTHING_KNOWN: Identities = { characters: new Map(), imported: new 
 const ID = /^(sl2|co2|err)-[0-9a-f]{8}(?:-\d+)?$/;
 
 /**
+ * `state`, in every place it was found in: moved to another slot or account without being played, a
+ * character is only recognized there later on. `known` itself when that says nothing new.
+ */
+function withKnownPlaces(state: Trace, known: Trace | undefined): Trace {
+  if (known?.playtimeSec !== state.playtimeSec) return state;
+  const added = state.places.filter((place) => !isShared([place], known.places));
+  return added.length > 0 ? { ...state, places: [...known.places, ...added] } : known;
+}
+
+/**
  * `known` with what was found since; null when there is nothing new. What is already there stays,
  * the places a character was found in too:
  * a state never changes character. `isSure`: false for a character that may be told otherwise once
@@ -42,18 +52,15 @@ export function withFound(known: Identities, found: Characters, isSure: (kind: S
     const added = states.flatMap(stateKeys).filter((key) => !before?.states.has(key));
     const latest = lastOf(states);
     const isLater = !before || latest.savedAtSec >= before.last.savedAtSec;
-    // Moved to another slot or account without being played, it is only recognized there later on.
-    const isMoved = before !== undefined && isLater && latest.places.some((place) => !isShared([place], before.last.places));
+    const last = isLater ? withKnownPlaces(latest, before?.last) : before.last;
     // Kept until the character is found further, or as it was: its files may be out of reach meanwhile.
-    const isPlayed = isLater && latest.playtimeSec !== before?.last.playtimeSec;
-    const isOver = isPlayed || latest.currentPlaces.length > 0;
-    const restored = restoredState(states) ?? (isOver ? undefined : before?.restored);
-    const isRestoredNew = restored?.playtimeSec !== before?.restored?.playtimeSec;
-    if ((added.length === 0 && !isMoved && !isRestoredNew) || !isSure(kind, states[0].state.name)) continue;
-    const last = isLater ? latest : before.last;
-    const isSameState = before !== undefined && last.playtimeSec === before.last.playtimeSec;
-    const places = isSameState ? [...before.last.places, ...last.places.filter((place) => !isShared([place], before.last.places))] : last.places;
-    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last: { ...last, places }, restored });
+    const isOver = last.playtimeSec !== before?.last.playtimeSec || latest.currentPlaces.length > 0;
+    const isStillRestored = (state: Trace) => !isOver && state.playtimeSec === before?.restored?.playtimeSec;
+    const back = restoredState(states) ?? states.find(isStillRestored);
+    const restored = back ? withKnownPlaces(back, before?.restored) : isOver ? undefined : before?.restored;
+    const isSame = added.length === 0 && last === before?.last && restored === before?.restored;
+    if (isSame || !isSure(kind, states[0].state.name)) continue;
+    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last, restored });
     isNew = true;
   }
   for (const { kind, state } of found.imported) {

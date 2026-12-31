@@ -314,6 +314,21 @@ describe("ids", () => {
     expect((await ids()).sort()).toEqual([id, `${id}-2`]);
   });
 
+  it("stay when a character brought back to an earlier save is moved to another slot, then played", async () => {
+    const at = (hours: number, slot: number) => saveFile({ [slot]: { ...NEW_HERO, playtimeSec: hours * HOUR, regions: LONG_REGIONS.slice(0, hours) } });
+    const { io, game, put, ids } = setup({ [live("sl2")]: [T0, at(1, 0)] });
+    const [id] = await ids();
+    await game.backup(io, "");
+    put(live("sl2"), T0 + DAY, at(5, 0));
+    await game.backup(io, "");
+    put(live("sl2"), T0 + 2 * DAY, at(1, 0));
+    expect(await ids()).toEqual([id]);
+    put(live("sl2"), T0 + 3 * DAY, at(1, 3));
+    expect(await ids()).toEqual([id]);
+    put(live("sl2"), T0 + 4 * DAY, at(2, 3));
+    expect(await ids()).toEqual([id]);
+  });
+
   it("stay when a save shows that two characters are one", async () => {
     // In two slots, too little played to tell.
     const young = { ...NEW_HERO, regions: LONG_REGIONS.slice(0, 5) };
