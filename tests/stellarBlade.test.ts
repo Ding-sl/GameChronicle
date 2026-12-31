@@ -490,6 +490,25 @@ describe("Stellar Blade module", () => {
     expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
   });
 
+  it("goes on when a damaged copy can be read but not replaced, not when none can be made", async () => {
+    const { io, game } = setup({ [OLD]: SAVE_1, [LIVE]: SAVE_2 });
+    const copyOf = (save: SaveFixture) => `${BACKUP}\\${RUN}\\${save.savedAtMs / 1000}-StellarBladeSave.sav`;
+    const copyFile = io.copyFile;
+    // Whichever comes first, the other one is copied.
+    for (const [locked, other] of [[SAVE_1, SAVE_2], [SAVE_2, SAVE_1]]) {
+      io.files.set(copyOf(locked), saveFile(locked).subarray(0, 300));
+      io.files.delete(copyOf(other));
+      io.copyFile = async (src, dst) => {
+        if (dst === copyOf(locked)) throw new Error("locked");
+        return copyFile(src, dst);
+      };
+      expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 1 });
+      expect(io.files.get(copyOf(other))).toEqual(saveFile(other));
+    }
+    io.files.delete(copyOf(SAVE_2));
+    await expect(game.backup(io, RUN)).rejects.toThrow("locked");
+  });
+
   it("tells nothing of a run while one of its copies is damaged, and goes on with the others", async () => {
     const other: SaveFixture = { savedAtMs: at(-9), startedAtMs: at(-10), playtimeSec: 3000, state: FIRST_DAY };
     const otherId = runIdAt(at(-10));

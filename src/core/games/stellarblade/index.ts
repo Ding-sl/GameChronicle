@@ -50,12 +50,6 @@ interface UnreadCopy {
 
 const isSameState = (a: StellarBladeSave, b: StellarBladeSave) => a.run === b.run && a.savedAtMs === b.savedAtMs;
 
-const canOpen = (io: Io, path: string) =>
-  io.readBytes(path, 1).then(
-    () => true,
-    () => false,
-  );
-
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
 }
@@ -244,7 +238,7 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
       // By what they hold, not by their name: one cut short, or taken as the game was saving, is made again.
       const files = await backedUpFiles(io);
       const copies = new Map((await readSaves(io, files)).map((f) => [f.path.toLowerCase(), f]));
-      const unread = new Set(files.map((f) => f.path.toLowerCase()).filter((path) => !copies.has(path)));
+      const existing = new Set(files.map((f) => f.path.toLowerCase()));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
@@ -253,13 +247,20 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
         const copy = joinPath(settings.backupRoot, runId(save), `${Math.floor(save.savedAtMs / 1000)}-StellarBladeSave.sav`);
         const known = copies.get(copy.toLowerCase());
         const isCopied = known !== undefined && isSameState(known.save, save);
-        // One in use by another program is left for the next time: writing over it would fail.
-        const isInUse = async () => unread.has(copy.toLowerCase()) && !(await canOpen(io, copy));
-        if (isCopied || now - mtimeMs <= SETTLE_MS || (await isInUse()) || !(await holds(io, path, save))) {
+        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await holds(io, path, save))) {
           skipped++;
           continue;
         }
-        await io.copyFile(path, copy);
+        try {
+          await io.copyFile(path, copy);
+        } catch (error) {
+          // Where there is none yet, the backup folder itself fails: the player must know.
+          if (!existing.has(copy.toLowerCase())) throw error;
+          // One in use by another program is left for the next time.
+          warn("saves", "Stellar Blade copy not made again", error, copy);
+          skipped++;
+          continue;
+        }
         if (!(await holds(io, copy, save))) {
           skipped++;
           continue;
