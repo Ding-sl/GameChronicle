@@ -4,6 +4,7 @@ import type { AppConfig } from "../store";
 import type { GameModule } from "../types";
 import { CONTROL_ID, createControlModule } from "./control";
 import { createCrimsonModule, CRIMSON_ID } from "./crimson";
+import { createEldenRingModule, ELDEN_RING_ID } from "./eldenring";
 import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
 import { createKingdomCome2Module, KINGDOM_COME_2_ID } from "./kingdomcome2";
 import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
@@ -25,5 +26,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createKingdomCome2Module(io, config.gameSettings[KINGDOM_COME_2_ID], uiLanguage),
     createMortalShell2Module(io, config.gameSettings[MORTAL_SHELL_2_ID], uiLanguage),
     createStellarBladeModule(io, config.gameSettings[STELLAR_BLADE_ID]),
+    createEldenRingModule(io, config.gameSettings[ELDEN_RING_ID], uiLanguage),
   ];
 }

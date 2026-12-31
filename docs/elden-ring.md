@@ -1,0 +1,173 @@
+# Elden Ring
+
+What the module in `src/core/games/eldenring/` reads, and how. Checked in December 2026 on saves
+of the Steam version, the *Shadow of the Erdtree* expansion included.
+
+## Sources
+
+| Source | Content | Used for |
+| --- | --- | --- |
+| Save `ER0000.sl2` | up to ten characters: bosses beaten, Sites of Grace, regions, items, deaths, level, playtime | progress, timeline |
+| `ER0000.co2`, `ER0000.err` | the same, for the mods Seamless Co-op and ELDEN RING Reforged | parties of their own |
+| Steam's achievements | when some bosses were first beaten | the past before the first copy |
+| Tables in the module | proper names of bosses, graces, items and places, by number | the names |
+
+The save holds numbers only, and the archives where the game keeps its texts are encrypted: the
+module leaves them alone. This is why the names come from tables, unlike those of the other
+games, and why no line of dialogue is told.
+
+## Saves
+
+`%APPDATA%\EldenRing\<Steam id>\` holds `ER0000.sl2`, and the state before it, `ER0000.sl2.bak`. A
+mod changes the extension, not the format: `.co2` for Seamless Co-op, `.err` for ELDEN RING
+Reforged, which also keeps copies in `ERR Backups`.
+
+The file has a fixed size, 28,967,888 bytes, and little-endian numbers. A header (`BND4`) lists its 12
+parts, 32 bytes each from 0x40: the size is a u64 at 8, the place in the file a u32 at 16. A part
+begins with the MD5 of the rest:
+
+| Part | At | Content |
+| --- | --- | --- |
+| 0 to 9 | 0x300 + n × 0x280010 | a character |
+| 10 | 0x19003A0 | the account and the list of characters |
+| 11 | 0x19603B0 | encrypted: never read |
+
+In the list, after its MD5: the Steam id (u64 at 4, of which the lower half is the number of the
+account), which slots are in use (10 bytes at 0x1954), then 0x24C bytes for each slot: name (UTF-16),
+level (u32 at 34), playtime in seconds (u32 at 38). A slot does not hold its own playtime.
+
+A slot has no table of contents: each block must be sized to find the next one. In order, those that
+matter (`readSlotState` in `saveFile.ts`):
+
+- version (u32, 0 when empty), and map (4 bytes: the open world is cut into tiles, `60_xx_yy` for the
+  base game and `61_xx_yy` for the expansion);
+- equipment: 0x1400 entries of 8 bytes, a handle and a number, with 8 more for weapons and armour, and
+  5 more again for weapons;
+- the character: level, name, class;
+- the items held, then those in the chest: handle, quantity, and a rank that grows with each item
+  obtained;
+- the regions entered, in that order;
+- the number of deaths;
+- the event flags: one bit each, by blocks of a thousand flags, 125 bytes per block, highest bit
+  first. The order of the blocks is not that of their numbers: `tables/flagBlocks.ts` gives it.
+
+A save is refused when an MD5 is wrong, when a part is not at its place, or when the game replaces
+it meanwhile. A slot whose MD5 is right must also agree with the list (name, level) and with what is known
+of the flags: exactly one of flags 50 to 58 is set, 6001 is, 6000 is not. If not, the game's format has
+changed: this character is left out, and the others are read.
+
+A character nobody plays keeps the same MD5 from one save to the next: each is read once,
+however many files hold it.
+
+## Parties
+
+A partie is a character in one kind of save, `sl2-<n>`, `co2-<n>` or `err-<n>`, where `<n>` comes from
+the name and the class. A state belongs to a character already known when both agree and:
+
+- the first 20 regions entered are the same, in the same order: this follows a character brought to
+  another slot or another account, or taken back to an earlier save;
+- or, for a character with fewer regions, the slot is the same, the playtime has not gone back, and
+  the regions go on from those known.
+
+Otherwise it is another character, `sl2-<n>-2`.
+
+- **Mods.** A character of the game's own save that was not played in the mod is left out there: the
+  game's partie tells it. Once played there, it is a partie of its own and tells everything from the
+  beginning, so that nothing is told twice in one partie.
+- **New Game+.** Flags 50 to 58 count the runs; each New Game+ is another partie, `sl2-<n>-ng1`. What
+  was there at the end of the run before and is still there in the first state of the new one is not
+  told again; for bosses, graces and regions, only if none of them is gone, since that would mean the
+  game took them back. Playtime and deaths are counted from the end of the run before. **No save in New
+  Game+ has been seen yet**: this follows the format, and is not checked.
+
+## Timeline
+
+The game overwrites its save as the player goes: the history exists only through the app's copies, and
+through the few states kept beside the save.
+
+- A state is dated by the oldest file that holds it: the character was last played then, or
+  before when another one was played since.
+- The first state tells everything before it as a prologue, except what follows.
+- An item seen once stays known: sold and found again, it is not told twice.
+
+### The past
+
+Steam keeps when each achievement was unlocked, in
+`<Steam>\appcache\stats\UserGameStats_<account>_1245620.bin` (binary KeyValues:
+`cache` → group → `AchievementTimes` → number → seconds). Thirty of them are for a boss. An
+achievement is unlocked once per account, whichever character does it, so a date is used only when a
+single known character can have it: the boss is beaten in its save, not before that date,
+and still not in a state saved after it. A character first known in New Game+ leaves a doubt on every
+date. Achievements unlocked within a minute of each other are ignored: the game gave them afterwards.
+
+These dates make episodes that tell the bosses only, without level nor playtime, a new one after three
+hours without a victory. Those too close to a save are told with it. The other facts have no
+date: the next save tells them, saying that when is not known, and without playtime.
+
+What was decided for each state is kept in `<backupRoot>\steam\dates.json` and does not change
+afterwards: another character may beat the same bosses later, and episodes already written
+must stay as they are. A state first seen while a save or Steam's file cannot be read keeps no date: its
+past is told in one episode.
+
+## Copies
+
+A copy is the whole file, `<backupRoot>\<sl2, co2 or err>\<seconds>-<content>.<extension>`,
+`<seconds>` being the date of the save and `<content>` a checksum of what its characters are at. None is
+made when every character is as in a copy already there: opening the game without playing
+costs nothing. A copy that can no longer be read is made again while the game still has the save; until
+then, the parties of its kind wait, rather than being told without it.
+
+## Progress
+
+`progress.ts` turns a state into progress items:
+
+- the character's deaths since the beginning (an item is new when the count changes);
+- each boss beaten, with its place, and how many there were at once;
+- each area entered, with its rank in the journey: several regions of the save make one area;
+- each Site of Grace found;
+- each weapon, shield, talisman, spirit ashes, map, Great Rune and key item, in the order obtained.
+  Affinities and upgrades of weapons are left out.
+
+Two dragons that flee from a first fight have a flag for it: it is not a victory, and is not told.
+
+## Names
+
+The tables in `tables/` hold proper names only, with their numbers: no description, no text of the
+game. They come from open-source projects ([credits](#credits)).
+
+The names in the other languages (`officialNames.ts`) are those of the official translations,
+looked up one by one. The game's Steam achievements name 23 bosses in the six languages. The others come
+from the news of the game on Steam and from guides in each language, whose names were checked
+against those 23. For the expansion, which no achievement names, two independent guides must agree. A
+name that could not be confirmed stays in English, and so do those of items and of most Sites of Grace.
+
+| Names | French | Simplified Chinese | Russian | Spanish | Brazilian Portuguese |
+| --- | --- | --- | --- | --- | --- |
+| Bosses (148) | 120 | 123 | 131 | 117 | 108 |
+| Places (135) | 34 | 35 | 38 | 33 | 25 |
+
+The places that have one are mostly the regions and the great castles; the small dungeons have not.
+
+## Known gaps
+
+- Dialogue, who killed the player and how fights went: not in the save.
+- The characters' quests are not read yet. Their steps are event flags, which need sorting.
+- The ending chosen: where the save records it is not known.
+- The names are those of the original game: ELDEN RING Reforged may use the same numbers for
+  something else.
+- The fight against Needle Knight Leda and her allies, and eight weapons and shields, are
+  not in the tables: they are not told.
+- When several maps share a tile of the open world, the episode has no place.
+- Two characters with the same name, class and first 20 regions would be taken for one.
+- Whether helping to beat a boss in someone else's game counts as a victory in the save was not
+  checked.
+
+## Credits
+
+- [er-save-parser](https://github.com/zebbedaja/er-save-parser) (MIT): layout of the slots, event
+  flags, names of the bosses, Sites of Grace and places.
+- [ER-Save-Editor](https://github.com/ClayAmore/ER-Save-Editor) (MIT or Apache-2.0): layout of the slots.
+- [ER-save-Reader](https://github.com/laszloprekop/ER-save-Reader) (MIT or Apache-2.0), which comes from
+  it: names of the items, and of two bosses.
+
+Their licences are in [third-party/](../third-party/README.md).
