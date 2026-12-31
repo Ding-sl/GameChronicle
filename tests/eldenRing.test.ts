@@ -762,6 +762,26 @@ describe("timeline", () => {
       for (const id of await all.ids()) expect(await all.episodes(id)).toHaveLength(3);
     });
 
+    it("dates nothing when a character little played may be another one of the same name in a mod", async () => {
+      const young = { ...hero, regions: LONG_REGIONS.slice(0, 5) };
+      const inMod = { ...young, playtimeSec: 50 * HOUR, regions: LONG_REGIONS.slice(0, 8) };
+      const all = setup({ [live("sl2")]: [T0, saveFile({ 0: young })], [live("err")]: [T0 + DAY, saveFile({ 3: inMod })] }, PAST);
+      await all.game.backup(all.io, "");
+      const both = await all.ids();
+      expect(both).toHaveLength(2);
+      for (const id of both) expect(await all.episodes(id)).toHaveLength(1);
+
+      // In the same slot, it goes on from it.
+      const same = setup({ [live("sl2")]: [T0, saveFile({ 0: young })], [live("err")]: [T0 + DAY, saveFile({ 0: inMod })] }, PAST);
+      await same.game.backup(same.io, "");
+      for (const id of await same.ids()) expect(await same.episodes(id)).toHaveLength(3);
+
+      // Without the boss after that date: the one of the mod did it, if they are two.
+      const without = setup({ [live("sl2")]: [T0 - 5 * DAY, saveFile({ 0: { ...young, flags: [] } })], [live("co2")]: [T0 + DAY, saveFile({ 0: { ...hero, name: "Sigrun" } })], [live("err")]: [T0 + DAY, saveFile({ 3: inMod })] }, PAST);
+      await without.game.backup(without.io, "");
+      for (const id of await without.ids()) expect(await without.episodes(id)).toHaveLength(1);
+    });
+
     it("dates nothing when a character without the boss may have beaten it and lost it since", async () => {
       const sigrun = { ...hero, name: "Sigrun", flags: [] };
       const later = [

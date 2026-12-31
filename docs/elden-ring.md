@@ -135,6 +135,8 @@ single known character can have it: the boss is beaten in its save, not before t
 and still not in a state saved after it. A character first known in New Game+ leaves a doubt on every
 date. So does one that does not have the boss, for a date between two of its states where a New Game+
 began or an earlier save was brought back: it may have beaten the boss and lost the trace of it.
+A character of a mod and that of the game's save it goes on from count as one when 20 regions
+are the same, or when the slot is; otherwise they may be two who began alike, and no date is used.
 Achievements unlocked within a minute of each other are ignored: the game gave them afterwards.
 
 These dates make episodes that tell the bosses only, without level nor playtime, a new one after three

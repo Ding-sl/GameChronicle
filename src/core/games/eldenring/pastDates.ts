@@ -5,7 +5,7 @@
  */
 import { joinPath, type Io } from "../../io";
 import { steamRoots } from "../steam";
-import { chainOf, isAncestor, type CharacterState, type Lineage } from "./parties";
+import { chainOf, isAncestor, isShared, SAME_JOURNEY_REGIONS, type CharacterState, type Lineage } from "./parties";
 
 export const STEAM_APP_ID = "1245620";
 
@@ -129,7 +129,11 @@ const mayHaveLost = (states: CharacterState[], atSec: number) =>
     return next.state.cycle > before.state.cycle || next.playtimeSec < before.playtimeSec;
   });
 
-/** `ancestors`: states the character had in another kind of save, before this one. */
+/** Whether `ancestor` is of this character, and not of another one who only began in the same way. */
+const isSureAncestor = (ancestor: CharacterState, { states: [first] }: Lineage) =>
+  isAncestor(ancestor, first) && (ancestor.state.regions.length >= SAME_JOURNEY_REGIONS || isShared(ancestor.places, first.places));
+
+/** `ancestors`: states the character had, or may have had, in another kind of save before this one. */
 function candidateOf(lineage: Lineage, ancestors: CharacterState[], flag: number, atSec: number): Candidate | null {
   const hasBoss = (s: CharacterState) => s.state.flags.has(flag);
   // In a New Game+, bosses beaten in the runs before may be gone from the save.
@@ -137,10 +141,12 @@ function candidateOf(lineage: Lineage, ancestors: CharacterState[], flag: number
   if (!lineage.states.some(hasBoss)) return mayHaveLost(lineage.states, atSec) ? { lineage } : null;
   const ofFirstRun = lineage.states.filter((s) => s.state.cycle === 0);
   const chain = chainOf(ofFirstRun);
-  const known = [...ancestors, ...chain];
+  const known = [...ancestors.filter((s) => isSureAncestor(s, lineage)), ...chain];
   if (known.some((s) => s.savedAtSec < atSec && hasBoss(s))) return null;
   // Unless an earlier save was brought back since: the victory may be of the way given up.
   if (known.some((s) => s.savedAtSec >= atSec && !hasBoss(s))) return chain.length < ofFirstRun.length ? { lineage } : null;
+  // Those of the ancestors that may be of another character leave a doubt.
+  if (ancestors.some((s) => (s.savedAtSec < atSec) === hasBoss(s))) return { lineage };
   return { lineage, shownIn: chain.find(hasBoss) };
 }
 
@@ -153,7 +159,7 @@ export function attributeDates(lineages: Lineage[], account: number, dates: Read
   for (const [flag, atSec] of dates) {
     const candidates = ofAccount.flatMap((l) => candidateOf(l, ancestorsOf(l), flag, atSec) ?? []);
     // A mod's save goes on from the game's own: a boss beaten before that is one victory in both.
-    const isSameVictory = (a: Lineage, b: Lineage) => a.states.some((s) => s.state.flags.has(flag) && isAncestor(s, b.states[0]));
+    const isSameVictory = (a: Lineage, b: Lineage) => a.states.some((s) => s.state.flags.has(flag) && isSureAncestor(s, b));
     const [one] = candidates;
     // In one kind of save, two characters are two, however alike.
     const isOnePerKind = new Set(candidates.map((c) => c.lineage.kind)).size === candidates.length;
