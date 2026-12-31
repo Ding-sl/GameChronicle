@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cleanUp, planBytes, planCleanUp, type CleanUpPlan } from "../core/cleanup";
+import type { Io } from "../core/io";
+import { backupFiles, totalBytes } from "../core/removal";
+import type { GameModule } from "../core/types";
+import { errorText, formatSize } from "./i18n";
+import { useI18n } from "./i18n/context";
+import { Modal } from "./Modal";
+
+interface Props {
+  io: Io;
+  game: GameModule;
+  /** An update, a copy or an import is running: the copies must not change meanwhile. */
+  isBusy: boolean;
+  /** Called as copies start going to the recycle bin, then end: nothing else may use them meanwhile. */
+  onCleaning: (isRunning: boolean) => void;
+}
+
+/** The space a game's save copies take, and the button that removes those its story does without. */
+export function BackupSpace({ io, game, isBusy, onCleaning }: Props) {
+  const { language, t } = useI18n();
+  const [bytes, setBytes] = useState<number | null>(null);
+  /** What the player is asked to agree to; null when the dialog is closed. */
+  const [plan, setPlan] = useState<CleanUpPlan | null>(null);
+  /** The copies changed between the question and the answer: it is asked again. */
+  const [isAskedAgain, setIsAskedAgain] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  const measure = useCallback(async () => setBytes(totalBytes(await backupFiles(io, game))), [io, game]);
+  useEffect(() => {
+    measure().catch((e: unknown) => setError(errorText(t, e)));
+  }, [measure, t]);
+
+  const run = async (text: string, task: () => Promise<void>) => {
+    setIsWorking(true);
+    setMessage(text);
+    setError(null);
+    try {
+      await task();
+    } catch (e) {
+      setMessage(null);
+      setError(errorText(t, e));
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  /** Asks about a plan, or says why there is nothing to ask. */
+  const show = (next: CleanUpPlan, isAgain: boolean) => {
+    const canGo = next.files.size > 0;
+    const nothing = game.unneededCopies ? t.backups.nothing : t.backups.allNeeded;
+    setMessage(canGo ? null : next.isIncomplete ? t.backups.unchecked : nothing);
+    setIsAskedAgain(isAgain);
+    setPlan(canGo ? next : null);
+  };
+
+  const isLocked = isWorking || isBusy || !bytes;
+  const look = () => {
+    if (!isLocked) void run(t.backups.checking, async () => show(await planCleanUp(io, game, language), false));
+  };
+
+  const confirm = () => {
+    if (!plan || isBusy) return;
+    setPlan(null);
+    void run(t.backups.working, async () => {
+      onCleaning(true);
+      try {
+        const next = await cleanUp(io, game, plan, language);
+        if (next) show(next, true);
+        else setMessage(t.backups.done(plan.files.size, formatSize(planBytes(plan), language)));
+      } finally {
+        onCleaning(false);
+        await measure();
+      }
+    });
+  };
+
+  return (
+    <section className="card" aria-labelledby="backups-heading">
+      <h2 id="backups-heading">{t.backups.title}</h2>
+      {bytes !== null && <p>{bytes > 0 ? t.backups.size(formatSize(bytes, language)) : t.backups.none}</p>}
+      <p className="muted" id="backups-help">{t.backups.help}</p>
+      <div className="actions">
+        {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
+        <button className="ghost" aria-disabled={isLocked} aria-describedby="backups-help" onClick={look}>{t.backups.clean}</button>
+      </div>
+      <p role="status" className="status">{message ?? (isBusy && !isWorking ? t.diagnostics.busy : null)}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <Modal
+        isOpen={plan !== null}
+        onClose={() => setPlan(null)}
+        titleId="clean-up-title"
+        descriptionId="clean-up-description"
+        initialFocus={cancel}
+        isAlert
+      >
+        {plan && (
+          <>
+            <h2 id="clean-up-title">{t.backups.confirmTitle(game.name)}</h2>
+            <div id="clean-up-description">
+              {isAskedAgain && <p>{t.backups.changed}</p>}
+              <p>{t.backups.summary(plan.files.size, formatSize(planBytes(plan), language))}</p>
+              <p>{t.backups.lost}</p>
+              <p className="muted">{t.backups.recycleBin}</p>
+              {plan.isIncomplete && <p className="muted">{t.backups.someUnchecked}</p>}
+            </div>
+            <div className="actions">
+              <button className="danger" onClick={confirm} disabled={isBusy}>{t.backups.confirm}</button>
+              <button ref={cancel} className="ghost" onClick={() => setPlan(null)}>{t.common.cancel}</button>
+            </div>
+          </>
+        )}
+      </Modal>
+    </section>
+  );
+}

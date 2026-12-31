@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Io } from "../core/io";
 import type { GameModule } from "../core/types";
+import { BackupSpace } from "./BackupSpace";
 import { GameDataTransfer } from "./GameDataTransfer";
 import { errorText } from "./i18n";
 import { useI18n } from "./i18n/context";
@@ -14,15 +15,17 @@ interface Props {
   /** Whether the game's chronicles write themselves, on opening and when the game closes. */
   isAutoUpdate: boolean;
   onSave: (values: Record<string, string>, isAutoUpdate: boolean) => Promise<void>;
-  /** An update or an import is running: no other import meanwhile. */
+  /** An update, an import or a clean-up of the copies is running: no other meanwhile. */
   isBusy: boolean;
   /** Called as an import of the game's data starts, then ends. */
   onImporting: (isRunning: boolean) => void;
+  /** The same for save copies going to the recycle bin. */
+  onCleaning: (isRunning: boolean) => void;
   onClose: () => void;
 }
 
 /** Settings that belong to one game (updates, folders), apart from the app-wide settings. */
-export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onClose }: Props) {
+export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onCleaning, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
   const [isAutoUpdateDraft, setIsAutoUpdateDraft] = useState(isAutoUpdate);
@@ -88,6 +91,8 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
           );
         })}
       </div>
+
+      <BackupSpace io={io} game={game} isBusy={isBusy} onCleaning={onCleaning} />
 
       <GameDataTransfer io={io} game={game} isBusy={isBusy} onImporting={onImporting} />
 

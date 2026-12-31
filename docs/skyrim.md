@@ -49,7 +49,9 @@ Autosaves (3 slots) and the quicksave are overwritten by the game, but their dia
 history file stays. The module therefore also lists saves known only from
 `DialogueHistory\*.json` (name fields give time, playtime, level, cell), which keeps old
 sessions in the timeline. The backup copies every new file, so nothing is lost when the
-game rotates or the user deletes saves.
+game rotates or the user deletes saves. A `.skse` co-save is copied only when its `.ess` is still
+in the game's folder or already copied: the game leaves the co-saves of the saves it deletes, and
+one alone cannot be loaded.
 
 ## Dialogue History (powerofthree, Nexus 114238)
 
@@ -266,6 +268,29 @@ Which deaths are kept:
 The dead actors of each save go in
 `%APPDATA%\dev.local.gamechronicle\cache\skyrim-se-deaths-<characterId>.json`, before any name
 is looked up; like the quests, they never need to be read again.
+
+## Clean-up
+
+`cleanup.ts` and `unneededCopies` say which copies the story does without; the
+[core](architecture.md#clean-up) then checks it before anything is offered. The dialogue histories
+always stay: a save without its `.ess` is still in the timeline through its history.
+
+- **`.skse`**: nothing reads them. One goes when its `.ess` is neither copied nor in the game's
+  folder, or goes with it.
+- **`.ess`**: only of a save whose history is copied and readable, whose header is readable, and
+  which the game no longer has. The first and last saves of a session stay (the episode's id, its
+  exact playtime, its quests and deaths), and so does the whole last session, which may go on.
+- Without its `.ess`, a save's playtime comes from its name, to the minute. The `.ess` goes only
+  when that changes neither the order nor the sessions, comparing the save with each other one:
+  a rounded playtime could otherwise drop a save, or cut a session in two, once an earlier save is
+  loaded again.
+
+Nothing is proposed without the game's Data folder: the names in the story come from it, so the
+comparison would prove nothing.
+
+One case is left. When the player loads an older save, the session it belongs to may come to end on
+a save whose `.ess` has gone. That episode is then written again without its last quest changes and
+deaths, as with a save rotated out before any backup.
 
 ## Known limits
 

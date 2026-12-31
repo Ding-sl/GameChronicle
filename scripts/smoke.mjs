@@ -22,7 +22,9 @@
  *   gamesettings  open Skyrim's settings from its hub tile: actions bar in view at the top and
  *             the end of the page, scroll padding alone and with another bar kept hidden, audit,
  *             the same in a narrow window, screenshot without the folders in the temp folder; a change left with
- *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved)
+ *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved); the save
+ *             copies: their size, then "Nettoyer les copies" up to its dialog, audited and
+ *             cancelled (nothing goes to the recycle bin)
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
@@ -793,6 +795,27 @@ const scenarios = {
       })())`);
     };
     const autoUpdate = `document.querySelector('.settings input[type=checkbox]')`;
+    /** Up to the question only: never answers yes. */
+    const checkCleanUp = async () => {
+      const card = `document.getElementById('backups-heading').parentElement`;
+      const button = `${card}.querySelector('button')`;
+      await app.waitFor(`${button}.getAttribute('aria-disabled') === 'false'`, 30_000);
+      await app.evaluate(`${button}.focus(); ${button}.click()`);
+      await wait(200);
+      console.log("clean-up focus kept:", await app.evaluate(`document.activeElement === ${button}`));
+      await app.waitFor(`${button}.getAttribute('aria-disabled') === 'false'`, 300_000);
+      console.log("clean-up:", await app.evaluate(`JSON.stringify((() => {
+        const d = document.querySelector('dialog[open]');
+        return d
+          ? { role: d.getAttribute('role'), named: !!d.getAttribute('aria-labelledby'), described: !!d.getAttribute('aria-describedby'), focus: document.activeElement?.textContent }
+          : { status: ${card}.querySelector('[role=status]').textContent };
+      })())`));
+      if (!(await app.evaluate(`!!document.querySelector('dialog[open]')`))) return;
+      console.log("clean-up audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+      await app.evaluate(`document.querySelector('dialog[open] button.ghost').click()`);
+      await wait(200);
+      console.log("clean-up focus after cancel:", await app.evaluate(`document.activeElement?.textContent`));
+    };
     const checkLayout = async (label) => {
       console.log(`${label}, top:`, await layout("top"));
       console.log(`${label}, end:`, await layout("end"));
@@ -820,6 +843,7 @@ const scenarios = {
     writeFileSync(file, Buffer.from(shot.data, "base64"));
     console.log("screenshot:", file);
     await app.send("Emulation.clearDeviceMetricsOverride");
+    await checkCleanUp();
 
     const before = await app.evaluate(`${autoUpdate}.checked`);
     await app.evaluate(`${autoUpdate}.click()`);

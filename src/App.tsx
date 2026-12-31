@@ -24,7 +24,7 @@ import { loadConfig, saveConfig, type AppConfig } from "./core/store";
 import type { GameModule } from "./core/types";
 import { createTauriIo } from "./io/tauriIo";
 import { onTrayAction, quitApp, setTray, setTrayTooltip, showWindow } from "./io/tray";
-import { BackgroundBar } from "./ui/BackgroundBar";
+import { BackgroundBar, type HeldBy } from "./ui/BackgroundBar";
 import { BottomNav, type NavEntry } from "./ui/BottomNav";
 import { ChronicleScreen } from "./ui/ChronicleScreen";
 import { DiagnosticsScreen } from "./ui/DiagnosticsScreen";
@@ -106,8 +106,9 @@ export default function App() {
   const [error, setError] = useState<unknown>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [scan, setScan] = useState<HubScan | null>(null);
-  /** An import is replacing data: nothing else may write it. */
-  const [isImporting, setIsImporting] = useState(false);
+  /** An import replaces data, or a clean-up removes copies: nothing else may write or read them. */
+  const [held, setHeld] = useState<HeldBy | null>(null);
+  const isHeld = held !== null;
   /**
    * From the start of an import to the closing of the settings, chronicles are kept closed:
    * an open one would show, and save, the data from before.
@@ -124,7 +125,7 @@ export default function App() {
   const [screenProgress, setScreenProgress] = useState<ProgressStatus | null>(null);
   /** "Quitter" from the icon during an update: the user is asked first. */
   const [isQuitAsked, setIsQuitAsked] = useState(false);
-  /** Quitting confirmed: the app closes once the update has stopped, or the import ended. */
+  /** Quitting confirmed: the app closes once the update has stopped, or the import or clean-up ended. */
   const [isQuitting, setIsQuitting] = useState(false);
   const keepUpdating = useRef<HTMLButtonElement>(null);
 
@@ -146,8 +147,8 @@ export default function App() {
   }, [overlay]);
 
   useEffect(() => {
-    if (!overlay && !isImporting) setIsChronicleClosed(false);
-  }, [overlay, isImporting]);
+    if (!overlay && !isHeld) setIsChronicleClosed(false);
+  }, [overlay, isHeld]);
 
   useEffect(() => {
     (async () => {
@@ -227,13 +228,13 @@ export default function App() {
     writer,
     writingLanguage,
     chronicle: chronicleHandle,
-    isBlocked: isBusy || isImporting || isQuitting,
+    isBlocked: isBusy || isHeld || isQuitting,
     startNotice,
   });
   /** An update is under way, on the chronicle's screen or on the app's own. */
   const isUpdating = isBusy || background.running !== null;
   useEffect(() => {
-    noticeNavigation.current = { isLocked: isUpdating || isImporting, enabled: context?.config.enabledGames ?? [] };
+    noticeNavigation.current = { isLocked: isUpdating || isHeld, enabled: context?.config.enabledGames ?? [] };
   });
 
   // The notification area icon, while the close button is to hide the app there.
@@ -258,19 +259,19 @@ export default function App() {
     if (isCloseToTray) setTrayTooltip(tooltip).catch((e: unknown) => console.warn("Tooltip not set", e));
   }, [isCloseToTray, tooltip]);
 
-  const latestTray = useRef({ isUpdating, isImporting, updateLastPlayed: background.updateLastPlayed });
+  const latestTray = useRef({ isUpdating, isHeld, updateLastPlayed: background.updateLastPlayed });
   useEffect(() => {
-    latestTray.current = { isUpdating, isImporting, updateLastPlayed: background.updateLastPlayed };
+    latestTray.current = { isUpdating, isHeld, updateLastPlayed: background.updateLastPlayed };
   });
   useEffect(() => {
     let isListening = true;
     let unlisten: (() => void) | undefined;
     onTrayAction((action) => {
-      const { isUpdating, isImporting, updateLastPlayed } = latestTray.current;
+      const { isUpdating, isHeld, updateLastPlayed } = latestTray.current;
       if (action === "update") return void updateLastPlayed();
-      if (!isUpdating && !isImporting) return void quitApp().catch(setError);
-      // An import cannot stop halfway: the app quits once it has ended.
-      if (isImporting) setIsQuitting(true);
+      if (!isUpdating && !isHeld) return void quitApp().catch(setError);
+      // An import or a clean-up cannot stop halfway: the app quits once it has ended.
+      if (isHeld) setIsQuitting(true);
       else setIsQuitAsked(true);
       showWindow().catch((e: unknown) => console.warn("Window not shown", e));
     }).then(
@@ -284,8 +285,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (isQuitting && !isUpdating && !isImporting) quitApp().catch(setError);
-  }, [isQuitting, isUpdating, isImporting]);
+    if (isQuitting && !isUpdating && !isHeld) quitApp().catch(setError);
+  }, [isQuitting, isUpdating, isHeld]);
 
   const confirmQuit = () => {
     setIsQuitAsked(false);
@@ -383,12 +384,12 @@ export default function App() {
 
   return (
     <I18nProvider language={uiLanguage}>
-      <BottomNav current={overlay && overlay.kind !== "game-settings" ? "settings" : "games"} isLocked={isUpdating || isImporting} onGo={goTo} />
+      <BottomNav current={overlay && overlay.kind !== "game-settings" ? "settings" : "games"} isLocked={isUpdating || isHeld} onGo={goTo} />
       <main className="page">
         <BackgroundBar
           status={background.status}
           isQuitting={isQuitting}
-          isImporting={isImporting}
+          held={held}
           isRunning={background.running !== null && !background.running.isCopy}
           isStopping={background.isStopping}
           onStop={background.stop}
@@ -461,11 +462,12 @@ export default function App() {
             values={config.gameSettings[overlay.game.id] ?? {}}
             isAutoUpdate={isAutoUpdated(config, overlay.game.id)}
             onSave={(values, isAutoUpdate) => saveGameSettings(overlay.game, values, isAutoUpdate)}
-            isBusy={isUpdating || isImporting}
+            isBusy={isUpdating || isHeld}
             onImporting={(isRunning) => {
-              setIsImporting(isRunning);
+              setHeld(isRunning ? "import" : null);
               if (isRunning) setIsChronicleClosed(true);
             }}
+            onCleaning={(isRunning) => setHeld(isRunning ? "cleanUp" : null)}
             onClose={closeOverlay}
           />
         )}
@@ -483,7 +485,7 @@ export default function App() {
             gameSort={gameSort}
             lastCharacter={config.lastCharacter}
             view={screen}
-            isBusy={isUpdating || isImporting}
+            isBusy={isUpdating || isHeld}
             onView={navigate}
             onSort={(sort: GameSort) => updateConfig({ ...config, gameSort: sort })}
             onOpenSettings={(game, from) => openOverlay({ kind: "game-settings", game }, from)}
@@ -509,7 +511,8 @@ export default function App() {
                 writingLanguage={writingLanguage}
                 isAutoUpdate={isAutoUpdated(config, game.id)}
                 onBusyChange={setIsBusy}
-                otherUpdate={background.running?.game.name ?? null}
+                // Nor does it copy saves while copies go to the recycle bin.
+                otherUpdate={background.running?.game.name ?? (isHeld ? game.name : null)}
                 onProgress={setScreenProgress}
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}

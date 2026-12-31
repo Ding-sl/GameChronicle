@@ -148,6 +148,11 @@ There is no playtime:
   reloaded) and runs where nothing happened; the interface and the prompts show no
   playtime for this game.
 
+The [clean-up of the copies](architecture.md#clean-up) uses the same rule: among the states
+copied by one backup run, only the newest is told. The others can go once the game no longer has
+them, when that newest one is readable. Without `copies.json`, the runs are unknown and nothing is
+proposed.
+
 ## Known gaps
 
 - No place per episode.

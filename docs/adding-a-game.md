@@ -73,6 +73,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | `detect` | Whether the game seems to be on this PC. |
 | `listCharacters` | The playthroughs found. |
 | `backup`, `backupFolders` | Copies the new saves, with `copySave`; the folders these copies are in. |
+| `unneededCopies` (optional) | The copies the story does without, for the [clean-up](architecture.md#clean-up). Leave it out when the story needs them all. |
 | `loadCharacter` | One playthrough's saves, in the order they were made, with their dialogue if there is any. |
 | `readProgress` (optional) | What each save says the player has done. |
 | `readJournals` (optional) | The quest journal in each save, for the quest panel. |

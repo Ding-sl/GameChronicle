@@ -291,6 +291,28 @@ exists keeps its `episodeId` and shows "épisode introuvable" until the user lin
 again. A malformed `todos.json` or `dismissed.json` stops the screen with an error instead
 of being replaced.
 
+### Clean-up
+
+"Nettoyer les copies", in a game's settings, sends to the recycle bin the save copies the story
+does without (`src/core/cleanup.ts`). It runs on that button only.
+
+1. **Candidates**: the module's `unneededCopies` names them, one playthrough at a time, with the
+   game's own folder of saves. A game without this member needs all its copies. Only a file found
+   in the module's backup folders is kept, never a `.json`.
+2. **Not copied again**: the next backup is simulated without the candidates, its writes kept in
+   memory. If it would copy one again, the playthrough keeps them all.
+3. **Proof**: the playthrough is loaded with and without the candidates, with the game's folder and
+   without it, as when the game is uninstalled. Everything must be the same: the episodes and their
+   order, their hashes, quests, deaths, places and playtime, the journal and the saves before each
+   episode. Only the number of saves behind an episode may fall. A difference, an error or an
+   episode that cannot be read drops the whole playthrough, and the app says it could not check it.
+4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
+   their name.
+5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out
+   again: if it is no longer the one agreed to, the new one is shown and nothing has gone.
+
+Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
+
 ## To-do list (src/core/todos.ts)
 
 The player's own tasks for a character, optionally linked to an episode. Pure functions
@@ -354,7 +376,7 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `save_markdown_as` | Windows "Save as" dialog (`rfd`), writes the text where the user chose, returns the path or nothing |
 | `save_json_as` | the same for a game's data export |
 | `open_json_file` | Windows "Open" dialog for a JSON file, returns its text (64 MB at most) or nothing |
-| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or a folder directly inside a backup folder set in `config.json`; unit-tested with `cargo test` |
+| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or, in a backup folder set in `config.json`, a folder directly inside it or a file whose place and name are those of a save copy; unit-tested with `cargo test` |
 | `read_game_registry` | no input; Steam's install folder, GOG's games, the executables Windows recognized as games, the programs of Windows' uninstall list with their install folder, and `%ProgramData%`, from fixed registry keys, read only |
 | `pick_folder` | Windows folder picker (`rfd`), returns the chosen path or nothing; reads nothing |
 | `exe_icon` | main icon of an existing `.exe` on a local drive (never started), as width, height and RGBA pixels in a binary IPC response; refuses any other path; unit-tested with `cargo test` |
@@ -422,6 +444,8 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   action the page follows the game to its new tab.
 - `GameCoverage.tsx`: what a game's story tells and leaves out, from the `coverage` of its module
   (`src/core/coverage.ts`), which also makes the pages of [docs/games/](games/README.md).
+- `BackupSpace.tsx`: in a game's settings, the space its save copies take and the button that cleans
+  them up ([Clean-up](#clean-up)).
 - `IconButton.tsx`: every secondary action is an icon whose accessible name stays on the
   button; its label shows in a tooltip on hover and keyboard focus, Escape hides it.
   Primary actions (Mettre à jour, Tout régénérer, Importer, dialog buttons) keep their
