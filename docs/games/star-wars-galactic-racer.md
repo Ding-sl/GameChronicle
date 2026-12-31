@@ -19,6 +19,8 @@
 ## Not read by the app yet
 
 - The racing memories (the podracing missions)
+- The deaths: the app does not look for them in the saves yet
+- The character's level: the app does not look for it in the saves yet
 
 ## Good to know
 

@@ -1,4 +1,4 @@
-import type { Coverage } from "../../coverage";
+import { DEATHS_NOT_SOUGHT, LEVEL_NOT_SOUGHT, type Coverage } from "../../coverage";
 
 export const KINGDOM_COME_2_COVERAGE: Coverage = {
   topics: { dialogue: "yes", quests: "yes", places: "yes", deaths: "no", level: "no", playtime: "yes" },
@@ -22,14 +22,8 @@ export const KINGDOM_COME_2_COVERAGE: Coverage = {
   ],
   notInSaves: [],
   notRead: [
-    {
-      fr: "Les morts : l'application ne les a pas encore cherchées dans les sauvegardes",
-      en: "The deaths: the app does not look for them in the saves yet",
-      "zh-CN": "死亡信息：应用尚未在存档中查找",
-      ru: "Смерти: приложение пока не ищет их в сохранениях",
-      es: "Las muertes: la aplicación aún no las busca en las partidas guardadas",
-      "pt-BR": "As mortes: o aplicativo ainda não as procura nos jogos salvos",
-    },
+    DEATHS_NOT_SOUGHT,
+    LEVEL_NOT_SOUGHT,
     {
       fr: "Le nom de certains personnages, racontés comme des inconnus",
       en: "The name of some characters, told as strangers",

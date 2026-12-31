@@ -13,6 +13,7 @@
 ## Not in the saves
 
 - The dialogue: no line is quoted
+- The character's level: the saves give none
 - The order of events between two saves
 
 ## Not read by the app yet

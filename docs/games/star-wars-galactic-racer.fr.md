@@ -19,6 +19,8 @@
 ## Pas encore lu par l'application
 
 - Les souvenirs de course (les missions de podracing)
+- Les morts : l'application ne les cherche pas encore dans les sauvegardes
+- Le niveau du personnage : l'application ne le cherche pas encore dans les sauvegardes
 
 ## À savoir
 

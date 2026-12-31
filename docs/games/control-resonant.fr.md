@@ -13,6 +13,7 @@
 ## Absent des sauvegardes
 
 - Les dialogues : aucune réplique n'est citée
+- Le niveau du personnage : les sauvegardes n'en donnent aucun
 - L'ordre des événements entre deux sauvegardes
 
 ## Pas encore lu par l'application

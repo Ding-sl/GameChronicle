@@ -12,11 +12,11 @@
 
 ## Not in the saves
 
-- The fights against ordinary opponents, who have no name of their own
 - What happens while exploring without dialogue: only the places, the playtime and the named victims remain
 
 ## Not read by the app yet
 
+- The ordinary opponents you killed: they have no name of their own, and the story leaves them out
 - The texts of the quest journal: only the names of the quests and their objectives are read
 
 ## Good to know

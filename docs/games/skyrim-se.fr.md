@@ -12,11 +12,11 @@
 
 ## Absent des sauvegardes
 
-- Les combats contre des adversaires ordinaires, qui n'ont pas de nom à eux
 - Ce qui se passe pendant une exploration sans dialogue : il n'en reste que les lieux, le temps de jeu et les victimes qui ont un nom
 
 ## Pas encore lu par l'application
 
+- Les adversaires ordinaires que tu as tués : ils n'ont pas de nom à eux, et le récit les laisse de côté
 - Les textes du journal de quêtes : seuls le nom des quêtes et leurs objectifs sont lus
 
 ## À savoir

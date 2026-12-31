@@ -1,4 +1,4 @@
-import { NO_DIALOGUE, SINGLE_PROLOGUE, STEAM_VERSION_TRIED, type Coverage } from "../../coverage";
+import { DEATHS_NOT_SOUGHT, NO_DIALOGUE, NO_LEVEL, SINGLE_PROLOGUE, STEAM_VERSION_TRIED, type Coverage } from "../../coverage";
 
 export const CRIMSON_COVERAGE: Coverage = {
   topics: { dialogue: "no", quests: "yes", places: "partly", deaths: "no", level: "no", playtime: "no" },
@@ -22,6 +22,7 @@ export const CRIMSON_COVERAGE: Coverage = {
   ],
   notInSaves: [
     NO_DIALOGUE,
+    NO_LEVEL,
     {
       fr: "Le temps de jeu",
       en: "The playtime",
@@ -48,6 +49,7 @@ export const CRIMSON_COVERAGE: Coverage = {
       es: "El lugar donde ocurre cada episodio: solo se cuentan los lugares que Kliff descubre",
       "pt-BR": "O lugar onde cada episódio acontece: só são contados os lugares que Kliff descobre",
     },
+    DEATHS_NOT_SOUGHT,
   ],
   goodToKnow: [
     {

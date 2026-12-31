@@ -1,4 +1,4 @@
-import { SINGLE_PROLOGUE, type Coverage } from "../../coverage";
+import { DEATHS_NOT_SOUGHT, LEVEL_NOT_SOUGHT, SINGLE_PROLOGUE, type Coverage } from "../../coverage";
 
 export const GALACTIC_RACER_COVERAGE: Coverage = {
   topics: { dialogue: "yes", quests: "partly", places: "partly", deaths: "no", level: "no", playtime: "no" },
@@ -63,6 +63,8 @@ export const GALACTIC_RACER_COVERAGE: Coverage = {
       es: "Los recuerdos de carreras (las misiones de vainas)",
       "pt-BR": "As memórias de corrida (as missões de podracing)",
     },
+    DEATHS_NOT_SOUGHT,
+    LEVEL_NOT_SOUGHT,
   ],
   goodToKnow: [
     {

@@ -13,6 +13,7 @@
 
 ## Not in the saves
 
+- A list of quests: only the steps of the story are recorded
 - The answers chosen in a dialogue: when several were possible, none is told
 - Where a dialogue was broken off: it may be told up to its end
 - The dialogue heard in the shell memories: only the title of the memory is told

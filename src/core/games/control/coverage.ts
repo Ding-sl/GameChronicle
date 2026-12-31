@@ -1,4 +1,4 @@
-import { NO_DIALOGUE, STEAM_VERSION_TRIED, type Coverage } from "../../coverage";
+import { NO_DIALOGUE, NO_LEVEL, STEAM_VERSION_TRIED, type Coverage } from "../../coverage";
 
 export const CONTROL_COVERAGE: Coverage = {
   topics: { dialogue: "no", quests: "yes", places: "yes", deaths: "partly", level: "no", playtime: "yes" },
@@ -30,6 +30,7 @@ export const CONTROL_COVERAGE: Coverage = {
   ],
   notInSaves: [
     NO_DIALOGUE,
+    NO_LEVEL,
     {
       fr: "L'ordre des événements entre deux sauvegardes",
       en: "The order of events between two saves",

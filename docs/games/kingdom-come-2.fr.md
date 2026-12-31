@@ -11,7 +11,8 @@
 
 ## Pas encore lu par l'application
 
-- Les morts : l'application ne les a pas encore cherchées dans les sauvegardes
+- Les morts : l'application ne les cherche pas encore dans les sauvegardes
+- Le niveau du personnage : l'application ne le cherche pas encore dans les sauvegardes
 - Le nom de certains personnages, racontés comme des inconnus
 
 ## À savoir

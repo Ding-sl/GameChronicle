@@ -12,12 +12,14 @@
 ## Not in the saves
 
 - The dialogue: no line is quoted
+- The character's level: the saves give none
 - The playtime
 - The mission under way: nothing sets it apart from the available ones
 
 ## Not read by the app yet
 
 - The place where each episode happens: only the places Kliff discovers are told
+- The deaths: the app does not look for them in the saves yet
 
 ## Good to know
 

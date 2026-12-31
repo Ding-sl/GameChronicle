@@ -38,6 +38,14 @@ export const MORTAL_SHELL_2_COVERAGE: Coverage = {
   ],
   notInSaves: [
     {
+      fr: "Une liste de quêtes : seules les étapes de l'histoire y sont notées",
+      en: "A list of quests: only the steps of the story are recorded",
+      "zh-CN": "任务列表：只记录了剧情的进展",
+      ru: "Список заданий: записаны только этапы истории",
+      es: "Una lista de misiones: solo se registran las etapas de la historia",
+      "pt-BR": "Uma lista de missões: só as etapas da história são registradas",
+    },
+    {
       fr: "Les réponses choisies dans un dialogue : quand plusieurs étaient possibles, aucune n'est racontée",
       en: "The answers chosen in a dialogue: when several were possible, none is told",
       "zh-CN": "对话中选择的回答：当存在多种可能时，一个也不会讲述",

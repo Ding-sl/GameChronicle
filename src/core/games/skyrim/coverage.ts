@@ -30,14 +30,6 @@ export const SKYRIM_COVERAGE: Coverage = {
   ],
   notInSaves: [
     {
-      fr: "Les combats contre des adversaires ordinaires, qui n'ont pas de nom à eux",
-      en: "The fights against ordinary opponents, who have no name of their own",
-      "zh-CN": "与没有专属名字的普通敌人的战斗",
-      ru: "Бои с обычными противниками, у которых нет собственного имени",
-      es: "Los combates contra adversarios corrientes, que no tienen nombre propio",
-      "pt-BR": "Os combates contra adversários comuns, que não têm nome próprio",
-    },
-    {
       fr: "Ce qui se passe pendant une exploration sans dialogue : il n'en reste que les lieux, le temps de jeu et les victimes qui ont un nom",
       en: "What happens while exploring without dialogue: only the places, the playtime and the named victims remain",
       "zh-CN": "没有对话的探索过程：只留下地点、游戏时间和有名字的被击杀者",
@@ -47,6 +39,14 @@ export const SKYRIM_COVERAGE: Coverage = {
     },
   ],
   notRead: [
+    {
+      fr: "Les adversaires ordinaires que tu as tués : ils n'ont pas de nom à eux, et le récit les laisse de côté",
+      en: "The ordinary opponents you killed: they have no name of their own, and the story leaves them out",
+      "zh-CN": "你击杀的普通敌人：他们没有专属名字，故事不会讲述",
+      ru: "Убитые тобой обычные противники: у них нет собственного имени, и рассказ их пропускает",
+      es: "Los adversarios corrientes que mataste: no tienen nombre propio y el relato los deja de lado",
+      "pt-BR": "Os adversários comuns que você matou: não têm nome próprio, e a história os deixa de fora",
+    },
     {
       fr: "Les textes du journal de quêtes : seuls le nom des quêtes et leurs objectifs sont lus",
       en: "The texts of the quest journal: only the names of the quests and their objectives are read",

@@ -13,6 +13,7 @@
 
 ## Absent des sauvegardes
 
+- Une liste de quêtes : seules les étapes de l'histoire y sont notées
 - Les réponses choisies dans un dialogue : quand plusieurs étaient possibles, aucune n'est racontée
 - Le moment où un dialogue a été interrompu : il peut être raconté jusqu'à sa fin
 - Les dialogues entendus dans les souvenirs des coquilles : seul le titre du souvenir est raconté

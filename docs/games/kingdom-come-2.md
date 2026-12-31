@@ -12,6 +12,7 @@
 ## Not read by the app yet
 
 - The deaths: the app does not look for them in the saves yet
+- The character's level: the app does not look for it in the saves yet
 - The name of some characters, told as strangers
 
 ## Good to know

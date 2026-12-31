@@ -12,12 +12,14 @@
 ## Absent des sauvegardes
 
 - Les dialogues : aucune réplique n'est citée
+- Le niveau du personnage : les sauvegardes n'en donnent aucun
 - Le temps de jeu
 - La mission en cours : rien ne la distingue des missions disponibles
 
 ## Pas encore lu par l'application
 
 - Le lieu où se passe chaque épisode : seuls les lieux que Kliff découvre sont racontés
+- Les morts : l'application ne les cherche pas encore dans les sauvegardes
 
 ## À savoir
 
