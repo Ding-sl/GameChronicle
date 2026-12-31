@@ -20,6 +20,7 @@ import { isServiceError } from "../core/errors";
 import type { CorrectionDraft } from "../core/history";
 import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
+import { journeyOf } from "../core/journey";
 import type { Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
@@ -34,6 +35,7 @@ import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
 import { BookLoader, Loading } from "./Loading";
+import { JourneySection } from "./JourneySection";
 import { Modal } from "./Modal";
 import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
@@ -569,6 +571,8 @@ export function ChronicleScreen({
   const lastWritten = lastWrittenMs(chronicle);
   /** Null without a journal: the quest panel is left out. */
   const quests = activeQuests(view.episodes);
+  /** Null when the saves give neither playtime, level nor place. */
+  const journey = journeyOf(view.episodes);
   const keptCount = view.episodes.filter((ep) => !ep.isUnreadable && isKeptCorrection(ep)).length;
   /** What "Tout régénérer" has written: the episodes, the complete chapters and "Statut". */
   const textCount = view.episodes.filter((ep) => !ep.isUnreadable).length - keptCount + chapters.filter((c) => c.isComplete).length + 1;
@@ -712,6 +716,9 @@ export function ChronicleScreen({
             <div className="chronicle-rest">
               <div hidden={isSearching}>
                 <TodoSection controls={todoControls} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
+                {journey && (
+                  <JourneySection journey={journey} episodes={view.episodes} choices={episodeChoices} onGoToEpisode={goToEpisode} />
+                )}
               </div>
 
               {isSearching ? (

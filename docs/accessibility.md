@@ -48,7 +48,10 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents
   a `nav` and the quests an `aside`, each labelled.
-- **Collapsible sections** (episodes, chapters, "À faire", "Sommaire", "Quêtes en cours", "Ce
+- **Tables** are native, with a `caption` and `scope` on the headings. Under a width set in `rem`
+  the rows stack, each value beside its label, rather than scroll sideways; the column headings
+  stay for screen readers, and the labels shown instead have an empty alternative.
+- **Collapsible sections** (episodes, chapters, "À faire", "Parcours", "Sommaire", "Quêtes en cours", "Ce
   qui est raconté" on a game's page)
   follow the disclosure pattern: the heading
   stays in the outline and holds a `<button aria-expanded aria-controls>` carrying the
@@ -92,7 +95,9 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
    screens (unnamed controls, unlabelled fields, heading outline, duplicate ids, exposed
    SVG, focus on open and close of each settings screen, collapsible sections, quest
    dialog, regenerate confirmation, bottom menu, icon tooltips, Ctrl+F). Expected output: empty problem lists,
-   `expanded` starting with `11` then only `0` (to-do list and latest episode open),
+   `expanded` with the contents, the to-do list and the latest episode (and its chapter) at `1`,
+   the quests, "Parcours" and the other episodes at `0`,
+   `journey` true but for `isOverflowing`, its `journeyAudit` empty and `journeyLink` on "episode-1",
    `toggle` and `questDialog` all true (its `audit` empty), `regenerateDialog` modal with
    role `alertdialog`, named, described, `focus` = "Annuler", `focusBack` = "Tout
    régénérer", `versionsDialog` modal with focus on its `H2`, empty `audit` and focus back
@@ -188,6 +193,9 @@ Done:
   `hidden`, never unmounted), matches marked with `<mark>` in the primary button colours
   (`Mark`/`MarkText` in forced colours), the number of results announced once typing
   pauses. Escape or "Effacer" clears it and keeps the focus in the field.
+- "Parcours": the table and the places say in words all there is to know (no chart); a link to an
+  episode opens it and moves the focus to its heading, as the contents do. An unknown value is
+  read as such, not as a dash.
 - "Sommaire" and quest links clear the search, open their chapter or episode and move the
   focus to its heading. Search and contents are checked by `npm run smoke -- a11y`.
 - App settings: a `nav` "Accès rapide" lists the sections as buttons; each one scrolls its

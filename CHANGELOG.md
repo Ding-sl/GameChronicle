@@ -12,6 +12,11 @@ What changes for players, version by version. The numbers follow
 - The copies of your saves are safer, for every game: a copy that is interrupted, or made just as
   the game writes a new save, no longer takes the place of a good one. The save is copied the next
   time. A copy cut short earlier is made again if the game still has the save.
+- "Journey", in a chronicle, shows the playthrough at a glance: the time played, the current level,
+  a table of the episodes with their date, duration, level and places, and every place where you
+  saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
+  Wars Galactic Racer do not have it: their saves give nothing to show there.
+- A duration just under an hour no longer shows as "60 min".
 - New game: Kingdom Come: Deliverance II (Steam version). The recap tells the conversations
   held, with the game's own lines, the quests, what Henry wrote in his journal and the places;
   the quests under way show in their panel. One playthrough per folder of saves. The game

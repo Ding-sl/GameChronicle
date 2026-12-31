@@ -475,6 +475,10 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   autosave, 800 ms, and on blur), the tasks linked to the episode and a form to add one.
 - `StatusCard.tsx`: "Statut", its open threads with "Ajouter aux tâches" and "Retirer", and
   the removed ones folded in a `details` with "Remettre".
+- `JourneySection.tsx`: "Parcours", closed at first: the playthrough in short, a table with one row
+  per episode and the places of the saves. `src/core/journey.ts` works it out from the episodes
+  already loaded: the durations are added up, and those the saves do not give are counted, not
+  guessed. A game that gives neither playtime, level nor place has no such section.
 - `TodoSection.tsx`: "À faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the
