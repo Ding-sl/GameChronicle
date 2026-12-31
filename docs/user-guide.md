@@ -26,7 +26,8 @@ by name or by last played. Choosing a game opens its page beside the list of the
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
-Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade),
+Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade,
+a survival or a story in The Long Dark),
 the last one chosen being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -159,6 +160,7 @@ never in the files below.
 | Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
 | Mortal Shell II backups | `%APPDATA%\dev.local.gamechronicle\backups\mortal-shell-2\slot-<n>\` (default; see `backupRoot`) |
 | Stellar Blade backups | `%APPDATA%\dev.local.gamechronicle\backups\stellar-blade\run-<n>\` (default; see `backupRoot`) |
+| The Long Dark backups | `%APPDATA%\dev.local.gamechronicle\backups\longdark\survival-<n>\` and `story-<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -205,6 +207,12 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\AppData\\Local\\SB\\Saved\\SaveGames",
       "gameDir": "D:\\Games\\StellarBlade",
       "backupRoot": "D:\\Backups\\Stellar Blade"
+    },
+    "longdark": {
+      "sendNotes": "on",
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\Hinterland\\TheLongDark",
+      "gameDir": "D:\\Games\\TheLongDark",
+      "backupRoot": "D:\\Backups\\The Long Dark"
     }
   }
 }
@@ -227,4 +235,7 @@ found through Steam or Windows. For Kingdom Come: Deliverance II, `saveDir` defa
 `%LOCALAPPDATA%\MortalShell2\Saved\SaveGames` and `gameDir` (the folder holding
 `MortalShell2.exe`) is found through Steam or Windows. For Stellar Blade, `saveDir` defaults to
 `%LOCALAPPDATA%\SB\Saved\SaveGames` and `gameDir` (the folder holding `SB.exe`) is found
-through Steam or Windows.
+through Steam or Windows. For The Long Dark, `saveDir` defaults to
+`%LOCALAPPDATA%\Hinterland\TheLongDark` and `gameDir` (the folder holding `tld.exe`) is found
+through Steam or Windows; `sendNotes`, `on` by default, sends the notes you type in the game's
+journal to the writing service with the rest of the request, and `off` keeps them on the PC.

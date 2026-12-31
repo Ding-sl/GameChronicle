@@ -16,6 +16,7 @@ Game Chronicle tells what a game's saves record, so not every story has the same
 | [Star Wars Galactic Racer](star-wars-galactic-racer.md) | yes | partly | partly | no | no | no |
 | [Stellar Blade](stellar-blade.md) | yes | yes | partly | partly | no | partly |
 | [The Elder Scrolls V: Skyrim](skyrim-se.md) | yes | yes | yes | partly | yes | yes |
+| [The Long Dark](longdark.md) | no | yes | yes | partly | no | no |
 
 - **Dialogue**: the lines heard in the game
 - **Quests**: quests, missions or steps of the story

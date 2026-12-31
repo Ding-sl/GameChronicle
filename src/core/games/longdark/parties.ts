@@ -1,0 +1,113 @@
+/** Groups the saves by run, and gives each ended run the record that closes it. */
+import type { SaveInfo } from "../../types";
+import { warn } from "../../warnings";
+import { compareRun, type SurvivalRecord } from "./records";
+import type { LongDarkSave, RunKind, RunState } from "./saveFile";
+
+/** A state of a run, copied or still in the game's folder. */
+export interface FoundSave {
+  /** Id of its partie. */
+  partieId: string;
+  /** The game's file name (`sandbox1`). */
+  slot: string;
+  stamp: string;
+  savedAtMs: number;
+  /** Absent when the file cannot be read. */
+  save?: LongDarkSave;
+}
+
+export interface Partie {
+  id: string;
+  kind: RunKind;
+  /** Oldest first; none for an ended run known by its record only. */
+  saves: FoundSave[];
+  record?: SurvivalRecord;
+}
+
+/** What a survival slot of the game's folder holds. */
+export interface LiveSlot {
+  /** Absent when the file cannot be read. */
+  partieId?: string;
+  writtenMs: number;
+}
+
+/** In-game time the end of a run counts at least for, so that its episode is not taken for a reload. */
+const MIN_END_SEC = 120;
+
+export const partieIdOf = (save: LongDarkSave) => `${save.kind}-${save.seed >>> 0}`;
+/** Key of a save in the timeline, and the name of its copy; the same whatever the time zone. */
+export const saveId = ({ stamp, slot }: Pick<FoundSave, "stamp" | "slot">) => `${stamp}_${slot}`;
+const recordId = (record: SurvivalRecord) => `record-${record.stamp}`;
+
+/**
+ * `liveSlots`: by file name.
+ * A record is given to a run only when nothing else fits, and shown as a run of its own only when
+ * it can be none of the known ones: the same run is never told twice.
+ */
+export function partiesOf(found: FoundSave[], records: SurvivalRecord[], liveSlots: Map<string, LiveSlot>): Partie[] {
+  const parties = new Map<string, Partie>();
+  for (const save of [...found].sort((a, b) => a.savedAtMs - b.savedAtMs)) {
+    const partie = parties.get(save.partieId);
+    if (partie) partie.saves.push(save);
+    else parties.set(save.partieId, { id: save.partieId, kind: save.partieId.startsWith("story") ? "story" : "survival", saves: [save] });
+  }
+
+  const survivals = [...parties.values()].filter((partie) => partie.kind === "survival");
+  const lastOf = (partie: Partie) => partie.saves[partie.saves.length - 1];
+  /** The game still has the run: a file that cannot be read may be it, unless written since its end. */
+  const isLive = (partie: Partie, record: SurvivalRecord) => {
+    const live = liveSlots.get(lastOf(partie).slot);
+    if (!live) return false;
+    return live.partieId ? live.partieId === partie.id : live.writtenMs <= record.endedAtMs;
+  };
+  const closes = (record: SurvivalRecord, partie: Partie) => {
+    const { save } = lastOf(partie);
+    return save !== undefined && !isLive(partie, record) && compareRun(record, save) === "same";
+  };
+  const mayBe = (record: SurvivalRecord, partie: Partie) =>
+    partie.saves.some(({ save, savedAtMs }) => (save ? compareRun(record, save) !== "other" : savedAtMs <= record.endedAtMs));
+
+  const alone: Partie[] = [];
+  for (const record of records) {
+    const possible = survivals.filter((partie) => mayBe(record, partie));
+    if (possible.length === 0) {
+      alone.push({ id: recordId(record), kind: "survival", saves: [], record });
+      continue;
+    }
+    const [partie] = possible;
+    const isCertain = possible.length === 1 && closes(record, partie) && records.filter((r) => closes(r, partie)).length === 1;
+    if (isCertain) partie.record = record;
+    else warn("saves", "The Long Dark survival record left out: its run is not certain", new Error("ambiguous record"));
+  }
+  return [...parties.values(), ...alone];
+}
+
+/** The states of a run by save id, oldest first; the record of its end is the last one. */
+export function statesOf(partie: Partie): Map<string, RunState | undefined> {
+  const states = new Map<string, RunState | undefined>(partie.saves.map((found) => [saveId(found), found.save]));
+  if (partie.record) states.set(recordId(partie.record), partie.record);
+  return states;
+}
+
+/** `location`: the name of a save's place. The clock is the in-game time survived. */
+export function timelineOf(partie: Partie, location: (state: RunState) => string | undefined): SaveInfo[] {
+  const infos = partie.saves.map(
+    (found): SaveInfo => ({
+      file: saveId(found),
+      realTimeMs: found.savedAtMs,
+      gameClockSec: found.save && found.save.hours * 3600,
+      location: found.save && location(found.save),
+    }),
+  );
+  if (!partie.record) return infos;
+  const lastClock = infos[infos.length - 1]?.gameClockSec ?? 0;
+  return [
+    ...infos,
+    {
+      file: recordId(partie.record),
+      realTimeMs: partie.record.endedAtMs,
+      gameClockSec: Math.max(partie.record.hours * 3600, lastClock + MIN_END_SEC),
+      location: location(partie.record),
+    },
+  ];
+}

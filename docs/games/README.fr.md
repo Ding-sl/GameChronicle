@@ -16,6 +16,7 @@ Game Chronicle raconte ce que les sauvegardes d'un jeu enregistrent : tous les r
 | [Star Wars Galactic Racer](star-wars-galactic-racer.fr.md) | oui | en partie | en partie | non | non | non |
 | [Stellar Blade](stellar-blade.fr.md) | oui | oui | en partie | en partie | non | en partie |
 | [The Elder Scrolls V: Skyrim](skyrim-se.fr.md) | oui | oui | oui | en partie | oui | oui |
+| [The Long Dark](longdark.fr.md) | non | oui | oui | en partie | non | non |
 
 - **Dialogues** : les répliques entendues dans le jeu
 - **Quêtes** : les quêtes, les missions ou les étapes de l'histoire

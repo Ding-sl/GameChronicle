@@ -26,6 +26,13 @@ What changes for players, version by version. The numbers follow
   quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
   you played before the first copy of the save is told too, one episode per session, from the
   dates of the quests. Each New Game+ is a playthrough of its own.
+- New game: The Long Dark. A survival is told from the game's own journal, day after day: the places
+  you entered, your injuries and illnesses, the rest, then the animals killed, the documents you carry and
+  the missions. WINTERMUTE's episodes 1 to 4 are told from their missions, without dialogue. The notes
+  you type in the journal are part of the story, which means they are sent to the writing service: an
+  option in the game's settings keeps them on your PC. Everything played before the first copy of a save
+  is one prologue episode. How a survival ended is told from the record the game keeps, which has not
+  been tried on a real one yet.
 - What each game's story tells is now written down: what its saves leave out, what the app does
   not read yet, and what it needs. It is on the game's page in the app, under "What the story
   tells", even before the game is enabled, and on GitHub, with a table that compares the games.
