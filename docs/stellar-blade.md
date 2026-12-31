@@ -46,7 +46,7 @@ In the achievement list:
 
 A property that is absent has its default value: a run that has just begun may lack whole parts. Once
 a quest is completed, a save without one of them is refused, and so is one with a property that
-is there and cannot be read, rather than counting less.
+is there and cannot be read, or is of another type than expected, rather than counting less.
 
 ## Scenes
 
@@ -143,7 +143,10 @@ A session without any of these dates leaves no trace: it is told with the next o
 - Playtime is counted from the last save known of the run before, or from the beginning of the run when
   its first save was made in the hours that followed. Without either, it is not given.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-StellarBladeSave.sav`, `<seconds>` being the
-  time written in the save.
+  time written in the save. A copy smaller than the live file was cut short: it is made again.
+- A damaged copy is left out, with a warning. While a copy cannot be opened, nothing is read of
+  the partie: without that state the sessions would be cut otherwise, and episodes already
+  written would change.
 
 ## Known gaps
 

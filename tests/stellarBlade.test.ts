@@ -412,6 +412,47 @@ describe("Stellar Blade module", () => {
     expect(await game.backupFolders!(io)).toEqual([`${BACKUP}\\${RUN}`]);
   });
 
+  it("makes a copy cut short again, and none of a save replaced meanwhile", async () => {
+    const { io, game } = setup({ [LIVE]: SAVE_1 });
+    const copy = `${BACKUP}\\${RUN}\\${SAVE_1.savedAtMs / 1000}-StellarBladeSave.sav`;
+    io.files.set(copy, saveFile(SAVE_1).subarray(0, 300));
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 1, skipped: 0 });
+    expect(io.files.get(copy)).toEqual(saveFile(SAVE_1));
+
+    io.files.delete(copy);
+    await game.listCharacters(io);
+    const readBytes = io.readBytes;
+    io.readBytes = async (path, ...range) => (path === LIVE ? saveFile(SAVE_2) : readBytes(path, ...range));
+    expect(await game.backup(io, RUN)).toMatchObject({ copied: 0, skipped: 1 });
+  });
+
+  it("tells nothing while a copy cannot be opened, rather than other episodes", async () => {
+    const { io, game } = setup({ [LIVE]: SAVE_2 });
+    const copy = `${BACKUP}\\${RUN}\\${SAVE_1.savedAtMs / 1000}-StellarBladeSave.sav`;
+    io.files.set(copy, saveFile(SAVE_1));
+    const readBytes = io.readBytes;
+    io.readBytes = async (path, ...range) => {
+      if (path === copy) throw new Error("locked");
+      return readBytes(path, ...range);
+    };
+    expect((await game.listCharacters(io)).map((c) => c.id)).toEqual([RUN]);
+    await expect(game.loadCharacter(io, RUN, "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path: copy } });
+    io.readBytes = readBytes;
+    expect((await game.loadCharacter(io, RUN, "en")).saves.map((s) => s.file)).toContain(fileOf(RUN, SAVE_1.savedAtMs));
+  });
+
+  it("reads the texts again once the game was updated", async () => {
+    const { io, game, mtimes } = setup({ [LIVE]: SAVE_1 });
+    const texts = async () => formatTranscript(buildEpisodes(await game.loadCharacter(io, RUN, "en")).flatMap((e) => e.entries));
+    expect(await texts()).toContain("I stay.");
+    const updated = { ...TEXTS, StringTable_Seq: { ...TEXTS.StringTable_Seq, Seq_Stay_01: "I will stay." } };
+    for (const [path, bytes] of Object.entries(gameFiles(PAKS, SCENES, updated))) {
+      io.files.set(path, bytes);
+      mtimes.set(path, 1);
+    }
+    expect(await texts()).toContain("I will stay.");
+  });
+
   describe("New Game+", () => {
     const END = runState({ ...SECOND_DAY, scenes: [...SECOND_DAY.scenes, "Subtitle_Quest_Sub_018_01"], ending: { id: "SaveLily", atMs: at(27) } });
     const AGAIN: SaveFixture = {

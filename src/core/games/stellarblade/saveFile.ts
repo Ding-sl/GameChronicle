@@ -61,6 +61,20 @@ function localToUtcMs(ms: number): number {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime();
 }
 
+/** The structures of a list; one that is something else is an error, not one less. */
+function structsOf(props: GvasProps, name: string): GvasProps[] {
+  return listOf(props, name).map((item) => {
+    if (!isProps(item)) throw new Error(`Stellar Blade save: ${name} not read`);
+    return item;
+  });
+}
+
+function nameOf(props: GvasProps, name: string): string {
+  const value = optional(props, name);
+  if (typeof value !== "string") throw new Error(`Stellar Blade save: ${name} is not a name`);
+  return value;
+}
+
 function propsOf(props: GvasProps, name: string): GvasProps {
   const value = optional(props, name);
   if (!isProps(value)) throw new Error(`Stellar Blade save without ${name}`);
@@ -94,27 +108,24 @@ function partsOf(props: GvasProps): (name: string) => GvasProps {
 
 /** Tasks under way of a stage under way; the stage itself when it lists none. */
 function objectivesOf(quest: GvasProps): string[] {
-  return listOf(quest, "QuestTaskGroupList")
-    .filter(isProps)
+  return structsOf(quest, "QuestTaskGroupList")
     .filter((stage) => IN_PROGRESS.test(String(stage.TaskGroupState)))
     .flatMap((stage) => {
-      const tasks = listOf(stage, "TaskInfoList")
-        .filter(isProps)
-        .flatMap((info) => listOf(info, "TaskList").filter(isProps))
+      const tasks = structsOf(stage, "TaskInfoList")
+        .flatMap((info) => structsOf(info, "TaskList"))
         .filter((task) => IN_PROGRESS.test(String(task.TaskState)))
-        .map((task) => String(task.TaskAlias));
-      return tasks.length > 0 ? tasks : [String(stage.TaskGroupAlias)];
+        .map((task) => nameOf(task, "TaskAlias"));
+      return tasks.length > 0 ? tasks : [nameOf(stage, "TaskGroupAlias")];
     });
 }
 
 function questsOf(data: GvasProps): SavedQuest[] {
   const read = (list: string, state: QuestState) =>
-    listOf(data, list)
-      .filter(isProps)
+    structsOf(data, list)
       .map((quest): SavedQuest => {
         const updatedAt = optional(quest, "LastUpdateTimestamp");
         return {
-          id: String(quest.QuestAlias),
+          id: nameOf(quest, "QuestAlias"),
           state,
           updatedAtMs: typeof updatedAt === "bigint" ? ticksToMs(updatedAt) : 0,
           objectives: state === "active" ? objectivesOf(quest) : [],
@@ -124,18 +135,16 @@ function questsOf(data: GvasProps): SavedQuest[] {
 }
 
 function milestonesOf(data: GvasProps): string[] {
-  const done = listOf(data, "AchievementList")
-    .filter(isProps)
+  const done = structsOf(data, "AchievementList")
     .filter((a) => a.bCompleted === true)
-    .map((a) => String(a.AchievementAlias));
+    .map((a) => nameOf(a, "AchievementAlias"));
   return [...new Set(done)];
 }
 
 const CAMP = /^[A-Za-z]+\d+_Camp_/;
 const campsOf = (data: GvasProps) => [
   ...new Set(
-    listOf(data, "RedDotArray")
-      .filter(isProps)
+    structsOf(data, "RedDotArray")
       .map((dot) => String(dot.DotAlias))
       .filter((name) => CAMP.test(name)),
   ),

@@ -33,9 +33,21 @@ const SETTLE_MS = 15_000;
 interface SaveFile {
   path: string;
   mtimeMs: number;
+  size: number;
 }
 interface FoundSave extends SaveFile {
   save: StellarBladeSave;
+}
+
+/** The file could not be opened, which says nothing of what it holds: the next try may work. */
+class FileNotReadError extends Error {}
+
+async function readFile(io: Io, path: string): Promise<Uint8Array> {
+  try {
+    return await io.readBytes(path);
+  } catch (error) {
+    throw new FileNotReadError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
@@ -67,20 +79,22 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
 
   // A file is read once per app run, and again when it changes.
   const parsed = new Map<string, Promise<StellarBladeSave>>();
-  /** The saves of these files; one that cannot be read is left out, with a warning. */
-  async function readSaves(io: Io, files: SaveFile[]): Promise<FoundSave[]> {
+  /** The saves of these files; one that cannot be read, or opened, is left out, with a warning. */
+  async function readSaves(io: Io, files: SaveFile[], onNotOpened?: (path: string, error: Error) => void): Promise<FoundSave[]> {
     const saves: FoundSave[] = [];
-    for (const { path, mtimeMs } of files) {
-      const key = `${path}|${mtimeMs}`;
+    for (const file of files) {
+      const { path, mtimeMs, size } = file;
+      const key = `${path}|${mtimeMs}|${size}`;
       let save = parsed.get(key);
       if (!save) {
-        save = io.readBytes(path).then(readSave);
+        save = readFile(io, path).then(readSave);
         save.catch(() => parsed.delete(key));
         parsed.set(key, save);
       }
       try {
-        saves.push({ path, mtimeMs, save: await save });
+        saves.push({ ...file, save: await save });
       } catch (error) {
+        if (error instanceof FileNotReadError) onNotOpened?.(path, error);
         warn("saves", "Stellar Blade save not read", error, path);
       }
     }
@@ -92,9 +106,9 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     const accounts = (await listDirSafe(io, settings.saveDir)).filter((e) => e.isDir).map((e) => joinPath(settings.saveDir, e.name));
     const files: SaveFile[] = [];
     for (const dir of [settings.saveDir, ...accounts].flatMap((d) => [d, joinPath(d, GAME_BACKUP_DIR)])) {
-      for (const { name, isDir, mtimeMs } of await listDirSafe(io, dir)) {
+      for (const { name, isDir, mtimeMs, size } of await listDirSafe(io, dir)) {
         const path = joinPath(dir, name);
-        if (!isDir && SAVE_FILE.test(name) && !files.some((f) => f.path === path)) files.push({ path, mtimeMs });
+        if (!isDir && SAVE_FILE.test(name) && !files.some((f) => f.path === path)) files.push({ path, mtimeMs, size });
       }
     }
     return files;
@@ -108,28 +122,44 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     const files: SaveFile[] = [];
     for (const folder of await backupDirs(io)) {
       const dir = joinPath(settings.backupRoot, folder);
-      for (const { name, mtimeMs } of await io.listDir(dir)) if (BACKUP_FILE.test(name)) files.push({ path: joinPath(dir, name), mtimeMs });
+      for (const { name, mtimeMs, size } of await io.listDir(dir)) {
+        if (BACKUP_FILE.test(name)) files.push({ path: joinPath(dir, name), mtimeMs, size });
+      }
     }
     return files;
   }
 
-  async function allRuns(io: Io): Promise<Run[]> {
-    const found = await readSaves(io, [...(await backedUpFiles(io)), ...(await liveFiles(io))]);
-    return runsOf(found.map((f) => f.save));
+  async function allRuns(io: Io, onNotOpened?: (path: string, error: Error) => void): Promise<Run[]> {
+    const copies = await readSaves(io, await backedUpFiles(io), onNotOpened);
+    return runsOf([...copies, ...(await readSaves(io, await liveFiles(io)))].map((f) => f.save));
   }
 
+  /**
+   * Fails while a copy cannot be opened: without it the sessions would be cut otherwise, and
+   * episodes already written would change.
+   */
   async function findRun(io: Io, id: string): Promise<Run> {
-    const run = (await allRuns(io)).find((r) => r.id === id);
+    const runs = await allRuns(io, (path, error) => {
+      throw new AppError({ code: "unreadableFile", path, detail: error.message });
+    });
+    const run = runs.find((r) => r.id === id);
     if (!run) throw new AppError({ code: "noSaves", characterId: id });
     return run;
   }
 
-  // The texts are read once per language and app run.
+  // The texts are read once per language, and again when the archives change: the app may be
+  // left open while the game is updated.
+  let archives = "";
   const textsByLanguage = new Map<Language, Promise<GameTexts>>();
   async function gameTexts(io: Io, language: Language): Promise<GameTexts> {
+    const dir = await installedDir(io);
+    const files = await listDirSafe(io, joinPath(dir, ...PAKS_DIR));
+    const found = files.map((f) => `${f.name}|${f.mtimeMs}|${f.size}`).join("\n");
+    if (found !== archives) textsByLanguage.clear();
+    archives = found;
     let texts = textsByLanguage.get(language);
     if (!texts) {
-      texts = installedDir(io).then((dir) => loadGameTexts(io, dir, language));
+      texts = loadGameTexts(io, dir, language);
       texts.catch(() => textsByLanguage.delete(language));
       textsByLanguage.set(language, texts);
     }
@@ -140,6 +170,16 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
     const dir = await gameDir(io);
     if (!dir) throw new Error("Stellar Blade install folder not found");
     return dir;
+  }
+
+  /** Whether a live file still holds the state that was read: the game may have replaced it since. */
+  async function isSameState(io: Io, { path, save }: FoundSave): Promise<boolean> {
+    try {
+      return readSave(await readFile(io, path)).savedAtMs === save.savedAtMs;
+    } catch (error) {
+      warn("saves", "Stellar Blade save not read", error, path);
+      return false;
+    }
   }
 
   function summaryOf({ id, cycle, saveCount, points }: Run): CharacterSummary {
@@ -191,18 +231,21 @@ export function createStellarBladeModule(paths: Pick<Io, "dataDir" | "homeDir">,
 
     /** Whatever the partie: a New Game+ starts another one in the same file. */
     async backup(io): Promise<BackupReport> {
-      const existing = new Set((await backedUpFiles(io)).map((f) => f.path.toLowerCase()));
+      const sizes = new Map((await backedUpFiles(io)).map((f) => [f.path.toLowerCase(), f.size]));
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
-      for (const { path, mtimeMs, save } of await readSaves(io, await liveFiles(io))) {
+      for (const found of await readSaves(io, await liveFiles(io))) {
+        const { path, mtimeMs, size, save } = found;
         const copy = joinPath(settings.backupRoot, runId(save), `${Math.floor(save.savedAtMs / 1000)}-StellarBladeSave.sav`);
-        if (existing.has(copy.toLowerCase()) || now - mtimeMs <= SETTLE_MS) {
+        // A smaller copy was cut short.
+        const isCopied = (sizes.get(copy.toLowerCase()) ?? -1) >= size;
+        if (isCopied || now - mtimeMs <= SETTLE_MS || !(await isSameState(io, found))) {
           skipped++;
           continue;
         }
         await io.copyFile(path, copy);
-        existing.add(copy.toLowerCase());
+        sizes.set(copy.toLowerCase(), size);
         copied++;
       }
       return { copied, skipped, backupDir: settings.backupRoot };
