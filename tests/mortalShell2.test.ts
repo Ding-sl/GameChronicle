@@ -419,6 +419,66 @@ describe("Mortal Shell II module", () => {
     expect(await other.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
   });
 
+  it("makes again a copy taken as the game replaced the save", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+    const copyFile = io.copyFile;
+    // The next save comes between the check and the copy, and the game keeps the one before.
+    io.copyFile = async (src, dst) => {
+      io.files.set(`${SAVES}\\WorldState_0.sav`, saveFile(SECOND));
+      io.files.set(`${SAVES}\\WorldState_Backup_0_0.sav`, saveFile(FIRST));
+      await copyFile(src, dst);
+    };
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
+    io.copyFile = copyFile;
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 2, skipped: 0 });
+    for (const save of [FIRST, SECOND]) {
+      expect(io.files.get(`${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`)).toEqual(saveFile(save));
+    }
+  });
+
+  it("leaves a copy in use for the next time, and makes the others", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST });
+    const inUse = `${BACKUP}\\slot-0\\${FIRST.savedAtSec}-WorldState_0.sav`;
+    io.files.set(inUse, saveFile(FIRST));
+    const { readBytes, copyFile } = io;
+    const refuse = (path: string) => {
+      if (path === inUse) throw new Error("locked");
+    };
+    io.readBytes = async (path, ...range) => (refuse(path), readBytes(path, ...range));
+    io.copyFile = async (src, dst) => (refuse(dst), copyFile(src, dst));
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
+  });
+
+  it("reads a copy made again anew, even of the same size and date", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": FIRST });
+    const copy = `${BACKUP}\\slot-0\\${FIRST.savedAtSec}-WorldState_0.sav`;
+    const other = saveFile({ ...FIRST, savedAtSec: FIRST.savedAtSec + 60 });
+    expect(other.length).toBe(saveFile(FIRST).length);
+    io.files.set(copy, other);
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 0 });
+    expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 0, skipped: 1 });
+    expect(io.files.get(copy)).toEqual(saveFile(FIRST));
+  });
+
+  it("goes on when a damaged copy can be read but not replaced, not when none can be made", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST });
+    const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
+    const copyFile = io.copyFile;
+    // Whichever comes first, the other one is copied.
+    for (const [locked, other] of [[FIRST, SECOND], [SECOND, FIRST]]) {
+      io.files.set(copyOf(locked), saveFile(locked).subarray(0, 300));
+      io.files.delete(copyOf(other));
+      io.copyFile = async (src, dst) => {
+        if (dst === copyOf(locked)) throw new Error("locked");
+        return copyFile(src, dst);
+      };
+      expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
+      expect(io.files.get(copyOf(other))).toEqual(saveFile(other));
+    }
+    io.files.delete(copyOf(SECOND));
+    await expect(game.backup(io, "slot-0")).rejects.toThrow("locked");
+  });
+
   describe("with a copy it cannot read", () => {
     const THIRD: SaveFixture = { ...SECOND, savedAtSec: SECOND.savedAtSec + HOUR, playtimeSec: SECOND.playtimeSec + HOUR };
     const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
