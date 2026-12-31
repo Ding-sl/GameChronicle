@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formOfRefId, readVsval } from "../src/core/games/bethesda/forms";
-import { parsePluginHeader, readRecordAt } from "../src/core/games/bethesda/plugin";
+import { parsePlugin, parsePluginHeader, parseSubrecords, readRecordAt } from "../src/core/games/bethesda/plugin";
 import { decodeHexName, parseNamePlaytime, parseNameTime } from "../src/core/games/bethesda/saveName";
 import { parseStrings } from "../src/core/games/bethesda/strings";
 import { FLAG_LOCALIZED, plugin, record, stringsFile, sub, u32, zstr } from "./skyrimFixtures";
@@ -46,6 +46,31 @@ describe("plugins and texts", () => {
     expect(found.type).toBe("NPC_");
     expect(found.subrecords.map((s) => s.type)).toEqual(["FULL"]);
     expect(() => parsePluginHeader(new Uint8Array(40))).toThrow("Not a plugin");
+  });
+
+  it("refuses what ends before it should, rather than take the rest for absent", async () => {
+    const npc = record("NPC_", 0x01000801, sub("FULL", zstr("Guard")));
+    const whole = plugin(["Base.esm"], 0, npc);
+    const headerSize = whole.length - npc.length - 24;
+    expect(() => parsePlugin("Fjell.esm", whole)).not.toThrow();
+    // A header cut short, a group that goes past the end, and one with the start of a record at its end.
+    expect(() => parsePluginHeader(whole.subarray(0, headerSize - 1))).toThrow("Plugin cut short");
+    expect(() => parsePlugin("Fjell.esm", whole.subarray(0, whole.length - 1))).toThrow(/^Malformed group/);
+    for (const left of [1, 23]) {
+      expect(() => parsePlugin("Fjell.esm", plugin(["Base.esm"], 0, [...npc, ...npc.slice(0, left)]))).toThrow(/^Malformed group/);
+      expect(() => parsePlugin("Fjell.esm", Uint8Array.from([...whole, ...npc.slice(0, left)]))).toThrow(/^Malformed group/);
+    }
+    await expect(readRecordAt(Uint8Array.from(npc.slice(0, -1)), 0)).rejects.toThrow(/^Malformed/);
+    const field = sub("FULL", zstr("Guard"));
+    expect(parseSubrecords(Uint8Array.from(field))).toHaveLength(1);
+    expect(() => parseSubrecords(Uint8Array.from(field.slice(0, -1)))).toThrow(/^Malformed/);
+    expect(() => parseSubrecords(Uint8Array.from([...field, 1, 2, 3]))).toThrow(/^Malformed/);
+  });
+
+  it("refuses a table of texts cut short", () => {
+    const table = stringsFile([[3, "Brynja"], [4, "Ulf"]]);
+    expect(() => parseStrings(table.subarray(0, table.length - 1))).toThrow("Table of texts cut short");
+    expect(() => parseStrings(table.subarray(0, table.length - 5))).toThrow("Table of texts cut short");
   });
 
   it("skips the length before each text of the prefixed tables", () => {

@@ -89,11 +89,17 @@ Texts are in `BTDX` archives (`ba2.ts`): `.strings` for names, `.dlstrings` for 
 whether there is something to tell, so the language never changes what an episode is made of.
 
 What is found is kept by language in `cache/starfield-texts-<language>.json` of the app's data, until
-the plugin or its archive changes. What came from a plugin removed since stays there, and so does what
-a game update took away or moved: new texts replace the old ones, under the same ids, so the episodes
-told from them do not change. A plugin already gone the first
-time it is looked for is left out, with a warning. A file that cannot be read is an error: the
-episodes wait, and only the subject of the warning, which the copied diagnostics leave out, names the plugin.
+the plugin or its archive changes. `cache/starfield-forms.json`, common to the languages, holds all that was
+ever known, with the ids the episodes are made of. So the episodes told do not change:
+
+- when a game update takes texts away or moves them: new texts replace the old ones, under the same ids;
+- when a plugin is removed: what it said stays, in another language if it was never read in this one;
+- when the writing language changes, before or after either of these.
+
+Without the common file, it is made again from those of the languages. A plugin already gone the first
+time it is looked for is left out, with a warning. A file that cannot be read, or whose records do not
+end exactly where they should, is an error: the episodes wait, and only the subject of the warning, which
+the copied diagnostics leave out, names the plugin.
 
 ### Conversations
 
@@ -152,7 +158,8 @@ not:
   last save of a session may already have it all again; while one of them is locked, the episodes from
   the passage on wait.
 - When the playtime starts from zero, that of the universe before is added: these saves would pass for
-  the return to an older one.
+  the return to an older one. It is worked out at each passage, as an older save may lead through the
+  Unity again.
 
 ## What cannot be read
 

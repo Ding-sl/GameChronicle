@@ -1,17 +1,20 @@
 /**
- * What the game's files say of the forms the saves name, kept in the app's data by language:
- * finding a line means reading the 45 MB of the game's quests. What came from a plugin
- * removed since stays there, so the episodes told from it do not change.
+ * What the game's files say of the forms the saves name, kept in the app's data: finding a line
+ * means reading the 45 MB of the game's quests. What came from a plugin removed since stays
+ * there, so the episodes told from it do not change.
+ *
+ * Each language has a file with its texts. Another one, common to them, has all that was ever
+ * known, each text in the language it was last read in: the ids it gives are those of every language, and it
+ * stands in for what the game no longer has.
  */
 import { joinPath, type Io } from "../../io";
-import type { Language } from "../../language";
+import { LANGUAGES, type Language } from "../../language";
 import { warn } from "../../warnings";
 import { GameFiles, MAIN_PLUGIN } from "./gameFiles";
+import { addTo } from "./lists";
 import { GameRecords, splitKey, type FormName, type Perk, type QuestTexts, type SceneLine } from "./records";
 
 const CACHE_VERSION = 1;
-/** Signature of no file: a plugin that comes back is read again. */
-const NO_FILE = "";
 
 /** By kind of thing, then by object id in hexadecimal; null for a form that has nothing to tell. */
 interface Found {
@@ -28,9 +31,16 @@ interface PluginTexts extends Found {
   before?: Found;
 }
 
+/** The texts in a language. */
 interface TextCache {
   version: number;
   plugins: Record<string, PluginTexts>;
+}
+
+/** All that was ever known, whatever the language. */
+interface FormCache {
+  version: number;
+  plugins: Record<string, Found>;
   /** Plugins the saves name and the game's folder did not have, when it was last there. */
   removed: string[];
 }
@@ -59,6 +69,9 @@ const updateLine = (old: SceneLine, now: SceneLine): SceneLine => ({
   ...(old.speaker && { speaker: { ...old.speaker, name: now.speaker?.name ?? old.speaker.name } }),
 });
 
+/** Name of a place, of a character or of a skill: the rest is what it is known by. */
+const updateName = <T extends { name: string }>(old: T, { name }: T): T => ({ ...old, name });
+
 function updateQuest(old: QuestTexts, now: QuestTexts): QuestTexts {
   /** Ids given before, by the ones the update would give. */
   const ids = new Map<number, number>();
@@ -79,39 +92,88 @@ function updateQuest(old: QuestTexts, now: QuestTexts): QuestTexts {
   };
 }
 
+/** Where a kind of thing is kept, and how an update of the game changes it. */
+interface Table<T> {
+  of: (found: Found) => Record<string, T | null>;
+  update: (old: T, now: T) => T;
+}
+const LINES: Table<SceneLine> = { of: (found) => found.lines, update: updateLine };
+const QUESTS: Table<QuestTexts> = { of: (found) => found.quests, update: updateQuest };
+const NAMES: Table<FormName> = { of: (found) => found.names, update: updateName };
+const PERKS: Table<Perk> = { of: (found) => found.perks, update: updateName };
+
+/** Adds to `all` what `found` knows, under the ids `all` has. */
+function addFound(all: Found, found: Found): void {
+  const add = <T>({ of, update }: Table<T>) => {
+    for (const [id, now] of Object.entries(of(found))) of(all)[id] = updated(of(all)[id], now, update);
+  };
+  add(LINES);
+  add(QUESTS);
+  add(NAMES);
+  add(PERKS);
+}
+
+async function readCache<T extends { version: number }>(io: Io, path: string): Promise<T | null> {
+  try {
+    const stored = JSON.parse((await io.readText(path)) ?? "null") as T | null;
+    return stored?.version === CACHE_VERSION ? stored : null;
+  } catch (error) {
+    warn("cache", "Unreadable cache of Starfield's texts; it will be rebuilt", error);
+    return null;
+  }
+}
+
+const textsPath = (io: Io, language: Language) => joinPath(io.dataDir, "cache", `starfield-texts-${language}.json`);
+const formsPath = (io: Io) => joinPath(io.dataDir, "cache", "starfield-forms.json");
+
+/** What the files of the languages know together; the ids are those of `language`, where it has some. */
+async function gatherForms(io: Io, language: Language): Promise<FormCache> {
+  const forms: FormCache = { version: CACHE_VERSION, plugins: {}, removed: [] };
+  const removed = new Set<string>();
+  for (const each of new Set([language, ...LANGUAGES])) {
+    const texts = await readCache<TextCache & Partial<FormCache>>(io, textsPath(io, each));
+    for (const [plugin, known] of Object.entries(texts?.plugins ?? {})) addFound((forms.plugins[plugin] ??= nothingFound()), allKnown(known));
+    for (const plugin of texts?.removed ?? []) removed.add(plugin);
+  }
+  return { ...forms, removed: [...removed] };
+}
+
 export class GameTexts {
   private files: Promise<GameFiles | null> | null = null;
   private records: GameRecords | null = null;
-  private isChanged = false;
 
   private constructor(
     private readonly io: Io,
     private readonly dataDir: string | null,
     private readonly language: Language,
-    private readonly cachePath: string,
-    private readonly cache: TextCache,
+    private readonly texts: TextCache,
+    private readonly forms: FormCache,
+    private isChanged: boolean,
   ) {}
 
   /** `dataDir`: the game's Data folder; without it, only what is kept is known. */
   static async open(io: Io, dataDir: string | null, language: Language): Promise<GameTexts> {
-    const cachePath = joinPath(io.dataDir, "cache", `starfield-texts-${language}.json`);
-    let cache: TextCache = { version: CACHE_VERSION, plugins: {}, removed: [] };
-    try {
-      const stored = JSON.parse((await io.readText(cachePath)) ?? "null") as TextCache | null;
-      if (stored?.version === CACHE_VERSION) cache = stored;
-    } catch (error) {
-      warn("cache", "Unreadable cache of Starfield's texts; it will be rebuilt", error);
-    }
-    return new GameTexts(io, dataDir, language, cachePath, cache);
+    const texts = (await readCache<TextCache>(io, textsPath(io, language))) ?? { version: CACHE_VERSION, plugins: {} };
+    const forms = await readCache<FormCache>(io, formsPath(io));
+    return new GameTexts(io, dataDir, language, texts, forms ?? (await gatherForms(io, language)), forms === null);
   }
 
   /** What is known of a form; null as well for one never looked up. */
-  line = (key: string): SceneLine | null => this.known(key)?.lines[splitKey(key).id] ?? null;
-  quest = (key: string): QuestTexts | null => this.known(key)?.quests[splitKey(key).id] ?? null;
-  name = (key: string): FormName | null => this.known(key)?.names[splitKey(key).id] ?? null;
-  perk = (key: string): Perk | null => this.known(key)?.perks[splitKey(key).id] ?? null;
+  line = (key: string): SceneLine | null => this.known(LINES, key);
+  quest = (key: string): QuestTexts | null => this.known(QUESTS, key);
+  name = (key: string): FormName | null => this.known(NAMES, key);
+  perk = (key: string): Perk | null => this.known(PERKS, key);
 
-  private known = (key: string): PluginTexts | undefined => this.cache.plugins[splitKey(key).plugin];
+  private known<T>({ of, update }: Table<T>, key: string): T | null {
+    const { plugin, id } = splitKey(key);
+    return this.allOf(plugin).reduce<T | null>((old, found) => updated(old, of(found)[id] ?? null, update), null);
+  }
+
+  /** All that was ever known of a plugin, the texts in the language last. */
+  private allOf(plugin: string): Found[] {
+    const own = this.texts.plugins[plugin];
+    return [this.forms.plugins[plugin], own?.before, own].filter((found) => found !== undefined);
+  }
 
   /**
    * Looks up these forms in the game's files, unless they are known. An error when a file that
@@ -121,13 +183,13 @@ export class GameTexts {
     const byPlugin = new Map<string, string[]>();
     for (const key of new Set(keys)) {
       const { plugin } = splitKey(key);
-      byPlugin.set(plugin, [...(byPlugin.get(plugin) ?? []), key]);
+      addTo(byPlugin, plugin, key);
     }
     const missingPlugins: string[] = [];
     for (const [plugin, wanted] of byPlugin) {
       const isInstalled = await this.forgetReplaced(plugin);
-      const known = this.cache.plugins[plugin]?.[kind];
-      const unknown = wanted.filter((key) => !known || !(splitKey(key).id in known));
+      const known = isInstalled ? [this.texts.plugins[plugin]] : this.allOf(plugin);
+      const unknown = wanted.filter((key) => !known.some((found) => splitKey(key).id in found[kind]));
       if (unknown.length === 0) continue;
       if (!isInstalled) {
         missingPlugins.push(plugin);
@@ -149,11 +211,11 @@ export class GameTexts {
 
   /** Without the game's folder, a plugin is only known to be removed when it already was. */
   private async noteRemoved(plugins: string[]): Promise<void> {
-    const removed = new Set(this.cache.removed);
+    const removed = new Set(this.forms.removed);
     const unsure = plugins.filter((plugin) => !removed.has(plugin));
     if (unsure.length === 0) return;
     if (!(await this.openFiles())) throw new Error("Starfield install folder not found");
-    this.cache.removed.push(...unsure);
+    this.forms.removed.push(...unsure);
     this.isChanged = true;
   }
 
@@ -162,24 +224,15 @@ export class GameTexts {
     return this.files;
   }
 
-  /**
-   * Whether the plugin is there. What is known of it is looked up again when its file is no longer
-   * the same; when it is gone before all of it was, what its former file said still holds.
-   */
+  /** Whether the plugin is there; what is known of it is looked up again when its file is no longer the same. */
   private async forgetReplaced(plugin: string): Promise<boolean> {
     const files = await this.openFiles();
     const own = files?.signature(plugin);
-    const known = this.cache.plugins[plugin];
-    if (!files || !own) {
-      if (known?.before) {
-        this.cache.plugins[plugin] = { signature: NO_FILE, ...allKnown(known) };
-        this.isChanged = true;
-      }
-      return false;
-    }
+    if (!files || !own) return false;
     // Its lines may be said by characters of the game itself.
     const signature = `${own}/${files.signature(MAIN_PLUGIN) ?? ""}`;
-    if (known?.signature !== signature) this.cache.plugins[plugin] = { signature, ...nothingFound(), ...(known && { before: allKnown(known) }) };
+    const known = this.texts.plugins[plugin];
+    if (known?.signature !== signature) this.texts.plugins[plugin] = { signature, ...nothingFound(), ...(known && { before: allKnown(known) }) };
     return true;
   }
 
@@ -187,22 +240,31 @@ export class GameTexts {
     const files = await this.openFiles();
     if (!files) return;
     this.records ??= new GameRecords(files);
-    const known = this.cache.plugins[plugin];
+    const { records } = this;
+    const known = this.texts.plugins[plugin];
     const before = known.before ?? nothingFound();
+    const all = (this.forms.plugins[plugin] ??= nothingFound());
+    const keep = <T>({ of, update }: Table<T>, id: string, now: T | null) => {
+      const text = updated(of(before)[id], now, update);
+      of(known)[id] = text;
+      of(all)[id] = updated(of(all)[id], text, update);
+    };
     for (const key of keys) {
       const { id } = splitKey(key);
       const form = { plugin, objectId: parseInt(id, 16) };
-      if (kind === "lines") known.lines[id] = updated(before.lines[id], await this.records.line(form), updateLine);
-      else if (kind === "quests") known.quests[id] = updated(before.quests[id], await this.records.quest(form), updateQuest);
-      else if (kind === "names") known.names[id] = updated(before.names[id], await this.records.name(form), (old, now) => ({ ...old, name: now.name }));
-      else known.perks[id] = updated(before.perks[id], await this.records.perk(form), (old, now) => ({ ...old, name: now.name }));
+      if (kind === "lines") keep(LINES, id, await records.line(form));
+      else if (kind === "quests") keep(QUESTS, id, await records.quest(form));
+      else if (kind === "names") keep(NAMES, id, await records.name(form));
+      else keep(PERKS, id, await records.perk(form));
     }
     this.isChanged = true;
   }
 
   async save(): Promise<void> {
     if (!this.isChanged) return;
-    await this.io.writeText(this.cachePath, JSON.stringify(this.cache));
+    // The common file first: it must know all that the one of a language does.
+    await this.io.writeText(formsPath(this.io), JSON.stringify(this.forms));
+    await this.io.writeText(textsPath(this.io, this.language), JSON.stringify(this.texts));
     this.isChanged = false;
   }
 }

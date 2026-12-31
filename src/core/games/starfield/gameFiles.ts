@@ -6,6 +6,7 @@ import { joinPath, type DirEntry, type Io } from "../../io";
 import type { Language } from "../../language";
 import { LIGHT_INDEX, MEDIUM_INDEX, type FormKey } from "../bethesda/forms";
 import {
+  endOfRecord,
   parsePluginHeader,
   readRecordAt,
   RECORD_HEADER_SIZE,
@@ -61,11 +62,9 @@ function indexGroup(bytes: Uint8Array): GroupRecords {
   const records = new Map<number, PlacedRecord>();
   const walk = (start: number, end: number, quest: number, topic: number): void => {
     let p = start;
-    while (p + RECORD_HEADER_SIZE <= end) {
-      const size = view.getUint32(p + 4, true);
+    while (p < end) {
       const type = typeAt(bytes, p);
-      const next = type === "GRUP" ? p + size : p + RECORD_HEADER_SIZE + size;
-      if (next > end || next < p + RECORD_HEADER_SIZE) throw new Error("Malformed group in a plugin");
+      const next = endOfRecord(bytes, p, end);
       if (type === "GRUP") {
         const label = view.getUint32(p + 8, true);
         const kind = view.getUint32(p + 12, true);
@@ -119,6 +118,8 @@ export class PluginFile {
       places.set(typeAt(start, 8), { at, size });
       at += size;
     }
+    // A file that stops inside a group may have lost others.
+    if (at !== this.fileSize) throw new Error("Malformed plugin");
     return places;
   }
 
@@ -175,9 +176,7 @@ async function readPluginHeader(io: Io, path: string): Promise<PluginHeader> {
   const start = await io.readBytes(path, RECORD_HEADER_SIZE);
   if (start.length < RECORD_HEADER_SIZE || typeAt(start, 0) !== "TES4") throw new Error("Not a plugin");
   const size = RECORD_HEADER_SIZE + new DataView(start.buffer, start.byteOffset).getUint32(4, true);
-  const bytes = await io.readBytes(path, size);
-  if (bytes.length < size) throw new Error("Plugin cut short");
-  return parsePluginHeader(bytes);
+  return parsePluginHeader(await io.readBytes(path, size));
 }
 
 const stemOf = (plugin: string) => plugin.replace(/\.[^.]+$/, "");

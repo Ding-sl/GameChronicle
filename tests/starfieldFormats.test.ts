@@ -121,6 +121,32 @@ describe("Starfield's own files", () => {
     await expect(Ba2Archive.open(io, "D:\\b.ba2")).rejects.toThrow(/not understood/);
   });
 
+  it("refuses an archive whose names are cut short", async () => {
+    const bytes = ba2({ "Strings\\One.txt": text("one") });
+    await expect(Ba2Archive.open(filesIo({ "D:\\a.ba2": bytes.subarray(0, bytes.length - 2) }), "D:\\a.ba2")).rejects.toThrow("Archive cut short");
+  });
+
+  it("refuses a plugin that ends before it should, rather than take a record for absent", async () => {
+    const whole = gameFiles()[`${DATA}\\Fjell.esm`];
+    const at = Buffer.from(whole).indexOf("GRUP");
+    const open = async (bytes: Uint8Array) => {
+      const files = await GameFiles.open(filesIo({ ...gameFiles(), [`${DATA}\\Fjell.esm`]: bytes }), DATA, "en");
+      const plugin = (await files.plugin("Fjell.esm"))!;
+      return Promise.all([plugin.group("QUST"), plugin.group("NPC_")]);
+    };
+    expect((await open(whole))[0].records.size).toBeGreaterThan(0);
+    for (const left of [1, 23]) {
+      const grown = Uint8Array.from([...whole, ...whole.subarray(at, at + left)]);
+      await expect(open(grown)).rejects.toThrow(/^Malformed/);
+      // The same bytes inside the group.
+      new DataView(grown.buffer).setUint32(at + 4, whole.length - at + left, true);
+      await expect(open(grown)).rejects.toThrow(/^Malformed/);
+    }
+    // A file that stops inside a group: those that should follow are not absent.
+    const cut = await GameFiles.open(filesIo({ ...gameFiles(), [`${DATA}\\Fjell.esm`]: whole.subarray(0, whole.length - 5) }), DATA, "en");
+    await expect((await cut.plugin("Fjell.esm"))!.group("NPC_")).rejects.toThrow(/^Malformed/);
+  });
+
   it("numbers the forms of a plugin after its masters of the same kind", async () => {
     const files = await GameFiles.open(filesIo(gameFiles()), DATA, "en");
     const plugin = (await files.plugin("fjell.esm"))!;

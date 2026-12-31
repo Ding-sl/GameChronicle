@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadView } from "../src/core/chronicle";
 import { createStarfieldModule } from "../src/core/games/starfield";
+import { GameTexts } from "../src/core/games/starfield/gameTexts";
 import type { Io } from "../src/core/io";
 import type { Language } from "../src/core/language";
 import { withWarnings, type Warning } from "../src/core/warnings";
@@ -248,6 +249,15 @@ describe("Starfield after the Unity", () => {
     io.files.set(path(later), save({ ...third, changes: [...third.changes!, ...lines([F.unnamed])] }));
   }
 
+  it("counts the hours again when the Unity is gone through again from an older save", async () => {
+    const at = (n: number, minutes: number, day: string, universe: number) => saveName(`Save${n}`, minutes, `202601${day}100000`, { universe });
+    const names = [at(1, 200, "01", 0), at(2, 10, "02", 1), at(3, 150, "03", 0), at(4, 20, "04", 1), at(5, 30, "05", 1), at(6, 5, "06", 2)];
+    const { io, game } = setUp({ ...Object.fromEntries(names.map((name) => [path(name), save(first)])), ...gameFiles() });
+    const { saves: found } = await game.loadCharacter(io, ID, "en");
+    expect(found.map((s) => s.playtimeSec! / 60)).toEqual([200, 210, 150, 170, 180, 185]);
+    expect((await episodesOf(io)).map((e) => e.saves[0].file)).toEqual(names.slice(2));
+  });
+
   it("sees that the story started over even when all was played again by the end of the session", async () => {
     const { io } = setUp();
     const before = await hashes(io);
@@ -394,6 +404,64 @@ describe("what cannot be read of Starfield", () => {
     const files = gameFiles((s) => (s === "I must find <Alias=Target>." && seen++ % 2 === 0 ? "" : s));
     for (const [file, bytes] of Object.entries(files)) io.files.set(file, bytes);
     expect(await logs()).toEqual(known);
+  });
+
+  const withMod = (): Record<string, Uint8Array> => ({
+    ...saves(),
+    [path(S3)]: save({ ...third, medium: ["Fjell.esm"], formIds: [0xfd000030], changes: [...third.changes!, line(listed(1))] }),
+    ...gameFiles(),
+  });
+  const said = async (io: Io, language: Language) => (await episodesOf(io, language)).flatMap((e) => e.entries.flatMap((x) => x.lines.map((l) => l.text)));
+
+  it("keeps what a mod gone since said when the writing language changes", async () => {
+    const { io } = setUp(withMod());
+    const known = await hashes(io, "en");
+    io.files.delete(`${DATA}\\Fjell.esm`);
+    expect(await hashes(io, "fr")).toEqual(known);
+    expect(await said(io, "fr")).toEqual(expect.arrayContaining(["Come with me.", "Te voilà."]));
+    // Nor does it need the game, in a language never used before.
+    for (const file of Object.keys(gameFiles())) io.files.delete(file);
+    expect(await hashes(io, "es")).toEqual(known);
+    expect(await hashes(io, "fr")).toEqual(known);
+    // Once they are back, the texts are those of the language.
+    for (const [file, bytes] of Object.entries(gameFiles())) io.files.set(file, bytes);
+    expect(await hashes(io, "fr")).toEqual(known);
+    expect(await said(io, "fr")).toEqual(expect.arrayContaining(["Come with me.", "Te voilà."]));
+  });
+
+  it("keeps what an update took away, under the same ids, when the writing language changes", async () => {
+    const { io, game } = setUp();
+    io.files.set(path(S3), save({ ...third, changes: [...lines(SAID3), relay([15, 40], [[10, 1]])] }));
+    const known = await hashes(io, "en");
+    let seen = 0;
+    const files = gameFiles((s) => (s === "The relay is <b>mine</b>." || s === "You made it." || (s === "I must find <Alias=Target>." && seen++ % 2 === 0) ? "" : s));
+    for (const [file, bytes] of Object.entries(files)) io.files.set(file, bytes);
+    expect(await hashes(io, "fr")).toEqual(known);
+    expect(await hashes(io, "en")).toEqual(known);
+    const logs = (await game.readProgress!(io, ID, [S3], "fr")).get(S3)!.filter((i) => i.id.startsWith("log:"));
+    expect(logs.map((i) => i.detail)).toEqual(["Je dois trouver Station Fjell.", "The relay is mine."]);
+  });
+
+  it("goes on from the caches made before the languages shared what they know", async () => {
+    const { io } = setUp(withMod());
+    const known = await hashes(io, "en");
+    const shared = "A:\\cache\\starfield-forms.json";
+    for (const file of [...io.files.keys()]) if (file === shared || file === `${DATA}\\Fjell.esm`) io.files.delete(file);
+    expect(await hashes(io, "fr")).toEqual(known);
+    io.files.set(shared, new Uint8Array(5));
+    expect(await hashes(io, "fr")).toEqual(known);
+    expect(await hashes(io, "en")).toEqual(known);
+  });
+
+  it("looks up a great many lines already known at once", async () => {
+    const count = 200_000;
+    const known = Object.fromEntries(Array.from({ length: count }, (_, i) => [i.toString(16), null]));
+    const plugins = { "starfield.esm": { signature: "", lines: known, quests: {}, names: {}, perks: {} } };
+    const io = filesIo({ "A:\\cache\\starfield-texts-en.json": JSON.stringify({ version: 1, plugins, removed: [] }) });
+    const texts = await GameTexts.open(io, null, "en");
+    const start = performance.now();
+    await texts.find("lines", Object.keys(known).map((id) => `starfield.esm|${id}`));
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it("names no plugin nor archive in what the diagnostics copy, only on screen", async () => {

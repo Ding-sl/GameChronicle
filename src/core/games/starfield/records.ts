@@ -6,6 +6,7 @@
 import { keyOf, type FormKey } from "../bethesda/forms";
 import { zstring, type PluginRecord, type Subrecord } from "../bethesda/plugin";
 import type { GameFiles, PluginFile, TextKind } from "./gameFiles";
+import { addTo } from "./lists";
 
 export interface Speaker {
   id: string;
@@ -171,7 +172,7 @@ export class GameRecords {
       scenes = plugin.group("QUST").then(({ records }) => {
         const byQuest = new Map<number, number[]>();
         for (const [formId, { type, quest }] of records) {
-          if (type === "SCEN") byQuest.set(quest, [...(byQuest.get(quest) ?? []), formId]);
+          if (type === "SCEN") addTo(byQuest, quest, formId);
         }
         return byQuest;
       });

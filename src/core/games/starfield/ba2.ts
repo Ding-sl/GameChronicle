@@ -47,6 +47,7 @@ export class Ba2Archive {
     let at = 0;
     for (let i = 0; i < count; i++) {
       const length = namesView.getUint16(at, true);
+      if (at + 2 + length > names.length) throw new Error("Archive cut short");
       const name = new TextDecoder().decode(names.subarray(at + 2, at + 2 + length));
       at += 2 + length;
       const entry = i * ENTRY_SIZE;

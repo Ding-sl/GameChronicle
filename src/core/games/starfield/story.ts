@@ -7,6 +7,7 @@ import type { DialogueEntry, DialogueLine, ProgressItem, Quest, QuestStatus } fr
 import { keyOf } from "../bethesda/forms";
 import { languageOfTexts } from "./gameFiles";
 import type { GameTexts } from "./gameTexts";
+import { addTo } from "./lists";
 import type { Perk, QuestTexts, SceneLine } from "./records";
 import type { JournalState, QuestState, SaidLines } from "./saveState";
 
@@ -121,7 +122,7 @@ export function dialogueBySave(saves: ReadSave<SaidLines>[], texts: GameTexts): 
     for (const key of said) {
       const line = texts.line(key);
       if (!line) continue;
-      if (!told.has(key)) scenes.set(line.scene, [...(scenes.get(line.scene) ?? []), { key, ...line }]);
+      if (!told.has(key)) addTo(scenes, line.scene, { key, ...line });
       const cast = casts.get(line.scene) ?? { hasCharacter: false, hasPlayer: false };
       casts.set(line.scene, {
         hasCharacter: cast.hasCharacter || line.speaker?.isCharacter === true,

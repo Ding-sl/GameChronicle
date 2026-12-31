@@ -14,6 +14,7 @@ import { copySave } from "../copySave";
 import { findSteamGame } from "../steam";
 import { STARFIELD_COVERAGE } from "./coverage";
 import { GameTexts } from "./gameTexts";
+import { addTo } from "./lists";
 import { HEADER_READ_BYTES, parseSaveName, readHeader, type SaveName } from "./saveFile";
 import { readJournalState, readSaidLines, type JournalState, type SaidLines } from "./saveState";
 import { defaultSettings, settingFields, STARFIELD_ID, type StarfieldSettings } from "./settings";
@@ -57,19 +58,20 @@ function placeOf(location: string): string | undefined {
 
 /**
  * Hours played at each save, by its file. Another universe may count them from zero again, which
- * would pass for the return to an older save: they are then added to those before.
+ * would pass for the return to an older save: they are then added to those before. What they are
+ * added to is worked out at each passage: an older save may lead through the Unity again.
  */
 function playtimes(saves: FoundSave[]): Map<string, number> {
   const shifts = new Map<number, number>();
   const out = new Map<string, number>();
   let previous: SaveName | undefined;
   for (const { name } of saves) {
-    let shift = shifts.get(name.universe);
-    if (shift === undefined) {
-      const isFromZero = previous !== undefined && previous.universe < name.universe && name.playtimeSec < previous.playtimeSec;
-      shift = !previous ? 0 : isFromZero ? (out.get(previous.file) ?? 0) : (shifts.get(previous.universe) ?? 0);
-      shifts.set(name.universe, shift);
+    let shift = shifts.get(name.universe) ?? 0;
+    if (previous && name.universe > previous.universe) {
+      const isFromZero = name.playtimeSec < previous.playtimeSec;
+      shift = (isFromZero ? out.get(previous.file) : shifts.get(previous.universe)) ?? 0;
     }
+    shifts.set(name.universe, shift);
     out.set(name.file, name.playtimeSec + shift);
     previous = name;
   }
@@ -123,7 +125,7 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
     }
     const byCharacter = new Map<string, FoundSave[]>();
     for (const save of [...found.values()].sort((a, b) => a.name.realTimeMs - b.name.realTimeMs)) {
-      byCharacter.set(save.name.characterId, [...(byCharacter.get(save.name.characterId) ?? []), save]);
+      addTo(byCharacter, save.name.characterId, save);
     }
     return byCharacter;
   }

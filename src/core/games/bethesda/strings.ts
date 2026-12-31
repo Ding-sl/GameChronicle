@@ -24,7 +24,8 @@ export function parseStrings(bytes: Uint8Array, isLengthPrefixed = false): Map<n
     const id = view.getUint32(8 + i * 8, true);
     const start = dataStart + view.getUint32(12 + i * 8, true) + (isLengthPrefixed ? 4 : 0);
     const end = bytes.indexOf(0, start);
-    out.set(id, decodeText(bytes.subarray(start, end < 0 ? bytes.length : end)));
+    if (end < 0) throw new Error("Table of texts cut short");
+    out.set(id, decodeText(bytes.subarray(start, end)));
   }
   return out;
 }
