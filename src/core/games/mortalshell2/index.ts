@@ -337,13 +337,20 @@ export function createMortalShell2Module(
         const copy = joinPath(settings.backupRoot, backupFolder(found), backupName(found));
         const known = copies.get(copy);
         const isCopied = known?.save !== undefined && isSameState(known.save, found);
-        // One in use by another program is left for the next time: writing over it would fail.
-        const isInUse = known?.isWaiting === true;
-        if (isCopied || isInUse || now - found.entry.mtimeMs <= SETTLE_MS || !(await holds(io, found.path, found))) {
+        if (isCopied || now - found.entry.mtimeMs <= SETTLE_MS || !(await holds(io, found.path, found))) {
           skipped++;
           continue;
         }
-        await io.copyFile(found.path, copy);
+        try {
+          await io.copyFile(found.path, copy);
+        } catch (error) {
+          // Where there is none yet, the backup folder itself fails: the player must know.
+          if (!known) throw error;
+          // One in use by another program is left for the next time.
+          warn("saves", "Mortal Shell II copy not made again", error, copy);
+          skipped++;
+          continue;
+        }
         if (!(await holds(io, copy, found))) {
           skipped++;
           continue;

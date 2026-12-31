@@ -449,6 +449,25 @@ describe("Mortal Shell II module", () => {
     expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
   });
 
+  it("goes on when a damaged copy can be read but not replaced, not when none can be made", async () => {
+    const { io, game } = setup({ "WorldState_0.sav": SECOND, "WorldState_Backup_0_0.sav": FIRST });
+    const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
+    const copyFile = io.copyFile;
+    // Whichever comes first, the other one is copied.
+    for (const [locked, other] of [[FIRST, SECOND], [SECOND, FIRST]]) {
+      io.files.set(copyOf(locked), saveFile(locked).subarray(0, 300));
+      io.files.delete(copyOf(other));
+      io.copyFile = async (src, dst) => {
+        if (dst === copyOf(locked)) throw new Error("locked");
+        return copyFile(src, dst);
+      };
+      expect(await game.backup(io, "slot-0")).toMatchObject({ copied: 1, skipped: 1 });
+      expect(io.files.get(copyOf(other))).toEqual(saveFile(other));
+    }
+    io.files.delete(copyOf(SECOND));
+    await expect(game.backup(io, "slot-0")).rejects.toThrow("locked");
+  });
+
   describe("with a copy it cannot read", () => {
     const THIRD: SaveFixture = { ...SECOND, savedAtSec: SECOND.savedAtSec + HOUR, playtimeSec: SECOND.playtimeSec + HOUR };
     const copyOf = (save: SaveFixture) => `${BACKUP}\\slot-0\\${save.savedAtSec}-WorldState_0.sav`;
