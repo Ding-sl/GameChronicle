@@ -101,6 +101,13 @@ export const es: Messages = {
     filterCount: (n: number) => count(n, `${n} juego`, `${n} juegos`),
     noMatch: "Ningún juego coincide.",
     parties: "Partidas",
+    coverage: {
+      title: "Lo que se cuenta",
+      told: "En el relato",
+      notInSaves: "Ausente de las partidas guardadas",
+      notRead: "La aplicación aún no lo lee",
+      goodToKnow: "Conviene saber",
+    },
     details: "Detalles",
     detailLauncher: "Lanzador",
     detailFolder: "Carpeta",

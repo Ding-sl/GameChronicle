@@ -1,3 +1,4 @@
+import type { Coverage } from "./coverage";
 import type { Io } from "./io";
 import type { Language, Localized } from "./language";
 
@@ -125,6 +126,11 @@ export interface GameModule {
   name: string;
   /** One-line description shown on the game tile. */
   tagline: Localized;
+  /**
+   * What the story is told from and what it leaves out, shown on the game's page and in
+   * docs/games/. Every registered game has one.
+   */
+  coverage?: Coverage;
   settingFields: SettingField[];
   /**
    * The folder in effect for each of `settingFields` (its key): the user's, the default or

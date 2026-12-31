@@ -20,6 +20,7 @@ import type {
 import { warn } from "../../warnings";
 import { findSteamGame } from "../steam";
 import { Characters } from "./characters";
+import { KINGDOM_COME_2_COVERAGE } from "./coverage";
 import {
   createIntern,
   HEADER_BYTES,
@@ -376,6 +377,7 @@ export function createKingdomCome2Module(
       es: "Las conversaciones, las misiones y el diario de Henry",
       "pt-BR": "As conversas, as missões e o diário de Henry",
     },
+    coverage: KINGDOM_COME_2_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };

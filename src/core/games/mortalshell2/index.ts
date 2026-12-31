@@ -10,6 +10,7 @@ import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language
 import type { BackupReport, CharacterData, CharacterSummary, DialogueEntry, GameModule, SaveInfo, SettingField } from "../../types";
 import { warn } from "../../warnings";
 import { findSteamGame } from "../steam";
+import { MORTAL_SHELL_2_COVERAGE } from "./coverage";
 import { loadGameData, loadGameTexts, PAKS_DIR, type GameData, type GameTexts } from "./gameData";
 import { backupFolder, partiesOf, readRun, savedAtSec, saveId, type FoundSave, type Partie } from "./parties";
 import { dialogueEntries, placeName, progressBySave } from "./progress";
@@ -301,6 +302,7 @@ export function createMortalShell2Module(
       es: "Los encuentros, los jefes y los caparazones de cada partida",
       "pt-BR": "Os encontros, os chefes e as cascas de cada jogo",
     },
+    coverage: MORTAL_SHELL_2_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };

@@ -48,7 +48,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents
   a `nav` and the quests an `aside`, each labelled.
-- **Collapsible sections** (episodes, chapters, "À faire", "Sommaire", "Quêtes en cours")
+- **Collapsible sections** (episodes, chapters, "À faire", "Sommaire", "Quêtes en cours", "Ce
+  qui est raconté" on a game's page)
   follow the disclosure pattern: the heading
   stays in the outline and holds a `<button aria-expanded aria-controls>` carrying the
   title; the content is `hidden`, not unmounted, so a note or task being typed survives.
@@ -107,7 +108,7 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
    with `overlay` above 0 (the icons fading in), `hero` and `ctrlF` true,
    `navCurrentOnHub` = "Jeux", `focusBackOnGrid` and `backToGrid` = "game-skyrim-se",
    `gamePage` with the focus on its `h1`, `current` = the game, `partie` = a name alone,
-   empty `gamePageAudit`, `sidebarKeys` all true.
+   `coverage` all true with its lists named, empty `gamePageAudit`, `sidebarKeys` all true.
 3. Manual pass with the keyboard only: Tab through every screen, run an update, open and
    close both settings screens, write a note.
 4. Manual pass with Narrator (Win + Ctrl + Entrée) or NVDA: headings list (H), live

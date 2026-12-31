@@ -101,6 +101,13 @@ export const ptBR: Messages = {
     filterCount: (n: number) => count(n, `${n} jogo`, `${n} jogos`),
     noMatch: "Nenhum jogo corresponde.",
     parties: "Partidas",
+    coverage: {
+      title: "O que é contado",
+      told: "Na história",
+      notInSaves: "Ausente dos jogos salvos",
+      notRead: "Ainda não lido pelo aplicativo",
+      goodToKnow: "Bom saber",
+    },
     details: "Detalhes",
     detailLauncher: "Inicializador",
     detailFolder: "Pasta",

@@ -29,16 +29,17 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 
 | Game | What the story is told from | Needs |
 | --- | --- | --- |
-| Skyrim Special Edition | dialogue, quests, places, deaths | the [Dialogue History](https://www.nexusmods.com/skyrimspecialedition/mods/114238) mod |
-| CONTROL Resonant | quests, choices, Resonants | |
-| Crimson Desert | missions, quests, what Kliff learned | |
-| Star Wars Galactic Racer | conversations, acts, planets, runs | |
-| Mass Effect Legendary Edition | main missions, choices, squad, romances | |
-| Kingdom Come: Deliverance II | conversations, quests, Henry's journal, places | |
-| Mortal Shell II | conversations, bosses, shells and their memories, places | |
+| [Skyrim Special Edition](docs/games/skyrim-se.md) | dialogue, quests, places, deaths | the [Dialogue History](https://www.nexusmods.com/skyrimspecialedition/mods/114238) mod |
+| [CONTROL Resonant](docs/games/control-resonant.md) | quests, choices, Resonants | |
+| [Crimson Desert](docs/games/crimson-desert.md) | missions, quests, what Kliff learned | |
+| [Star Wars Galactic Racer](docs/games/star-wars-galactic-racer.md) | conversations, acts, planets, runs | |
+| [Mass Effect Legendary Edition](docs/games/mass-effect-legendary-edition.md) | main missions, choices, squad, romances | |
+| [Kingdom Come: Deliverance II](docs/games/kingdom-come-2.md) | conversations, quests, Henry's journal, places | |
+| [Mortal Shell II](docs/games/mortal-shell-2.md) | conversations, bosses, shells and their memories, places | |
 
-What each game's saves leave out is in the [user guide](docs/user-guide.md#games). Yours is
-not listed? [Ask for it](../../issues/new/choose), or
+Each game's page says what its story tells and what is missing;
+[Supported games](docs/games/README.md) compares them
+([en français](docs/games/README.fr.md)). Yours is not listed? [Ask for it](../../issues/new/choose), or
 [add it yourself](docs/adding-a-game.md).
 
 ![The app's home screen: one tile per game, with its image and its name](docs/images/hub.png)

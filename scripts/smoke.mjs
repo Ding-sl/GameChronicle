@@ -539,6 +539,21 @@ const scenarios = {
         details: [...document.querySelectorAll('.game-facts dt')].map((d) => d.textContent).join(', '),
       };
     })())`);
+    // "Ce qui est raconté", closed at first: opens in place and keeps the focus.
+    report.coverage = await app.evaluate(`(() => {
+      const button = document.querySelector('#game-coverage-title button');
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const closed = panel.hidden && button.getAttribute('aria-expanded') === 'false';
+      button.focus();
+      button.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        closed,
+        opened: !panel.hidden && button.getAttribute('aria-expanded') === 'true',
+        focusKept: document.activeElement === button,
+        lists: [...panel.querySelectorAll('h3')].map((h) => h.textContent),
+        fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      })), 100));
+    })()`);
     report.gamePageAudit = JSON.parse(await app.evaluate(A11Y_AUDIT));
     report.sidebarKeys = await app.evaluate(`(() => {
       const items = [...document.querySelectorAll('.game-nav-item')];

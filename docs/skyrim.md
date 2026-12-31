@@ -281,5 +281,5 @@ is looked up; like the quests, they never need to be read again.
 - The boss of a dungeon may be missed when its name is also that of another NPC; conversely, an
   ordinary enemy passes for somebody when no other NPC has its name. Removing a mod may leave
   such a name to a single victim, whose episode is then written again once.
-- Exploration without dialogue (dungeons) leaves only locations, playtime and the victims
-  with a name.
+- Exploration without dialogue (dungeons) leaves only quest changes, locations, playtime and
+  the victims with a name.

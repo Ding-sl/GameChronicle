@@ -100,6 +100,13 @@ export const en: Messages = {
     filterCount: (n: number) => count(n, `${n} game`, `${n} games`),
     noMatch: "No game matches.",
     parties: "Playthroughs",
+    coverage: {
+      title: "What the story tells",
+      told: "In the story",
+      notInSaves: "Not in the saves",
+      notRead: "Not read by the app yet",
+      goodToKnow: "Good to know",
+    },
     details: "Details",
     detailLauncher: "Launcher",
     detailFolder: "Folder",

@@ -103,6 +103,13 @@ export const fr = {
     filterCount: (n: number) => count(n, `${n} jeu`, `${n} jeux`),
     noMatch: "Aucun jeu ne correspond.",
     parties: "Parties",
+    coverage: {
+      title: "Ce qui est raconté",
+      told: "Dans le récit",
+      notInSaves: "Absent des sauvegardes",
+      notRead: "Pas encore lu par l'application",
+      goodToKnow: "À savoir",
+    },
     details: "Détails",
     detailLauncher: "Lanceur",
     detailFolder: "Dossier",

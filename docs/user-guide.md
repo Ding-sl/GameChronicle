@@ -11,31 +11,10 @@ application data" stays unticked if the old version's uninstaller opens.
 
 ## Games
 
-- Skyrim Special Edition (needs the "Dialogue History" mod, Nexus 114238);
-- CONTROL Resonant: no dialogue in its saves, so the recap tells the quests, choices and
-  Resonants recorded there, with the game's own quest summaries. One playthrough per save
-  slot. The first update reads the game's archives for a few seconds to name what the
-  saves record.
-- Crimson Desert: no dialogue and no playtime in its saves, so the recap tells the
-  missions and quests completed, with the game's own summaries, and what Kliff learned.
-  One playthrough, Kliff, for every slot; everything played before the app's first copy is
-  told as one prologue episode.
-- Star Wars Galactic Racer: one profile, overwritten as you play, so the recap tells
-  the conversations played since the previous copy, with the game's own lines, and the
-  acts, planets, favours and runs recorded there. One playthrough, Shade; everything played
-  before the app's first copy is one prologue episode.
-- Mass Effect Legendary Edition: no dialogue in the saves, so the recap tells the main
-  missions, with the games' own texts, the choices, the squad and the romances. One playthrough
-  per Shepard, followed from one game to the next.
-- Kingdom Come: Deliverance II (Steam version): the recap tells the conversations held, with
-  the game's own lines, the quests and Henry's journal. Lines called out in passing,
-  greetings, trade and fights are left out, and the saves do not tell who died. One
-  playthrough per folder the game makes (`playline0`, `playline1`…).
-- Mortal Shell II: its saves record steps of the story, not the lines heard. The recap tells the
-  lines these steps confirm and leaves out the answers you may not have chosen, with the
-  bosses, the shells and their memories, the equipment, the places and your deaths. One playthrough
-  per save slot, and one more for each New Game+; everything played before the oldest save
-  found is one prologue episode.
+[Supported games](games/README.md) compares the games the app reads; each one has a page that
+says what its story tells, what its saves leave out, what the app does not read yet and what it
+needs ([en français](games/README.fr.md)). The app says the same on the game's page, under
+"What the story tells", before you enable it as well as after.
 
 ## Use
 

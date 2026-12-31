@@ -10,6 +10,7 @@ import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language
 import type { BackupReport, CharacterData, CharacterSummary, GameModule, ProgressItem, Quest, SettingField } from "../../types";
 import { findSteamGame } from "../steam";
 import { linkCareers, shepardSaves, type Career, type Shepard, type ShepardSave } from "./careers";
+import { MASS_EFFECT_COVERAGE } from "./coverage";
 import { loadQuestMap, loadTexts, textLanguage, type QuestMap } from "./gameData";
 import { placeOf } from "./places";
 import { GAME_TITLE, journalOf, progressItems, type GameData } from "./progress";
@@ -367,6 +368,7 @@ export function createMassEffectModule(
       es: "Shepard, de un juego al siguiente: misiones, decisiones y escuadrón",
       "pt-BR": "Shepard, de um jogo ao outro: missões, escolhas e esquadrão",
     },
+    coverage: MASS_EFFECT_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };

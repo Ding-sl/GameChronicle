@@ -9,6 +9,7 @@ import { joinPath, type DirEntry, type Io } from "../../io";
 import { FALLBACK_LANGUAGE, type Language, type Localized } from "../../language";
 import { MIN_EPISODE_PLAYTIME_SEC } from "../../timeline";
 import type { BackupReport, CharacterData, DialogueEntry, GameModule, ProgressItem, SaveInfo, SettingField } from "../../types";
+import { GALACTIC_RACER_COVERAGE } from "./coverage";
 import { dialogueEntries, HERO, progressItems } from "./progress";
 import { readProfile, type Profile } from "./saveFile";
 import { loadGameTexts, type GameTexts } from "./texts";
@@ -272,6 +273,7 @@ export function createGalacticRacerModule(
       es: "Las carreras, los actos y las conversaciones de Shade",
       "pt-BR": "As corridas, os atos e as conversas de Shade",
     },
+    coverage: GALACTIC_RACER_COVERAGE,
     settingFields: settingFields(defaults),
     async resolveFolders(io) {
       return { ...settings, gameDir: await gameDir(io) };
