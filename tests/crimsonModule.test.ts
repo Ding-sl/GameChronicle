@@ -128,11 +128,28 @@ describe("Crimson Desert module", () => {
         [...copyOf(`slot0_${T0 + 2 * HOUR}`), ...copyOf(`slot1_${T0}`)].sort(),
       );
       for (const path of [...io.files.keys()].filter((p) => p.startsWith(SAVES))) io.files.delete(path);
+      // Without its folder, the game may still have them all, on a drive that is not there.
+      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      io.files.set(`${SAVES}\\settings.ini`, new Uint8Array(1));
       const plan = await planCleanUp(io, game, "en");
       expect(plan.isIncomplete).toBe(false);
       expect([...plan.files.keys()]).toContain(copyOf(`slot0_${later}`)[0]);
       expect([...plan.files.keys()]).not.toContain(copyOf(`slot1_${later + 60}`)[0]);
       expect([...plan.files.keys()]).not.toContain(copyOf(`slot100_${T0 + 2 * HOUR + 60}`)[0]);
+    });
+
+    it("removes nothing while a slot of the game cannot be identified", async () => {
+      for (const isMissing of [false, true]) {
+        const { io, game } = await copiedTwice();
+        const lobby = `${SAVES}\\76500000000000000\\slot1\\lobby.save`;
+        // The newest state goes back to the first one, whose copy is one of those that could go.
+        for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot1`, T0, 5_000_000))) io.files.set(path, data);
+        expect([...(await planCleanUp(io, game, "en")).files.keys()]).not.toContain(copyOf(`slot1_${T0}`)[0]);
+        if (isMissing) io.files.delete(lobby);
+        else io.files.set(lobby, new Uint8Array(4));
+        expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+        await expect(game.unneededCopies!(io, "kliff")).rejects.toThrow("cannot be identified");
+      }
     });
 
     it("removes nothing when the runs cannot be told apart, or the state to keep cannot be read", async () => {

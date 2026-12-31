@@ -84,7 +84,15 @@ describe("Kingdom Come: Deliverance II", () => {
     });
     await game.backup(io, "playline0");
     expect((await planCleanUp(io, game, "en")).files.size).toBe(0);
-    for (const file of [...io.files.keys()].filter((p) => p.startsWith(SAVES))) io.files.delete(file);
+    for (const file of [...io.files.keys()].filter((p) => p.startsWith(SAVES) && !p.endsWith("save006.whs"))) {
+      if (!file.endsWith("autosave002.whs")) io.files.delete(file);
+    }
+    // While the game's own cannot be read, it may be the one of the copy.
+    const isLocked = (p: string) => p === path("autosave002");
+    const fresh = createKingdomCome2Module(io, { gameDir: GAME }, "en");
+    expect(await planCleanUp(without(io, isLocked), fresh, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    await expect(fresh.unneededCopies!(without(io, isLocked), "playline0")).rejects.toThrow("cannot be identified");
+    io.files.delete(path("autosave002"));
     const plan = await planCleanUp(io, game, "en");
     expect(plan.isIncomplete).toBe(false);
     expect([...plan.files.keys()]).toEqual([

@@ -176,7 +176,10 @@ export interface GameModule {
    * The copies this character's story does without, for good: `backup` never makes them again,
    * and no episode, quest, death nor place depends on them, whether the game still has its own
    * saves or not. The core checks it before offering to remove them (cleanup.ts). Throws when
-   * the story cannot be compared. Optional: without it, every copy is needed.
+   * the story cannot be compared. A save it cannot read, the game's own above all, is never one
+   * the game no longer has: it throws, or calls `warn()`, and all the copies then stay. The names
+   * of the copies must be known to `src-tauri/src/copies.rs`. Optional: without it, every copy
+   * is needed.
    */
   unneededCopies?(io: Io, characterId: string): Promise<UnneededCopies>;
   /**

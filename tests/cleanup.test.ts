@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadView } from "../src/core/chronicle";
 import { cleanUp, planCleanUp } from "../src/core/cleanup";
+import { createGames } from "../src/core/games";
 import { createSkyrimModule } from "../src/core/games/skyrim";
 import type { GameModule } from "../src/core/types";
 import { filesIo, plugin, record, save, sub, zstr } from "./skyrimFixtures";
@@ -89,7 +91,7 @@ describe("Skyrim clean-up", () => {
     expect((await planCleanUp(io, game, "en")).files.size).toBe(0);
   });
 
-  it("keeps a save the game still has, or whose dialogue history is not copied or cannot be read", async () => {
+  it("keeps a save the game still has, or whose dialogue history is not copied", async () => {
     const others = UNNEEDED.filter((path) => !path.includes(MIDDLE.base));
     for (const change of [
       (files: Record<string, Uint8Array | string>) => void (files[`${LIVE}\\profile\\${MIDDLE.base.replace("Save", "SAVE")}.ESS`] = MIDDLE.ess),
@@ -97,12 +99,26 @@ describe("Skyrim clean-up", () => {
         files[`${LIVE}\\DialogueHistory\\${MIDDLE.base}.json`] = files[historyCopy(MIDDLE.base)];
         delete files[historyCopy(MIDDLE.base)];
       },
-      (files: Record<string, Uint8Array | string>) => void (files[historyCopy(MIDDLE.base)] = "[{"),
-      (files: Record<string, Uint8Array | string>) => void (files[copy(MIDDLE.base, ".ess")] = "damaged"),
     ]) {
       const { io, game } = setUp(change);
       expect(await planned(io, game)).toEqual(others);
     }
+  });
+
+  it("removes nothing when a save or a history cannot be read, even one no episode ends on", async () => {
+    for (const [path, content] of [[historyCopy(MIDDLE.base), "[{"], [copy(MIDDLE.base, ".ess"), "damaged"]]) {
+      const { io, game } = setUp((files) => void (files[path] = content));
+      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    }
+  });
+
+  it("removes nothing when the quests and deaths of a save that stays cannot be read", async () => {
+    // The end of the first session: its header can be read, not the rest.
+    const { io, game } = setUp((files) => void (files[copy(SAVES[3].base, ".ess")] = SAVES[3].ess.slice(0, 150)));
+    const [episode] = (await loadView(io, game, ID, "en")).episodes;
+    expect(episode.isUnreadable).toBeUndefined();
+    expect(episode.journalEnd ?? episode.deathsEnd).toBeUndefined();
+    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
   });
 
   it("removes nothing when the quests cannot be compared", async () => {
@@ -158,6 +174,25 @@ describe("clean-up", () => {
     const next = await cleanUp(io, game, plan, "en");
     expect([...next!.files.keys()].sort()).toEqual(UNNEEDED.filter((path) => !path.includes(MIDDLE.base)));
     expect(io.files.has(copy(ORPHAN, ".skse"))).toBe(true);
+  });
+
+  it("asks again when only the sizes, or what could not be checked, are no longer those the player saw", async () => {
+    const { io, game } = setUp();
+    const plan = await planCleanUp(io, game, "en");
+    expect(await cleanUp(io, game, { ...plan, isIncomplete: true }, "en")).toEqual(plan);
+    io.files.set(copy(ORPHAN, ".skse"), new Uint8Array(5));
+    const next = await cleanUp(io, game, plan, "en");
+    expect([...next!.files.keys()]).toEqual([...plan.files.keys()]);
+    expect(next!.files.get(copy(ORPHAN, ".skse"))).toBe(5);
+    expect(io.files.has(copy(ORPHAN, ".skse"))).toBe(true);
+  });
+
+  it("has the names of every module's copies known to the recycle bin's guard", () => {
+    const guard = readFileSync(new URL("../src-tauri/src/copies.rs", import.meta.url), "utf8");
+    const games = createGames(filesIo({}), { gameSettings: {} } as Parameters<typeof createGames>[1]);
+    const withRule = games.filter((game) => game.unneededCopies).map((game) => game.id);
+    expect(withRule).not.toEqual([]);
+    expect(withRule.filter((id) => !guard.includes(`game: "${id}"`))).toEqual([]);
   });
 
   it("writes nothing while it looks", async () => {

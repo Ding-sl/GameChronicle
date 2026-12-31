@@ -174,7 +174,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return found;
   }
 
-  /** Live saves with both files. */
+  /** Live saves with both files. A slot that lacks one is left out: the game may be writing it. */
   async function liveSaves(io: Io): Promise<(FoundSave & { save: DirEntry; lobby: DirEntry })[]> {
     const saves = [];
     for (const slot of await slotDirs(io)) {
@@ -392,7 +392,15 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
       if (!Array.isArray(log) || runs.length === 0 || runs.length !== log.length) {
         throw new Error("Crimson Desert copy log not read: the runs cannot be told apart");
       }
-      const isLive = new Set((await liveSaves(io)).map((save) => save.id));
+      const live = await liveSaves(io);
+      // Which save an incomplete or unreadable slot holds is not known: it may be the one of a copy.
+      for (const { dir } of await slotDirs(io)) {
+        const isUsed = (await listDirSafe(io, dir)).some((e) => e.name === SAVE_FILE || e.name === LOBBY_FILE);
+        if (isUsed && !live.some((save) => save.savePath === joinPath(dir, SAVE_FILE))) {
+          throw new Error("A Crimson Desert slot cannot be identified");
+        }
+      }
+      const isLive = new Set(live.map((save) => save.id));
       const copies = await backedUpSaves(io);
       const files: string[] = [];
       for (const newest of newestPerRun(copies, runs)) {

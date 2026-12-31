@@ -464,7 +464,12 @@ export function createKingdomCome2Module(
       // The last session may go on: what is told of it is not settled.
       const lastStartMs = sessions[sessions.length - 1][0].realTimeMs;
       const isTold = new Set(buildEpisodes(data).flatMap((ep) => ep.saves.map((s) => s.file)));
-      const isLive = new Set((await savesIn(io, liveDirOf(characterId), LIVE_SAVE)).map((s) => s.id));
+      const live = await savesIn(io, liveDirOf(characterId), LIVE_SAVE);
+      // A save of the game that cannot be read may be the one of any copy.
+      if (live.length !== (await saveEntries(io, liveDirOf(characterId), LIVE_SAVE)).length) {
+        throw new Error("A Kingdom Come save of the game cannot be identified");
+      }
+      const isLive = new Set(live.map((s) => s.id));
       const copies = await savesIn(io, backupDirOf(characterId), BACKUP_SAVE);
       // Those of an abandoned branch, or of a session that only loaded a save.
       const isUnneeded = (save: FoundSave) =>

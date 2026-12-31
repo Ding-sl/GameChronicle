@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cleanUp, planBytes, planCleanUp, type CleanUpPlan } from "../core/cleanup";
 import type { Io } from "../core/io";
 import { backupFiles, totalBytes } from "../core/removal";
@@ -10,7 +10,7 @@ import { Modal } from "./Modal";
 interface Props {
   io: Io;
   game: GameModule;
-  /** An update, a copy or an import is running: the copies must not change meanwhile. */
+  /** An update, a copy, an import or a clean-up is running: the copies may change meanwhile. */
   isBusy: boolean;
   /** Called as copies start going to the recycle bin, then end: nothing else may use them meanwhile. */
   onCleaning: (isRunning: boolean) => void;
@@ -29,10 +29,15 @@ export function BackupSpace({ io, game, isBusy, onCleaning }: Props) {
   const [error, setError] = useState<string | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
-  const measure = useCallback(async () => setBytes(totalBytes(await backupFiles(io, game))), [io, game]);
+  // Measured again each time what runs starts or ends: a copy adds files, a clean-up removes some.
   useEffect(() => {
-    measure().catch((e: unknown) => setError(errorText(t, e)));
-  }, [measure, t]);
+    let isCurrent = true;
+    backupFiles(io, game).then(
+      (files) => isCurrent && setBytes(totalBytes(files)),
+      (e: unknown) => isCurrent && setError(errorText(t, e)),
+    );
+    return () => void (isCurrent = false);
+  }, [io, game, t, isBusy]);
 
   const run = async (text: string, task: () => Promise<void>) => {
     setIsWorking(true);
@@ -73,7 +78,6 @@ export function BackupSpace({ io, game, isBusy, onCleaning }: Props) {
         else setMessage(t.backups.done(plan.files.size, formatSize(planBytes(plan), language)));
       } finally {
         onCleaning(false);
-        await measure();
       }
     });
   };

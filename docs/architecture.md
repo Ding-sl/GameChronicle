@@ -306,10 +306,17 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
    order, their hashes, quests, deaths, places and playtime, the journal and the saves before each
    episode. Only the number of saves behind an episode may fall. A difference, an error or an
    episode that cannot be read drops the whole playthrough, and the app says it could not check it.
+   So does anything that could not be read on the way, a call to `warn()` during these steps, caches
+   aside: optional material such as the quests is otherwise left out in silence, and would look the
+   same. So does a missing save folder of the game: its drive may not be there.
 4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
    their name.
 5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out
-   again: if it is no longer the one agreed to, the new one is shown and nothing has gone.
+   again: if its files, their sizes or what could not be checked are no longer those agreed to, the
+   new one is shown and nothing has gone.
+6. **Guard**: `move_to_trash` accepts a file of a backup folder set by the user only under the
+   names the game's module gives to its copies, listed in `src-tauri/src/copies.rs`. For the other
+   copies of a game, only what an interruption left may go.
 
 Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
 
@@ -376,7 +383,7 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `save_markdown_as` | Windows "Save as" dialog (`rfd`), writes the text where the user chose, returns the path or nothing |
 | `save_json_as` | the same for a game's data export |
 | `open_json_file` | Windows "Open" dialog for a JSON file, returns its text (64 MB at most) or nothing |
-| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or, in a backup folder set in `config.json`, a folder directly inside it or a file whose place and name are those of a save copy; unit-tested with `cargo test` |
+| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or, in a backup folder set in `config.json`, a folder directly inside it or a save copy under one of that game's names (`copies.rs`); unit-tested with `cargo test` |
 | `read_game_registry` | no input; Steam's install folder, GOG's games, the executables Windows recognized as games, the programs of Windows' uninstall list with their install folder, and `%ProgramData%`, from fixed registry keys, read only |
 | `pick_folder` | Windows folder picker (`rfd`), returns the chosen path or nothing; reads nothing |
 | `exe_icon` | main icon of an existing `.exe` on a local drive (never started), as width, height and RGBA pixels in a binary IPC response; refuses any other path; unit-tested with `cargo test` |
