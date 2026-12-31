@@ -5,7 +5,7 @@
  * See docs/elden-ring.md#ids.
  */
 import type { Io } from "../../io";
-import { lastOf, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
+import { isShared, lastOf, SAME_JOURNEY_REGIONS, stateKeys, type Characters, type SaveKind, type Trace } from "./parties";
 
 export interface KnownCharacter {
   /** Its states, by key: they are its own for good. */
@@ -26,7 +26,8 @@ export const NOTHING_KNOWN: Identities = { characters: new Map(), imported: new 
 const ID = /^(sl2|co2|err)-[0-9a-f]{8}(?:-\d+)?$/;
 
 /**
- * `known` with what was found since; null when there is nothing new. What is already there stays:
+ * `known` with what was found since; null when there is nothing new. What is already there stays,
+ * the places a character was found in too:
  * a state never changes character. `isSure`: false for a character that may be told otherwise once
  * a file is read.
  */
@@ -37,10 +38,15 @@ export function withFound(known: Identities, found: Characters, isSure: (kind: S
   for (const { id, kind, states } of found.lineages) {
     const before = characters.get(id);
     const added = states.flatMap(stateKeys).filter((key) => !before?.states.has(key));
-    if (added.length === 0 || !isSure(kind, states[0].state.name)) continue;
-    const last = lastOf(states);
-    const isLater = !before || last.savedAtSec >= before.last.savedAtSec;
-    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last: isLater ? last : before.last });
+    const latest = lastOf(states);
+    const isLater = !before || latest.savedAtSec >= before.last.savedAtSec;
+    // Moved to another slot or account without being played, it is only recognized there later on.
+    const isMoved = before !== undefined && isLater && latest.places.some((place) => !isShared([place], before.last.places));
+    if ((added.length === 0 && !isMoved) || !isSure(kind, states[0].state.name)) continue;
+    const last = isLater ? latest : before.last;
+    const isSameState = before !== undefined && last.playtimeSec === before.last.playtimeSec;
+    const places = isSameState ? [...before.last.places, ...last.places.filter((place) => !isShared([place], before.last.places))] : last.places;
+    characters.set(id, { states: new Set([...(before?.states ?? []), ...added]), last: { ...last, places } });
     isNew = true;
   }
   for (const { kind, state } of found.imported) {

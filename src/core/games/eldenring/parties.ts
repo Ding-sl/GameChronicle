@@ -111,7 +111,7 @@ function sharedRegions(a: Trace, b: Trace): number {
   return different < 0 ? a.state.regions.length : different;
 }
 
-const isShared = (a: Place[], b: Place[]) => a.some((p) => b.some((q) => p.account === q.account && p.slot === q.slot));
+export const isShared = (a: Place[], b: Place[]) => a.some((p) => b.some((q) => p.account === q.account && p.slot === q.slot));
 
 /** Whether the regions and the playtime of `after` go on from those of `before`. */
 const goesOn = (before: Trace, after: Trace) =>

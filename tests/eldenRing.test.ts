@@ -272,6 +272,25 @@ describe("ids", () => {
     expect(await levels(all)).toEqual({ [b]: 23, [`${a}-3`]: 1 });
   });
 
+  it("stay when a character was moved to another slot before being played there", async () => {
+    const young = { ...NEW_HERO, regions: LONG_REGIONS.slice(0, 5) };
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: young })] });
+    const [id] = await all.ids();
+    all.put(live("sl2"), T0 + DAY, saveFile({ 3: young }));
+    expect(await all.ids()).toEqual([id]);
+    // The record is not written again for nothing.
+    const { writeText } = all.io;
+    let written = 0;
+    all.io.writeText = async (...args) => {
+      written++;
+      return writeText(...args);
+    };
+    expect(await all.ids()).toEqual([id]);
+    expect(written).toBe(0);
+    all.put(live("sl2"), T0 + 2 * DAY, saveFile({ 3: { ...young, playtimeSec: 9 * HOUR, regions: LONG_REGIONS.slice(0, 8) } }));
+    expect(await all.ids()).toEqual([id]);
+  });
+
   it("stay when a save shows that two characters are one", async () => {
     // In two slots, too little played to tell.
     const young = { ...NEW_HERO, regions: LONG_REGIONS.slice(0, 5) };
