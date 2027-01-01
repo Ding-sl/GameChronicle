@@ -263,7 +263,7 @@ and the diagnostics show it. `message` must hold nothing personal.
 
 | File | Content |
 | --- | --- |
-| `%APPDATA%\dev.local.gamechronicle\config.json` | `enabledGames` and `seenGames`, `removedGames` and `hiddenInstalledGames`, `manualGames` (`name`, `path`), `lastCharacter` per game, `model` (Claude's), `service` and `servers` (`url`, `model`, `contextTokens`, `confirmedFor` per server; keys are in Windows' credential store), `gameSettings` (path overrides per game), `uiLanguage`, `writingLanguage`, `theme` (`system`, `light`, `dark`), `palette` (`gold`, `frost`, `forest`, `blood`), `textSize` (50, 75, 100, 115, 130, 150) |
+| `%APPDATA%\dev.local.gamechronicle\config.json` | `enabledGames` and `seenGames`, `removedGames` and `hiddenInstalledGames`, `manualGames` (`name`, `path`), `lastCharacter` per game, `model` (Claude's), `service` and `servers` (`url`, `model`, `contextTokens`, `confirmedFor` per server; keys are in Windows' credential store), `gameSettings` (path overrides and switches, `on` or `off`, per game), `uiLanguage`, `writingLanguage`, `theme` (`system`, `light`, `dark`), `palette` (`gold`, `frost`, `forest`, `blood`), `textSize` (50, 75, 100, 115, 130, 150) |
 | `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction?, deaths? }` (`correction`: the player's `{ title, summary }`; `deaths`: ids of those it was written with), `status` (same `language` and `deaths`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
 | `…\<gameId>\<characterId>\notes.json` | `{ [episodeId]: text }`, never written by the update |
 | `…\.window-state.json` | window size, position, maximized state (window-state plugin) |
@@ -438,7 +438,8 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   Claude, a model on this PC or an online service; leads to the settings.
 - `GameSettingsScreen.tsx`: one game's settings, built from its `settingFields` (Skyrim:
   game folder in Documents, backup folder; the other games: save
-  folder, install folder, backup folder), opened by "Paramètres du jeu" on that game's
+  folder, install folder, backup folder; a field with `kind: "switch"` is a checkbox, above
+  them, kept as `on` or `off`), opened by "Paramètres du jeu" on that game's
   hub tile, its page or its chronicle header. Settings specific to a game never go in the app-wide screen. Below
   them, `GameDataTransfer.tsx`: export and import of the game's data, with an import
   dialog listing the parties and the three modes.
