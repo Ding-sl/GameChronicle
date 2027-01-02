@@ -418,6 +418,7 @@ export const en: Messages = {
     help:
       "What writes the episodes. A change does not rewrite existing episodes: use “Regenerate all” for that.",
     label: "Service",
+    waitToChange: "An update is in progress with the current service: wait for it to finish before you change it.",
     names: {
       claude: "Claude (with Claude Code)",
       lmstudio: "LM Studio (local model)",

@@ -87,6 +87,14 @@ export function parseServerUrl(text: string): string | null {
 
 const hostOf = (url: string): string => (parseServerUrl(url) ? new URL(url).host : url);
 
+/** Whether two writers send the same texts to the same place, and write with the same model. */
+export function isSameWriter(a: Writer, b: Writer): boolean {
+  if (a.service !== b.service || a.model.trim() !== b.model.trim()) return false;
+  if (!isServer(a) || !isServer(b)) return true;
+  const addressOf = ({ url }: ServerWriter) => parseServerUrl(url) ?? url;
+  return addressOf(a) === addressOf(b) && a.contextTokens === b.contextTokens;
+}
+
 /** Name shown to the user: the service's, or the server's address when it has none. */
 export function writerName(writer: Writer): string {
   if (!isServer(writer)) return "Claude";

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isLocalWriter,
   isOnThisPc,
+  isSameWriter,
   isUnencrypted,
   outsideHost,
   outsideTarget,
@@ -33,6 +34,30 @@ describe("resolveWriter", () => {
       url: SERVERS.lmstudio.url,
       model: "",
     });
+  });
+});
+
+describe("isSameWriter", () => {
+  const server = { service: "lmstudio", url: "http://localhost:1234/v1", model: "some-model", contextTokens: 8192 } as const;
+
+  it("sees the same service behind what is typed differently", () => {
+    expect(isSameWriter(server, { ...server, url: " http://localhost:1234/v1/ ", model: "some-model " })).toBe(true);
+    expect(isSameWriter({ service: "claude", model: "opus" }, { service: "claude", model: "opus" })).toBe(true);
+  });
+
+  it.each([
+    ["the service", { ...server, service: "custom" as const }],
+    ["the address", { ...server, url: "http://192.168.1.20:1234/v1" }],
+    ["the model", { ...server, model: "other-model" }],
+    ["the context", { ...server, contextTokens: 4096 }],
+    ["Claude instead of a server", { service: "claude" as const, model: "some-model" }],
+  ])("tells another one by %s", (_what, other) => {
+    expect(isSameWriter(server, other)).toBe(false);
+    expect(isSameWriter(other, server)).toBe(false);
+  });
+
+  it("tells two models of Claude apart", () => {
+    expect(isSameWriter({ service: "claude", model: "opus" }, { service: "claude", model: "sonnet" })).toBe(false);
   });
 });
 

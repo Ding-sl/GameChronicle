@@ -422,6 +422,7 @@ export const es: Messages = {
     help:
       "Lo que escribe los episodios. Un cambio no reescribe los episodios existentes: usa «Regenerar todo» para eso.",
     label: "Servicio",
+    waitToChange: "Hay una actualización en curso con el servicio actual: espera a que termine para cambiarlo.",
     names: {
       claude: "Claude (con Claude Code)",
       lmstudio: "LM Studio (modelo local)",

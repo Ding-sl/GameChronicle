@@ -16,11 +16,13 @@ import { isLanguage, LANGUAGE_NAMES, LANGUAGES, type Language } from "../core/la
 import { noticeSettings } from "../core/notices";
 import type { AppConfig } from "../core/store";
 import {
+  isSameWriter,
   isUnencrypted,
   MIN_CONTEXT,
   outsideHost,
   outsideTarget,
   parseServerUrl,
+  resolveWriter,
   serverSettings,
   SERVICE_IDS,
   type ServerSettings as ServerConfig,
@@ -28,6 +30,7 @@ import {
 } from "../core/services";
 import { filterGroups, queryWords, type Matching } from "../core/search";
 import { About, useComponentLicenses } from "./About";
+import { ConfirmActions } from "./ConfirmActions";
 import { ConnectionTest } from "./ConnectionTest";
 import { Found, SearchWords } from "./Highlighted";
 import { errorText, formatPercent } from "./i18n";
@@ -171,6 +174,9 @@ export function SettingsScreen({
     found === null ? "" : found.count > 0 ? t.search.count(found.count) : t.settings.searchNone(query.trim());
 
   const server = service === "claude" ? null : serverSettings({ servers }, service);
+  // An update goes on with the service it began with: saved now, another one would only serve the next.
+  const isWriterKept = isSameWriter(resolveWriter({ ...config, service, servers, model }), resolveWriter(config));
+  const saveLockedReason = isBusy && !isWriterKept ? t.service.waitToChange : null;
 
   const changeServer = (change: Partial<ServerConfig>) => {
     if (service === "claude") return;
@@ -451,18 +457,17 @@ export function SettingsScreen({
                 <p>{pending && t.service.confirmText(pending.host)}</p>
                 {pending?.isUnencrypted && <p className="error">{t.service.unencrypted}</p>}
               </div>
-              <div className="actions">
-                <button ref={cancelPending} className="ghost" onClick={() => setPending(null)}>{t.common.cancel}</button>
-                <button
-                  onClick={() => {
-                    if (!pending) return;
-                    setPending(null);
-                    void store(pending.config);
-                  }}
-                >
-                  {t.service.confirm}
-                </button>
-              </div>
+              <ConfirmActions
+                label={t.service.confirm}
+                busyReason={saveLockedReason}
+                onConfirm={() => {
+                  if (!pending) return;
+                  setPending(null);
+                  void store(pending.config);
+                }}
+                onCancel={() => setPending(null)}
+                cancel={cancelPending}
+              />
             </Modal>
 
             <section
@@ -488,7 +493,7 @@ export function SettingsScreen({
 
             {/* Kept in view above the bottom menu: a section reached from the quick access is saved
                 without scrolling down. */}
-            <SettingsActions error={error} isSaving={isSaving} onSave={save} onCancel={onClose} />
+            <SettingsActions error={error} isSaving={isSaving} saveLockedReason={saveLockedReason} onSave={save} onCancel={onClose} />
           </div>
         </div>
       </SearchWords.Provider>
