@@ -109,7 +109,12 @@ export function splitSessions(chain: SaveInfo[]): SaveInfo[][] {
   return sessions;
 }
 
-export function buildEpisodes(data: CharacterData): EpisodeSource[] {
+/**
+ * `isKnown`: whether the episode of this id has a text or a note. One too short without dialogue is
+ * left out; when its dialogue cannot be read, that is taken for granted unless it is known, as the
+ * later episodes would otherwise get another number until it can. By default, all of these are kept.
+ */
+export function buildEpisodes(data: CharacterData, isKnown: (id: string) => boolean = () => true): EpisodeSource[] {
   const chain = canonicalChain(data.saves);
   const sessions = splitSessions(chain);
 
@@ -134,17 +139,25 @@ export function buildEpisodes(data: CharacterData): EpisodeSource[] {
   let isPreviousClockKnown = !data.isPlaytimeStartUnknown;
   let previousLevel = sessions[0]?.[0]?.level;
   let previousSave: SaveInfo | undefined;
+  let isGapUnreadable = false;
   const episodes: EpisodeSource[] = [];
   sessions.forEach((saves, i) => {
     const first = saves[0];
     const last = saves[saves.length - 1];
     const lastClock = clockOf(last) ?? previousClock;
     const isOwnUnreadable = isEndUnreadable(last) || saves.some((s) => clockOf(s) === undefined);
+    const isClockSure = isPreviousClockKnown && saves.every((s) => clockOf(s) !== undefined && !s.isPlaytimeEstimated);
     const isReloadOnly =
-      !isOwnUnreadable && lastClock - previousClock < MIN_EPISODE_PLAYTIME_SEC && entriesBySession[i].length === 0;
-    if (isReloadOnly) return;
+      lastClock - previousClock < MIN_EPISODE_PLAYTIME_SEC &&
+      entriesBySession[i].length === 0 &&
+      (!isOwnUnreadable || (isClockSure && !isKnown(first.file)));
+    if (isReloadOnly) {
+      isGapUnreadable ||= isOwnUnreadable;
+      return;
+    }
     // What was not read before the session would look new in it.
-    const isUnreadable = isOwnUnreadable || (previousSave !== undefined && isEndUnreadable(previousSave));
+    const isUnreadable = isOwnUnreadable || isGapUnreadable || (previousSave !== undefined && isEndUnreadable(previousSave));
+    isGapUnreadable = false;
     const hasPlaytime = last.playtimeSec !== undefined;
     const isLastClockKnown = clockOf(last) !== undefined && !last.isPlaytimeEstimated;
     episodes.push({

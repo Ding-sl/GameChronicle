@@ -117,6 +117,30 @@ describe("unreadable saves", () => {
     expect(flags({ B1: { isDialogueUnreadable: true } }).every(([, isUnreadable]) => !isUnreadable)).toBe(true);
   });
 
+  it("leave out a session too short to be told, unless it is known, and make the next one wait", () => {
+    const short = save("B1", 300, 36);
+    const episodes = (changed: Partial<SaveInfo>, isKnown?: (id: string) => boolean, entries: DialogueEntry[] = []) =>
+      buildEpisodes(
+        {
+          character,
+          saves: [...saves.slice(0, 2), { ...short, ...changed }, ...saves.slice(4)],
+          historyBySave: new Map([["A2", []], ["B1", entries]]),
+        },
+        isKnown,
+      ).map((e) => [e.id, e.number, e.isUnreadable]);
+    const unreadable = { isDialogueUnreadable: true };
+    const isNew = () => false;
+    expect(episodes({}, isNew)).toEqual([["A1", 1, undefined], ["C1", 2, undefined], ["D1", 3, undefined]]);
+    expect(episodes(unreadable, isNew)).toEqual([["A1", 1, undefined], ["C1", 2, true], ["D1", 3, undefined]]);
+    // It may have a text, last as long as an episode, or have some dialogue.
+    const kept = [["A1", 1, undefined], ["B1", 2, true], ["C1", 3, true], ["D1", 4, undefined]];
+    expect(episodes(unreadable, (id) => id === "B1")).toEqual(kept);
+    expect(episodes(unreadable)).toEqual(kept);
+    expect(episodes({ ...unreadable, isPlaytimeEstimated: true }, isNew)).toEqual(kept);
+    expect(episodes({ ...unreadable, playtimeSec: 40 * 60 }, isNew)).toEqual(kept);
+    expect(episodes(unreadable, isNew, [entry("hello", 1)])).toEqual(kept);
+  });
+
   it("stay, with the saves before them, when their clock is unknown", () => {
     expect(flags({ B1: { playtimeSec: undefined } })).toEqual([
       ["A1", undefined],

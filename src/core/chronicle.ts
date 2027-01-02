@@ -277,11 +277,12 @@ export async function loadView(
   language: Language = FALLBACK_LANGUAGE,
 ): Promise<ChronicleView> {
   const data = await game.loadCharacter(io, characterId, language);
-  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data), language);
-  const withFacts = await withProgress(io, game, characterId, withJournal, language);
-  const sources = await withDeaths(io, game, characterId, withFacts);
   const chronicle = await loadChronicle(io, game.id, characterId);
   const notes = await loadNotes(io, game.id, characterId);
+  const isKnown = (id: string) => id in chronicle.episodes || Boolean(notes[id]?.trim());
+  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data, isKnown), language);
+  const withFacts = await withProgress(io, game, characterId, withJournal, language);
+  const sources = await withDeaths(io, game, characterId, withFacts);
   const todos = await loadTodos(io, game.id, characterId);
   const dismissed = await loadDismissed(io, game.id, characterId);
   const episodes: EpisodeView[] = [];

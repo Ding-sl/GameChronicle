@@ -334,6 +334,38 @@ describe("chapters", () => {
     expect(kinds).not.toContain(CHAPTER_SCHEMA);
     expect(view.chronicle.chapters).toBeUndefined();
   });
+
+  it("keeps the chapters while the game's files are missing, with a session too short to be told", async () => {
+    let isMissing = false;
+    const { saves } = sessions(13);
+    const SHORT = saves[4].file;
+    const short: GameModule = {
+      ...game,
+      loadCharacter: async () => ({
+        ...data,
+        saves: saves.map((s, i) => ({
+          ...s,
+          playtimeSec: i < 4 ? s.playtimeSec! : s.playtimeSec! - 570,
+          ...(isMissing ? { isDialogueUnreadable: true } : {}),
+        })),
+      }),
+    };
+    let calls = 0;
+    const io = memoryIo(async () => (calls++, answer("e")));
+    await updateChronicle(io, short, "C", { ...base, full: false });
+    expect(calls).toBe(12 + 1 + 1);
+    for (isMissing of [true, false]) {
+      const view = await updateChronicle(io, short, "C", { ...base, full: false });
+      expect(view.episodes.map((e) => e.number)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+      expect(view.episodes.every((e) => e.id !== SHORT && e.text)).toBe(true);
+    }
+    expect(calls).toBe(12 + 1 + 1);
+
+    // A note is never hidden.
+    isMissing = true;
+    await saveNotes(io, game.id, "C", { [SHORT]: "I lost my way." });
+    expect((await loadView(io, short, "C")).episodes.map((e) => e.id)).toContain(SHORT);
+  });
 });
 
 describe("unreadable material", () => {
