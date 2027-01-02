@@ -3,7 +3,7 @@ import { nameDeaths, readDeadActors, withoutKinds, type RawDeath } from "../src/
 import { createSkyrimModule } from "../src/core/games/skyrim/index";
 import { GameNames } from "../src/core/games/skyrim/names";
 import { withWarnings, type Warning } from "../src/core/warnings";
-import { changeForm, filesIo, plugin, record, save, sub, u16, u32, zstr } from "./skyrimFixtures";
+import { changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const ACTOR = 1;
 const MOVED = 0x2;
@@ -155,6 +155,36 @@ describe("nameDeaths", () => {
     const deaths = await withWarnings((w) => warnings.push(w), () => nameDeaths(dead, names, speakers));
     expect(deaths.map((d) => d.name)).toEqual(["Old Torvald", "Sigurd", "Hrefna"]);
     expect(warnings.map((w) => [w.area, w.subject])).toEqual([["names", "Fjell.esp"]]);
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the victims of a mod with a character who takes their name from a damaged file, which it names", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const table = stringsFile([[1, "Bandit"]]);
+    const master = plugin([], FLAG_LOCALIZED, [...record("NPC_", 0x200, sub("FULL", u32(1))), ...record("NPC_", 0x201, sub("FULL", u32(1)))]);
+    const mod = plugin(["Skyrim.esm"], 0, [
+      ...npc(0x01000300, "Torvald"), ...npc(0x01000301, "Bandit"),
+      ...record("NPC_", 0x01000302, sub("TPLT", u32(0x200))),
+      // Placed by the mod, from the damaged file.
+      ...placed(0x01000303, 0x200),
+    ]);
+    const strings = `${data}\\Strings\\skyrim_english.strings`;
+    const io = filesIo({ [`${data}\\Skyrim.esm`]: master, [`${data}\\Fjell.esp`]: mod, [strings]: table.subarray(0, table.length - 1) });
+    const dead = [0x300, 0x301, 0x303].map((objectId): RawDeath => ({
+      refId: (0x400000 | objectId).toString(16).toUpperCase(), form: { plugin: "Fjell.esp", objectId }, isCreated: false, isByPlayer: true,
+    }));
+    const told = async () => {
+      const names = (await GameNames.open(io, { dataDir: data, language: "english" }))!;
+      const deaths = await nameDeaths(dead, names, new Map());
+      await names.save();
+      return deaths.map((d) => d.name);
+    };
+    const warnings: Warning[] = [];
+    // Whether somebody else is a bandit is not known.
+    expect(await withWarnings((w) => warnings.push(w), told)).toEqual(["Torvald", "Bandit"]);
+    expect(warnings.map((w) => w.subject)).toEqual(["Skyrim_english.strings"]);
+    io.files.set(strings, table);
+    expect(await told()).toEqual(["Torvald"]);
     vi.restoreAllMocks();
   });
 });

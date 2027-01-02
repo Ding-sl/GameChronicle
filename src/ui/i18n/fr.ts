@@ -540,7 +540,7 @@ export const fr = {
       areas: {
         saves: "Des sauvegardes sont illisibles : elles manquent au récit.",
         dialogue: "Des dialogues sont illisibles : ils manquent au récit.",
-        names: "Des noms de personnages ou de lieux n'ont pas été retrouvés.",
+        names: "Des noms n'ont pas été retrouvés : il peut manquer des personnages, des lieux, des quêtes ou des morts.",
         quests: "Des quêtes sont illisibles : elles manquent au récit.",
         progress: "La progression dans le jeu se lit mal : le récit peut en oublier une partie.",
         texts: "Des textes du jeu sont illisibles : le récit sera moins précis.",

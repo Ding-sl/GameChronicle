@@ -58,12 +58,40 @@ export function refIdToForm(refId: string, tables?: FormTables): FormKey | null 
   return formOfRefId(value, tables, FIRST_PLUGIN);
 }
 
+/** A failure, with the file to repair: a name may come from another plugin than the one asked about. */
+class UnreadableFile extends Error {
+  constructor(
+    readonly file: string,
+    readonly reason: unknown,
+  ) {
+    super(`Unreadable ${file}`);
+  }
+}
+
+const inFile = <T>(file: string, reading: Promise<T>): Promise<T> =>
+  reading.catch((error: unknown) => {
+    throw error instanceof UnreadableFile ? error : new UnreadableFile(file, error);
+  });
+
+/** A name to use this time only, as something else could not be read: the next time may tell otherwise. */
+class UnsureName {
+  constructor(readonly name: string) {}
+}
+
+interface NpcCounts {
+  byName: Map<string, number>;
+  /** False when the name of an NPC could not be read. */
+  isWhole: boolean;
+}
+
 /** Reads plugins, strings and translations on demand, each at most once. */
 class NameReader {
   private plugins = new Map<string, Promise<Plugin | null>>();
   private strings = new Map<string, Promise<Map<number, string> | null>>();
   private translations = new Map<string, Promise<Map<string, string>>>();
-  private npcCounts = new Map<string, Promise<Map<string, number>>>();
+  private npcCounts = new Map<string, Promise<NpcCounts>>();
+  /** Files warned about: every save asks for the same names. */
+  private unreadable = new Set<string>();
 
   constructor(
     private io: Io,
@@ -72,10 +100,18 @@ class NameReader {
     private dsdFolders: Map<string, string>,
   ) {}
 
+  /** One warning per file. */
+  warnOnce(error: unknown, plugin: string): void {
+    const { file, reason } = error instanceof UnreadableFile ? error : new UnreadableFile(plugin, error);
+    const key = file.toLowerCase();
+    if (!this.unreadable.has(key)) warn("names", "Unreadable game file", reason, file);
+    this.unreadable.add(key);
+  }
+
   async name(form: FormKey, depth = 0): Promise<string | null> {
     if (depth > MAX_DEPTH) return null;
     const plugin = await this.plugin(form.plugin);
-    const record = plugin && (await readRecord(plugin, form.objectId));
+    const record = plugin && (await inFile(form.plugin, readRecord(plugin, form.objectId)));
     if (!plugin || !record) return null;
     const field = (type: string) => record.subrecords.find((s) => s.type === type)?.data;
 
@@ -97,39 +133,49 @@ class NameReader {
    * Name of an actor when no other NPC of the plugin that defines it has the same: a
    * character's own ("Ralof"), not that of a kind ("Wolf"). null otherwise.
    */
-  async properName(form: FormKey): Promise<string | null> {
+  async properName(form: FormKey): Promise<string | null | UnsureName> {
     const npc = await this.npcOf(form);
     const name = npc && (await this.name(npc));
-    return name && (await this.npcNames(npc.plugin)).get(name) === 1 ? name : null;
+    if (!name) return null;
+    const { byName, isWhole } = await this.npcNames(npc.plugin);
+    if (byName.get(name) !== 1) return null;
+    return isWhole ? name : new UnsureName(name);
   }
 
   /** The NPC_ record a placed actor is made from. */
-  private async npcOf(form: FormKey): Promise<FormKey | null> {
+  private async npcOf(form: FormKey, depth = 0): Promise<FormKey | null> {
+    if (depth > MAX_DEPTH) return null;
     const plugin = await this.plugin(form.plugin);
-    const record = plugin && (await readRecord(plugin, form.objectId));
+    const record = plugin && (await inFile(form.plugin, readRecord(plugin, form.objectId)));
     if (!plugin || !record) return null;
     if (record.type === "NPC_") return form;
     const base = record.type === "ACHR" ? record.subrecords.find((s) => s.type === "NAME")?.data : undefined;
-    return base ? this.npcOf(originOf(plugin, new DataView(base.buffer, base.byteOffset).getUint32(0, true))) : null;
+    return base ? this.npcOf(originOf(plugin, new DataView(base.buffer, base.byteOffset).getUint32(0, true)), depth + 1) : null;
   }
 
   /** How many NPCs a plugin defines under each name: a second or so for Skyrim.esm. */
-  private npcNames(pluginName: string): Promise<Map<string, number>> {
+  private npcNames(pluginName: string): Promise<NpcCounts> {
     const key = pluginName.toLowerCase();
     if (!this.npcCounts.has(key)) this.npcCounts.set(key, this.countNpcNames(pluginName));
     return this.npcCounts.get(key)!;
   }
 
-  private async countNpcNames(pluginName: string): Promise<Map<string, number>> {
-    const counts = new Map<string, number>();
+  private async countNpcNames(pluginName: string): Promise<NpcCounts> {
+    const byName = new Map<string, number>();
+    let isWhole = true;
     const plugin = await this.plugin(pluginName);
-    if (!plugin) return counts;
-    for (const objectId of plugin.ownRecords.keys()) {
-      if (ownRecordType(plugin, objectId) !== "NPC_") continue;
-      const name = await this.name({ plugin: pluginName, objectId });
-      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    for (const objectId of plugin?.ownRecords.keys() ?? []) {
+      if (ownRecordType(plugin!, objectId) !== "NPC_") continue;
+      try {
+        const name = await this.name({ plugin: pluginName, objectId });
+        if (name) byName.set(name, (byName.get(name) ?? 0) + 1);
+      } catch (error) {
+        // It may take its name from a damaged mod: the others keep theirs.
+        this.warnOnce(error, pluginName);
+        isWhole = false;
+      }
     }
-    return counts;
+    return { byName, isWhole };
   }
 
   private plugin(name: string): Promise<Plugin | null> {
@@ -138,7 +184,7 @@ class NameReader {
       const path = joinPath(this.sources.dataDir, name);
       this.plugins.set(
         key,
-        this.io.exists(path).then(async (found) => (found ? parsePlugin(name, await this.io.readBytes(path)) : null)),
+        inFile(name, this.io.exists(path).then(async (found) => (found ? parsePlugin(name, await this.io.readBytes(path)) : null))),
       );
     }
     return this.plugins.get(key)!;
@@ -149,7 +195,7 @@ class NameReader {
     const translated = await this.translated(form, `${OBJECTIVE_TYPE}|${form.objectId}|${index}`);
     if (translated) return translated;
     const plugin = await this.plugin(form.plugin);
-    const record = plugin && (await readRecord(plugin, form.objectId));
+    const record = plugin && (await inFile(form.plugin, readRecord(plugin, form.objectId)));
     if (!plugin || record?.type !== "QUST") return null;
     let current: number | null = null;
     for (const { type, data } of record.subrecords) {
@@ -218,13 +264,21 @@ class NameReader {
       const { dataDir } = this.sources;
       const load = async () => {
         const loose = joinPath(dataDir, "Strings", file);
-        if (await this.io.exists(loose)) return parseStrings(await this.io.readBytes(loose));
+        if (await this.io.exists(loose)) return inFile(file, this.io.readBytes(loose).then(parseStrings));
+        let failure: unknown;
         for (const archive of [INTERFACE_ARCHIVE, `${stem}.bsa`]) {
           const path = joinPath(dataDir, archive);
           if (!(await this.io.exists(path))) continue;
-          const bytes = await readBsaFile(this.io, path, `strings\\${file}`);
-          if (bytes) return parseStrings(bytes);
+          try {
+            const bytes = await inFile(archive, readBsaFile(this.io, path, `strings\\${file}`));
+            if (bytes) return await inFile(archive, Promise.resolve(bytes).then(parseStrings));
+          } catch (error) {
+            // The table may be in the next one.
+            this.warnOnce(error, archive);
+            failure ??= error;
+          }
         }
+        if (failure) throw failure;
         return null;
       };
       this.strings.set(key, load());
@@ -259,7 +313,9 @@ class NameReader {
         continue;
       }
       if (!Array.isArray(entries)) continue;
-      for (const e of entries as { form_id?: string; type?: string; string?: string; index?: number }[]) {
+      const understood = entries.filter(isTranslation);
+      if (understood.length < entries.length) warn("names", "Malformed DSD translation", new Error("Entry not understood"), file.name);
+      for (const e of understood) {
         const isObjective = e.type === OBJECTIVE_TYPE && typeof e.index === "number";
         if (!e.form_id || !(e.type?.endsWith(" FULL") || isObjective) || !e.string) continue;
         const [hex, owner] = e.form_id.split("|");
@@ -271,6 +327,18 @@ class NameReader {
     return out;
   }
 }
+
+interface Translation {
+  form_id?: string;
+  type?: string;
+  string?: string;
+  index?: number;
+}
+
+const isTranslation = (entry: unknown): entry is Translation =>
+  typeof entry === "object" &&
+  entry !== null &&
+  ["form_id", "type", "string"].every((key) => ["string", "undefined"].includes(typeof ((entry as Record<string, unknown>)[key] ?? undefined)));
 
 /** A file or record that cannot be read must not stop the search: undefined, with a warning. */
 function orWarn<T>(reading: Promise<T>, plugin: string): Promise<T | undefined> {
@@ -290,8 +358,6 @@ async function listDirIfExists(io: Io, path: string) {
  */
 export class GameNames {
   private isChanged = false;
-  /** Plugins warned about: every save asks for the same names. */
-  private unreadable = new Set<string>();
 
   private constructor(
     private io: Io,
@@ -324,7 +390,7 @@ export class GameNames {
     return new GameNames(io, cachePath, cache, new NameReader(io, sources, dsdFolders));
   }
 
-  /** null for a record without a name, undefined when its plugin cannot be read. */
+  /** null for a record without a name, undefined when a file it takes it from cannot be read. */
   name(form: FormKey): Promise<string | null | undefined> {
     return this.cached(form, keyOf(form), () => this.reader.name(form));
   }
@@ -368,14 +434,14 @@ export class GameNames {
   }
 
   /** One damaged mod must not cost the names of the others: undefined, with a warning. */
-  private async cached(form: FormKey, key: string, read: () => Promise<string | null>): Promise<string | null | undefined> {
+  private async cached(form: FormKey, key: string, read: () => Promise<string | null | UnsureName>): Promise<string | null | undefined> {
     if (!(key in this.cache.names)) {
       try {
-        this.cache.names[key] = await read();
+        const name = await read();
+        if (name instanceof UnsureName) return name.name;
+        this.cache.names[key] = name;
       } catch (error) {
-        const plugin = form.plugin.toLowerCase();
-        if (!this.unreadable.has(plugin)) warn("names", "Unreadable plugin", error, form.plugin);
-        this.unreadable.add(plugin);
+        this.reader.warnOnce(error, form.plugin);
         return undefined;
       }
       this.isChanged = true;
