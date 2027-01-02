@@ -27,6 +27,8 @@ export interface HubScan {
   newIds: Set<string>;
   /** How a launcher or Windows knows each supported game found, by module id. */
   installs: Map<string, InstalledGame>;
+  /** The names launchers and Windows give to their copies. */
+  supportedNames: string[];
   /** Installed games the app cannot read. */
   unsupported: string[];
   /** How a launcher or Windows knows each of them, by name. */
@@ -156,10 +158,8 @@ export function buildEntries(data: HubData, handlers: HubHandlers, t: Messages):
   };
 
   const shown = games.filter((game) => !removed.includes(game.id));
-  /** Names of the supported games, theirs and a launcher's: one hidden before the app could read it has its own entry. */
-  const supportedNames = new Set(
-    games.flatMap(({ id, name }) => [name, scan?.installs.get(id)?.name ?? name]).map(comparableName),
-  );
+  /** Names of the supported games, theirs and the launchers': one hidden before the app could read it has its own entry. */
+  const supportedNames = new Set([...games.map(({ name }) => name), ...(scan?.supportedNames ?? [])].map(comparableName));
   return {
     enabled: shown
       .filter((game) => enabled.includes(game.id))

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { InstalledGame } from "../src/core/games/installed";
 import type { GameModule } from "../src/core/types";
 import { buildEntries, TABS, type HubHandlers, type HubScan } from "../src/ui/hubEntries";
 import { MESSAGES } from "../src/ui/i18n";
@@ -10,12 +9,12 @@ const games = [
 ] as unknown as GameModule[];
 
 /** The names shown on each screen of the hub. */
-function shown(hiddenNames: string[], launcherNames: Record<string, string> = {}, unsupported = ["Chess"]) {
-  const installs = new Map(Object.entries(launcherNames).map(([id, name]) => [id, { name } as InstalledGame]));
+function shown(hiddenNames: string[], supportedNames: string[] = [], unsupported = ["Chess"]) {
   const scan: HubScan = {
-    detected: new Set(installs.keys()),
+    detected: new Set(),
     newIds: new Set(),
-    installs,
+    installs: new Map(),
+    supportedNames,
     unsupported,
     unsupportedInstalls: new Map(),
   };
@@ -33,12 +32,12 @@ describe("games of the hub", () => {
     const once = { enabled: ["Race"], available: ["The Long Quest II"], unsupported: ["Chess"], removed: [] };
     expect(shown(["The Long Quest II"])).toEqual(once);
     expect(shown(["THE LONG QUEST: II"])).toEqual(once);
-    expect(shown(["Long Quest 2"], { quest: "Long Quest 2" })).toEqual(once);
+    expect(shown(["Long Quest 2"], ["The Long Quest II", "Long Quest 2"])).toEqual(once);
     expect(shown(["Race"])).toEqual(once);
   });
 
   it("still lets a hidden copy be shown again when the app reads the game but not that copy", () => {
-    expect(shown(["Race"], {}, ["Chess", "Race"])).toEqual({
+    expect(shown(["Race"], [], ["Chess", "Race"])).toEqual({
       enabled: ["Race"],
       available: ["The Long Quest II"],
       unsupported: ["Chess"],

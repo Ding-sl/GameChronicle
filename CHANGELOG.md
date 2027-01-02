@@ -35,6 +35,8 @@ What changes for players, version by version. The numbers follow
   deletes its oldest automatic saves: the app copies those that are left, and tells them all.
 - In "Status", the cross that removes a task no longer ends up alone on the next line: it stays
   beside "Add to tasks".
+- A game you hid before the app could read it no longer shows twice, among the games to enable and the
+  hidden ones.
 - New game: Mortal Shell II. The recap tells the conversations its saves confirm, with the
   game's own lines, the bosses defeated, the shells and their memories, the equipment, the places
   reached and your deaths. Each New Game+ is a playthrough of its own. Everything played before

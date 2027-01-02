@@ -185,6 +185,7 @@ describe("games outside launchers", () => {
     expect(names).not.toContain("Unplugged Drive");
     const result = await classifyInstalledGames(io, games, MODULES);
     expect(result.installs.get("skyrim-se")?.source).toBe("manual");
+    expect(result.supportedNames).toEqual(expect.arrayContaining(["Modded Skyrim", "The Elder Scrolls V: Skyrim Special Edition"]));
     expect(result.unsupported).toContain("Sky Sword: Remastered");
   });
 

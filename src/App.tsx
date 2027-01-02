@@ -94,6 +94,7 @@ async function scanGames(io: Io, config: AppConfig, games: GameModule[]): Promis
     detected,
     newIds,
     installs: installed.installs,
+    supportedNames: installed.supportedNames,
     unsupported: installed.unsupported,
     unsupportedInstalls: installed.unsupportedInstalls,
   };

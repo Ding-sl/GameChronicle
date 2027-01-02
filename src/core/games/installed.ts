@@ -344,6 +344,8 @@ export interface InstalledGames {
   supported: Set<string>;
   /** How a launcher or Windows knows each supported game (the first match), by module id. */
   installs: Map<string, InstalledGame>;
+  /** The names of all their copies: two launchers may call one game differently. */
+  supportedNames: string[];
   /** Names of the other games, sorted, each once. */
   unsupported: string[];
   /** How a launcher or Windows knows each of those names (the first match), for its image. */
@@ -361,11 +363,13 @@ export async function classifyInstalledGames(
 ): Promise<InstalledGames> {
   const supported = new Set<string>();
   const installs = new Map<string, InstalledGame>();
+  const supportedNames: string[] = [];
   const unsupported = new Map<string, InstalledGame>();
   for (const game of games) {
     const id = await matchModule(io, game, modules);
     if (id) {
       supported.add(id);
+      supportedNames.push(game.name);
       if (!installs.has(id)) installs.set(id, game);
     } else if (!unsupported.has(comparableName(game.name))) unsupported.set(comparableName(game.name), game);
   }
@@ -373,6 +377,7 @@ export async function classifyInstalledGames(
   return {
     supported,
     installs,
+    supportedNames,
     unsupported: others.map((game) => game.name),
     unsupportedInstalls: new Map(others.map((game) => [game.name, game])),
   };
