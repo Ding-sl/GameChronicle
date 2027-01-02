@@ -71,6 +71,7 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
     });
 
   const hasData = summary !== null && summary.characters > 0;
+  const isConfirmLocked = isWorking || (!summary && !error);
 
   return (
     <Modal
@@ -110,11 +111,18 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
           <p role="status" className="status">{isWorking ? t.deleteGame.working : message}</p>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">
+            {/* aria-disabled rather than disabled: the button just pressed keeps the focus while it works. */}
             {hasData && (
-              <button className="ghost" onClick={exportFirst} disabled={isWorking}>{t.deleteGame.exportFirst}</button>
+              <button className="ghost" aria-disabled={isWorking} onClick={isWorking ? undefined : exportFirst}>
+                {t.deleteGame.exportFirst}
+              </button>
             )}
-            <button className="danger" onClick={confirm} disabled={isWorking || (!summary && !error)}>{t.deleteGame.confirm}</button>
-            <button ref={cancel} className="ghost" onClick={onCancel} disabled={isWorking}>{t.common.cancel}</button>
+            <button className="danger" aria-disabled={isConfirmLocked} onClick={isConfirmLocked ? undefined : confirm}>
+              {t.deleteGame.confirm}
+            </button>
+            <button ref={cancel} className="ghost" aria-disabled={isWorking} onClick={isWorking ? undefined : onCancel}>
+              {t.common.cancel}
+            </button>
           </div>
         </>
       )}

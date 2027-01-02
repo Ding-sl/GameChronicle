@@ -210,9 +210,28 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button:not(.link)[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
+}
+
+/* The opacity would fade the focus ring too, under its contrast: colours say it instead. */
+button:not(.link)[aria-disabled="true"]:focus-visible {
+  opacity: 1;
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--control-border);
+}
+
+/* The two looks above lose their colours then. */
+@media (forced-colors: active) {
+  button:disabled,
+  button:not(.link)[aria-disabled="true"],
+  button:not(.link)[aria-disabled="true"]:focus-visible {
+    color: GrayText;
+    border-color: GrayText;
+  }
 }
 
 button.ghost {
@@ -1844,11 +1863,6 @@ mark {
 
 .connection-test {
   margin-top: 0.75rem;
-}
-
-.settings button[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
 }
 
 button.link.thread-add {

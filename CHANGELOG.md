@@ -71,6 +71,8 @@ What changes for players, version by version. The numbers follow
 - Skyrim: names and quest texts a damaged mod file had left missing, or in another language, come back once
   the file is repaired. The diagnostics now report a damaged archive that leaves a name missing.
 - Leaving a chronicle while it opens no longer starts an update out of sight, which nothing could stop.
+- "Stop", and the buttons of the windows that delete or add a game, no longer lose the keyboard focus
+  once pressed.
 - New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
   characters, with the game's own lines and your answers, the quests with the entries of your
   journal, the places you set foot in, your skills, traits and background; the quests under way
