@@ -345,6 +345,210 @@ describe("Kingdom Come: Deliverance II", () => {
     expect(episodes.map((e) => e.entries.map((x) => x.key))).toEqual([[`${TALK}/seq2`, `${TALK}/seq1`]]);
   });
 
+  describe("when the game has forgotten an encounter", () => {
+    const ENCOUNTER = "valley/eventPlaces/peddler";
+    const SHOUT = "valley/bell1/shout";
+    const DAY = 24 * 3600;
+    const SMITH = "valley/bell1/smith";
+    const met = { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 200 } };
+    const start: SaveFixture = { time: T0, hours: 1, played: { [TALK]: { seq1: 100 } } };
+    const copyOf = (s: SaveFixture) => `${BACKUPS}\\playline0\\save_${s.time}.whs`;
+    const told = async (playthrough: SaveFixture[], locked?: SaveFixture) => {
+      const { io, game } = setUp({ ...Object.fromEntries(playthrough.map((s) => [copyOf(s), save(s)])), ...gameFiles() });
+      const { episodes } = await loadView(without(io, (p) => locked !== undefined && p === copyOf(locked)), game, "playline0");
+      return episodes.map((e) => ({ keys: e.entries.map((x) => x.key), hash: e.sourceHash, isUnreadable: e.isUnreadable }));
+    };
+    /** The lines told of saves made ten minutes apart in one session. */
+    const toldInOneSession = async (...playthrough: Pick<SaveFixture, "played" | "logs">[]) => {
+      const episodes = await told([start, ...playthrough.map((s, i) => ({ ...s, time: T0 + 600 * (i + 1), hours: 1.1 + i / 10 }))]);
+      expect(episodes).toHaveLength(1);
+      return episodes[0].keys;
+    };
+
+    it("keeps it in the episode that told it, which does not change", async () => {
+      const day = { time: T0, hours: 1, played: met };
+      const [before] = await told([day]);
+      const after = await told([day, { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 300, seq2: 400 } } }]);
+      expect(after.map((e) => e.keys)).toEqual([[`${TALK}/seq1`, `${ENCOUNTER}/seq1`], [`${TALK}/seq2`]]);
+      expect(after[0].hash).toBe(before.hash);
+    });
+
+    it("tells it when only a save in the middle of a session has it, several saves later too", async () => {
+      const keys = await toldInOneSession(
+        { played: met },
+        { played: { [TALK]: { seq1: 100 } } },
+        { played: { [TALK]: { seq1: 100, seq2: 500 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${TALK}/seq2`]);
+    });
+
+    it("tells it past a branch given up since, and when an older save was only looked at", async () => {
+      const goneOn = { ...met, [SMITH]: { seq1: 300 } };
+      const later = { played: { [TALK]: { seq1: 100, seq2: 600 }, [SMITH]: { seq1: 300 } } };
+      const all = [`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`, `${TALK}/seq2`];
+      expect(await toldInOneSession({ played: goneOn }, { played: { ...goneOn, "lastStand/pray": { seq1: 400 } } }, later)).toEqual(all);
+      expect(await toldInOneSession({ played: goneOn }, { played: { [TALK]: { seq1: 100 } } }, later)).toEqual(all);
+    });
+
+    it("tells those of two branches that share what came after them", async () => {
+      const onTheRoad = "valley/eventPlaces/herald";
+      const shared = { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } };
+      const keys = await toldInOneSession(
+        { played: { ...shared, [ENCOUNTER]: { seq1: 200, seq2: 250 } } },
+        { played: { ...shared, [ENCOUNTER]: { seq2: 250 }, [onTheRoad]: { seq1: 150 } } },
+        { played: { [TALK]: { seq1: 100, seq2: 600 }, [SMITH]: { seq1: 300 } } },
+      );
+      const encounters = [`${onTheRoad}/seq1`, `${ENCOUNTER}/seq1`, `${ENCOUNTER}/seq2`];
+      expect(keys).toEqual([`${TALK}/seq1`, ...encounters, `${SMITH}/seq1`, `${TALK}/seq2`]);
+    });
+
+    it("tells it when the save also has a line the game dated weeks ahead, played again since", async () => {
+      const ahead = { "lastStand/pray": { seq1: 2_000_000_000 } };
+      const keys = await toldInOneSession(
+        { played: { ...met, ...ahead, [SMITH]: { seq1: 300 } } },
+        { played: { [TALK]: { seq1: 100, seq2: 600 }, [SMITH]: { seq1: 300 }, "lastStand/pray": { seq1: 500 } } },
+      );
+      expect(keys).toContain(`${ENCOUNTER}/seq1`);
+    });
+
+    it("tells it when a journal entry of the encounter left with it", async () => {
+      const keys = await toldInOneSession({ played: met, logs: { [ENCOUNTER]: { Started: 150 } } }, { played: { [TALK]: { seq1: 100, seq2: 500 } } });
+      expect(keys).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${TALK}/seq2`]);
+    });
+
+    it("leaves out that of a branch given up, where something else was lost or dated later", async () => {
+      const goneOn = { played: { [TALK]: { seq1: 100, seq2: 500 } } };
+      for (const givenUp of [
+        { played: { ...met, [SMITH]: { seq1: 250 } } },
+        { played: met, logs: { [FIND]: { Started: 250 } } },
+        { played: { ...met, [TALK]: { seq1: 100, seq2: 600 } } },
+      ]) {
+        expect(await toldInOneSession(givenUp, goneOn)).toEqual([`${TALK}/seq1`, `${TALK}/seq2`]);
+      }
+    });
+
+    it("leaves out that of a branch given up whose other scenes were played again", async () => {
+      // Each time, the save that goes on has something from before the end of the branch that the branch did not have.
+      const ahead = { "lastStand/pray": { seq1: 2_000_000_000 } };
+      for (const extra of [{}, ahead]) {
+        const begun = { played: { [TALK]: { seq1: 100 }, ...extra } };
+        const givenUp = { ...begun.played, [ENCOUNTER]: { seq1: 350 }, [SMITH]: { seq1: 300 } };
+        for (const time of [320, 340]) {
+          expect(await toldInOneSession(begun, { played: givenUp }, { played: { ...begun.played, [SMITH]: { seq1: time } } })).not.toContain(`${ENCOUNTER}/seq1`);
+        }
+        const logs = (time: number) => ({ logs: { [FIND]: { Started: time } } });
+        for (const time of [290, 320]) {
+          const branch = { played: { ...begun.played, [ENCOUNTER]: { seq1: 350 } }, ...logs(300) };
+          expect(await toldInOneSession(begun, branch, { ...begun, ...logs(time) })).not.toContain(`${ENCOUNTER}/seq1`);
+        }
+      }
+    });
+
+    it("leaves out that of a branch given up, even once another save has forgotten it", async () => {
+      const givenUp = { played: { ...met, [ENCOUNTER]: { seq1: 200, seq2: 300 } } };
+      expect(await toldInOneSession(givenUp)).toContain(`${ENCOUNTER}/seq2`);
+      const keys = await toldInOneSession(
+        givenUp,
+        { played: { [TALK]: { seq1: 100 } } },
+        { played: { ...met, [ENCOUNTER]: { seq1: 150 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`]);
+    });
+
+    it("leaves out that of an older save only looked at, before going back to the newer one", async () => {
+      const onTheRoad = "valley/eventPlaces/herald";
+      const others: NonNullable<SaveFixture["played"]>[] = [{ [SMITH]: { seq1: 300 } }, { [onTheRoad]: { seq1: 120 } }];
+      for (const other of others) {
+        const goneOn = { [TALK]: { seq1: 100 }, ...other };
+        const keys = await toldInOneSession(
+          { played: goneOn },
+          { played: { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 150 } } },
+          { played: { ...goneOn, [TALK]: { seq1: 100, seq2: 600 } } },
+        );
+        expect(keys).not.toContain(`${ENCOUNTER}/seq1`);
+      }
+    });
+
+    it("leaves out that of a branch given up, where the same encounter was met again later", async () => {
+      const onTheRoad = "valley/eventPlaces/herald";
+      expect(
+        await toldInOneSession(
+          { played: met },
+          { played: { [TALK]: { seq1: 100 }, [onTheRoad]: { seq1: 250 }, [ENCOUNTER]: { seq1: 400 } } },
+          { played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } } },
+        ),
+      ).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`]);
+      const shared = { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } };
+      const keys = await toldInOneSession(
+        { played: { ...shared, [ENCOUNTER]: { seq1: 200, seq2: 310 }, "lastStand/pray": { seq1: 305 } } },
+        { played: { ...shared, [onTheRoad]: { seq1: 320 }, [ENCOUNTER]: { seq1: 400 } } },
+        { played: shared },
+        { played: { ...shared, [ENCOUNTER]: { seq1: 350 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`]);
+    });
+
+    it("goes on from the latest of the saves that share as much", async () => {
+      const keys = await toldInOneSession(
+        { played: { ...met, [SMITH]: { seq1: 300 } } },
+        { played: { [TALK]: { seq1: 100 } } },
+        { played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 400 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${SMITH}/seq1`]);
+    });
+
+    it("keeps the order of two lines dated the same", async () => {
+      const day = { time: T0, hours: 1, played: { [ENCOUNTER]: { seq1: 100 }, [TALK]: { seq1: 100 } } };
+      const [before] = await told([day]);
+      const [after] = await told([day, { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 400 } } }]);
+      expect(before.keys).toHaveLength(2);
+      expect(after).toEqual(before);
+    });
+
+    it("does not wait for a save before it that cannot be read", async () => {
+      const playthrough: SaveFixture[] = [
+        { time: T0, hours: 1, played: { [TALK]: { seq1: 100 } } },
+        { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 200 } } },
+        { time: T0 + 2 * DAY, hours: 3, played: { [TALK]: { seq1: 100, seq2: 200 }, [ENCOUNTER]: { seq1: 300 } } },
+        { time: T0 + 3 * DAY, hours: 4, played: { [TALK]: { seq1: 100, seq2: 200 }, [SMITH]: { seq1: 400 } } },
+      ];
+      const episodes = await told(playthrough, playthrough[0]);
+      expect(episodes.map((e) => Boolean(e.isUnreadable))).toEqual([true, true, false, false]);
+      expect(episodes[2].keys).toEqual([`${ENCOUNTER}/seq1`]);
+    });
+
+    it("lets its episode wait while a later save cannot be read, which may be the one to tell that it was given up", async () => {
+      const playthrough: SaveFixture[] = [
+        { time: T0, hours: 1, played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 }, [ENCOUNTER]: { seq1: 350 } } },
+        { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 400 } } },
+        { time: T0 + 2 * DAY, hours: 3, played: { [TALK]: { seq1: 100, seq2: 400 }, [SMITH]: { seq1: 500 } } },
+      ];
+      const all = await told(playthrough);
+      const withoutSecond = await told(playthrough, playthrough[1]);
+      expect(all[0]).toMatchObject({ keys: [`${TALK}/seq1`, `${SMITH}/seq1`] });
+      expect(all.some((e) => e.isUnreadable)).toBe(false);
+      expect(withoutSecond.map((e) => e.isUnreadable ?? false)).toEqual([true, true, true]);
+      // Without an encounter to tell, or still in the newest save, it does not.
+      const withEncounter: SaveFixture["played"] = { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 50 } };
+      const settled: [SaveFixture["played"], SaveFixture["played"]][] = [
+        [{ [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } }, { [TALK]: { seq1: 100, seq2: 400 } }],
+        [withEncounter, withEncounter],
+      ];
+      for (const [first, newest] of settled) {
+        const saves = [{ ...playthrough[0], played: first }, playthrough[1], { ...playthrough[2], played: newest }];
+        expect((await told(saves, saves[1])).map((e) => e.isUnreadable ?? false)[0]).toBe(false);
+      }
+    });
+
+    it("does not bring back anything else that is missing", async () => {
+      const keys = await toldInOneSession(
+        { played: { [TALK]: { seq1: 100, seq2: 200 }, [SHOUT]: { seq1: 150 } } },
+        { played: { [TALK]: { seq1: 100 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`]);
+    });
+  });
+
   it("finds a dialogue in the innermost definitions, whatever the name of its file", async () => {
     const outer = SCRIPTS["Quests/Final/Barbora/valley/bell/talkToBrynja.xml"].replaceAll("talkToBrynja", "talkToSmith");
     const scripts = {

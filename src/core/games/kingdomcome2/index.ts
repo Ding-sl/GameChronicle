@@ -34,7 +34,14 @@ import {
 } from "./saveFile";
 import { QuestScripts } from "./scripts";
 import { defaultSettings, KINGDOM_COME_2_ID, settingFields, type KingdomCome2Settings } from "./settings";
-import { dialogueEntries, progressBySave, questsBySave, type GameFiles } from "./story";
+import {
+  dialogueEntries,
+  progressBySave,
+  questsBySave,
+  savesOfForgottenEncounters,
+  storiesBySave,
+  type GameFiles,
+} from "./story";
 import { GameTexts, openArchive } from "./texts";
 
 export { KINGDOM_COME_2_ID };
@@ -333,20 +340,26 @@ export function createKingdomCome2Module(
     };
   }
 
-  /**
-   * What the core needs of each save. While one of a session cannot be read, all of them are
-   * marked: it may be the one that orders the dialogue of the episode.
-   */
-  function saveInfos(found: FoundSave[], places: Map<string, string>, retry: Set<string>): SaveInfo[] {
-    const saves = found.map((save): SaveInfo => ({
+  /** What the core needs of each save. */
+  const saveInfos = (found: FoundSave[], places: Map<string, string>): SaveInfo[] =>
+    found.map((save) => ({
       file: save.id,
       realTimeMs: save.realTimeMs,
       ...(save.header ? { playtimeSec: save.header.playtimeSec } : { playtimeSec: estimatedPlaytime(save, found), isPlaytimeEstimated: true }),
       location: places.get(save.header?.locationKey ?? ""),
     }));
-    const waiting = splitSessions(canonicalChain(saves)).filter((session) => session.some((s) => retry.has(s.file)));
-    const isWaiting = new Set(waiting.flat());
-    return saves.map((save) => (isWaiting.has(save) ? { ...save, isDialogueUnreadable: true } : save));
+
+  /**
+   * The saves whose episode waits for those that cannot be read this time. One of its own may be
+   * the one that orders its dialogue; a later one may tell whether an encounter was given up. One
+   * that could never be read holds back no newer episode but the next, which the core makes wait.
+   */
+  function waitingSaves(chain: SaveInfo[], told: Map<string, QuestTree>, retry: Set<string>): Set<string> {
+    const lastUnread = chain.map((s) => retry.has(s.file)).lastIndexOf(true);
+    const doubtful = savesOfForgottenEncounters(told);
+    const isWaiting = ({ file }: SaveInfo, index: number) => retry.has(file) || (index < lastUnread && doubtful.has(file));
+    const waiting = new Set(chain.filter(isWaiting));
+    return new Set(splitSessions(chain).filter((session) => session.some((s) => waiting.has(s))).flatMap((session) => session.map((s) => s.file)));
   }
 
   /** The dialogue played up to each save; null when the game's files cannot be read. */
@@ -357,9 +370,8 @@ export function createKingdomCome2Module(
   ): Promise<Map<string, DialogueEntry[]> | null> {
     try {
       const entries = await withGameFiles(io, language, (files) => dialogueEntries(files, [...read.values()]));
-      const historyOf = (tree: QuestTree) =>
-        tree.sequences.flatMap(({ dialog, name }) => entries.get(`${dialog}/${name}`) ?? []);
-      return new Map([...read].map(([file, tree]) => [file, historyOf(tree)]));
+      // In one order for every save, forgotten or not: the episodes depend on it.
+      return new Map([...storiesBySave(read)].map(([file, story]) => [file, [...entries.values()].filter(({ key }) => story.has(key))]));
     } catch (error) {
       warn("texts", "Kingdom Come game files not read: no dialogue", error);
       return null;
@@ -433,14 +445,16 @@ export function createKingdomCome2Module(
       const found = await allSaves(io, characterId);
       if (found.length === 0) throw new AppError({ code: "noSaves", characterId });
       const { results, retry } = await readEach(io, characterId, found.map((s) => s.id), (save) => questTree(io, characterId, save));
-      const saves = saveInfos(found, await placeNames(io, found, language), retry);
+      const saves = saveInfos(found, await placeNames(io, found, language));
       // The core leaves the other saves out: their branch was abandoned.
-      const chain = new Set(canonicalChain(saves).map((s) => s.file));
-      const told = new Map([...results].filter(([id]) => chain.has(id)));
+      const chain = canonicalChain(saves);
+      const isInChain = new Set(chain.map((s) => s.file));
+      const told = new Map([...results].filter(([id]) => isInChain.has(id)));
+      const waiting = waitingSaves(chain, told, retry);
       const historyBySave = (await histories(io, told, language)) ?? new Map<string, DialogueEntry[]>();
       return {
         character: await summary(io, characterId, found),
-        saves: saves.map((s) => (historyBySave.has(s.file) ? s : { ...s, isDialogueUnreadable: true })),
+        saves: saves.map((s) => (historyBySave.has(s.file) && !waiting.has(s.file) ? s : { ...s, isDialogueUnreadable: true })),
         historyBySave,
       };
     },

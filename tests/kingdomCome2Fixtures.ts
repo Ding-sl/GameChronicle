@@ -123,9 +123,19 @@ export const SCRIPTS: Record<string, string> = {
     <Nodes><valley Name="valley" /><zoufalaObranaZaBohutu Name="lastStand" /><haggle Name="haggle" Namespace="shared" /></Nodes>
   </Project>`),
   [`${DIR}/valley.xml`]: skald(`<Folder Name="valley">
-    <Definitions><Definition File="valley\\bell.xml" /></Definitions>
-    <Nodes><lostBell Name="bell1" /></Nodes>
+    <Definitions><Definition File="valley\\bell.xml" /><Definition File="valley\\places.xml" /></Definitions>
+    <Nodes><lostBell Name="bell1" /><places Name="eventPlaces" /></Nodes>
   </Folder>`),
+  [`${DIR}/valley/places.xml`]: skald(`<Folder Name="places">
+    <Definitions><Definition File="places\\peddler.xml" /><Definition File="places\\herald.xml" /></Definitions>
+    <Nodes><peddler Name="peddler" /><herald Name="herald" /></Nodes>
+  </Folder>`),
+  [`${DIR}/valley/places/peddler.xml`]: skald(
+    `<FaderDialog Name="peddler"><Sequences>${sequence("seq1", response("HERALD_NPC", "d_peddler"))}${sequence("seq2", response("HERALD_NPC", "d_cart"))}</Sequences></FaderDialog>`,
+  ),
+  [`${DIR}/valley/places/herald.xml`]: skald(
+    `<FaderDialog Name="herald"><Sequences>${sequence("seq1", response("HERALD_NPC", "d_road"))}</Sequences></FaderDialog>`,
+  ),
   [`${DIR}/valley/bell.xml`]: skald(`<Quest Name="lostBell">
     <QuestName StringName="q_bell" />
     <Definitions>
@@ -219,6 +229,9 @@ const TEXTS: Record<string, Record<string, [string, string]>> = {
     d_pray: ["Give me strength.", "Donne-moi la force."],
     d_news: ["News from town!", "Des nouvelles de la ville !"],
     d_haggle: ["Good price.", "Bon prix."],
+    d_peddler: ["They took my cart.", "Ils ont pris ma charrette."],
+    d_cart: ["Help me push.", "Aidez-moi à pousser."],
+    d_road: ["The road is closed.", "La route est fermée."],
   },
   "text_ui_quest.xml": {
     q_bell: ["The Lost Bell", "La cloche perdue"],

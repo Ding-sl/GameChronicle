@@ -23,6 +23,118 @@ export interface GameFiles {
 }
 
 const sequenceKey = (s: QuestTree["sequences"][number]) => `${s.dialog}/${s.name}`;
+const logKey = (l: QuestTree["logs"][number]) => `${l.objective}/${l.name}`;
+
+/** Folder of the random encounters: the game empties one of them when its place is used again. */
+const ENCOUNTERS = "eventPlaces";
+const isEncounter = (key: string) => key.split("/").includes(ENCOUNTERS);
+
+/** The lines played and the journal entries received, by key, with the time each came last. */
+type Moments = Map<string, number>;
+const LOG_PREFIX = "log:";
+
+const momentsOf = ({ sequences, logs }: QuestTree): Moments =>
+  new Map([
+    ...sequences.map((s): [string, number] => [sequenceKey(s), s.time]),
+    ...logs.map((l): [string, number] => [LOG_PREFIX + logKey(l), l.time]),
+  ]);
+
+/** An earlier save: what it has, and what its story has with the encounters forgotten since. */
+interface EarlierSave {
+  own: Moments;
+  story: Moments;
+  /** The encounters of its story. */
+  encounters: string[];
+}
+
+interface Comparison {
+  /** Nothing shows that an older save was loaded between the two. */
+  mayGoOn: boolean;
+  sharedCount: number;
+  /** Time of the last thing both have from before they part: up to there, they tell one story. */
+  sharedUntil: number;
+}
+
+/**
+ * Nothing leaves a save but the encounters, which never come back at their old time, a time only
+ * goes forward, and what changed in between came before all that is new: when this does not hold, an
+ * older save was loaded. A few lines are dated weeks ahead by the game, so the latest time of a save
+ * says nothing.
+ */
+function compareSaves(save: Moments, { own, story }: EarlierSave): Comparison {
+  let sharedCount = 0;
+  let firstNew = Number.POSITIVE_INFINITY;
+  for (const [key, time] of save) {
+    const timeBefore = own.get(key);
+    if (timeBefore === time) sharedCount++;
+    else if (timeBefore === undefined || timeBefore < time) firstNew = Math.min(firstNew, time);
+  }
+  let lastChanged = Number.NEGATIVE_INFINITY;
+  let firstGivenUp = Number.POSITIVE_INFINITY;
+  for (const [key, time] of story) {
+    const timeNow = save.get(key);
+    if (timeNow === time) continue;
+    lastChanged = Math.max(lastChanged, time);
+    if (timeNow === undefined ? !isEncounter(key) : timeNow < time) firstGivenUp = Math.min(firstGivenUp, time);
+  }
+  const parting = Math.min(firstNew, firstGivenUp);
+  let sharedUntil = Number.NEGATIVE_INFINITY;
+  for (const [key, time] of save) {
+    if (time < parting && time > sharedUntil && own.get(key) === time) sharedUntil = time;
+  }
+  return { mayGoOn: firstGivenUp === Number.POSITIVE_INFINITY && lastChanged <= firstNew, sharedCount, sharedUntil };
+}
+
+/** Adds to a story what another one has up to a time: only encounters can be missing. */
+function takeOver(story: Moments, from: Moments, until: number): void {
+  for (const [key, time] of from) if (time <= until && !story.has(key)) story.set(key, time);
+}
+
+/**
+ * The story up to each save, the encounters the game has forgotten since included: those from before
+ * it parts with any earlier save, and all those of the one it goes on from, which is the one it
+ * shares the most with, or the latest of these. `trees`: oldest save first.
+ */
+export function storiesBySave(trees: Map<string, QuestTree>): Map<string, ReadonlyMap<string, number>> {
+  const earlier: EarlierSave[] = [];
+  const knownTimes = new Map<string, Set<number>>();
+  const stories = new Map<string, Moments>();
+  for (const [id, tree] of trees) {
+    const own = momentsOf(tree);
+    const story = new Map(own);
+    const knownCount = [...own].filter(([key, time]) => knownTimes.get(key)?.has(time)).length;
+    let previous: { story: Moments; sharedCount: number } | undefined;
+    for (const save of [...earlier].reverse()) {
+      // None shares more than all that is known: past that one, only another encounter matters.
+      const isPreviousFound = previous?.sharedCount === knownCount;
+      if (isPreviousFound && save.encounters.every((key) => story.has(key) || previous?.story.has(key))) continue;
+      const { mayGoOn, sharedCount, sharedUntil } = compareSaves(own, save);
+      takeOver(story, save.story, sharedUntil);
+      if (mayGoOn && sharedCount > (previous?.sharedCount ?? -1)) previous = { story: save.story, sharedCount };
+    }
+    // An encounter met again since has its time in the one it goes on from.
+    for (const [key, time] of previous?.story ?? []) if (!own.has(key)) story.set(key, time);
+    for (const [key, time] of own) knownTimes.set(key, (knownTimes.get(key) ?? new Set()).add(time));
+    earlier.push({ own, story, encounters: [...story.keys()].filter(isEncounter) });
+    stories.set(id, story);
+  }
+  return stories;
+}
+
+/**
+ * The first save of each encounter that the newest one has forgotten: whether it is still told
+ * depends on all the saves since. `trees`: oldest save first.
+ */
+export function savesOfForgottenEncounters(trees: Map<string, QuestTree>): Set<string> {
+  const newest = new Set([...trees.values()].pop()?.sequences.map(sequenceKey));
+  const firstSaves = new Map<string, string>();
+  for (const [id, { sequences }] of trees) {
+    for (const key of sequences.map(sequenceKey)) {
+      if (!firstSaves.has(key) && !newest.has(key) && isEncounter(key)) firstSaves.set(key, id);
+    }
+  }
+  return new Set(firstSaves.values());
+}
 
 interface PlayedSequence {
   /** Index of the first save that has it. */
@@ -127,7 +239,7 @@ async function receivedLogs(scripts: QuestScripts, tree: QuestTree): Promise<Rec
     const log = found?.objective.logs.get(name);
     if (!found?.quest || !log) continue;
     received.push({
-      id: `log:${path}/${name}`,
+      id: LOG_PREFIX + logKey({ objective: path, name, time }),
       time,
       kind: log.kind,
       objectivePath: path,
