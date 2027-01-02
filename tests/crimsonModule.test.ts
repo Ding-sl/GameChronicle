@@ -90,6 +90,64 @@ describe("Crimson Desert module", () => {
     expect(buildEpisodes(data).map((e) => e.number)).toEqual([1, 2]);
   });
 
+  it("tells apart what was played before and after a backup that failed", async () => {
+    // The disk is full from the first copy on, or only after one save was copied.
+    for (const failing of ["slot0", "slot1"]) {
+      const { io, game } = setup();
+      const full = {
+        ...io,
+        copyFile: async (...args: Parameters<typeof io.copyFile>) => {
+          if (args[0].includes(`\\${failing}\\`)) throw new Error("disk full");
+          return io.copyFile(...args);
+        },
+      };
+      await expect(game.backup(full, "kliff")).rejects.toThrow("disk full");
+      // The run that failed came before the later play.
+      const log = `${BACKUP}\\kliff\\copies.json`;
+      expect(JSON.parse((await io.readText(log))!)).toEqual([expect.any(Number)]);
+      io.files.set(log, new TextEncoder().encode(JSON.stringify([(T0 + DAY) * 1000])));
+      const later = T0 + 5 * DAY;
+      for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot0`, later, 20_000_000))) io.files.set(path, data);
+      await game.backup(io, "kliff");
+      const data = await game.loadCharacter(io, "kliff");
+      expect(data.saves.map((s) => s.file)).toEqual([`slot100_${T0 + 2 * HOUR + 60}`, `slot0_${later}`]);
+    }
+  });
+
+  it("still says why a backup failed when its time cannot be written either", async () => {
+    const { io, game } = setup();
+    const full = { ...io, copyFile: () => Promise.reject(new Error("disk full")), writeText: () => Promise.reject(new Error("no log")) };
+    await expect(game.backup(full, "kliff")).rejects.toThrow("disk full");
+  });
+
+  it.each([
+    ["at the start of a run that fails", "start", true],
+    ["at the start of a run that goes on", "start", false],
+    ["from a copy that fails until the log is written", "copy", true],
+    ["as the log of a run is read again", "log", false],
+  ])("keeps the times of the earlier runs when the backup folder is out of reach %s", async (_case, when, isFailing) => {
+    const { io, game } = setup();
+    await game.backup(io, "kliff");
+    const log = `${BACKUP}\\kliff\\copies.json`;
+    const before: unknown[] = JSON.parse((await io.readText(log))!);
+    for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot0`, T0 + 2 * DAY, 20_000_000))) io.files.set(path, data);
+    let isAway = when === "start";
+    let isCopied = false;
+    const comingBack = {
+      ...io,
+      exists: async (path: string) => !(isAway && path.startsWith(BACKUP)) && io.exists(path),
+      readText: async (path: string) => ((isAway || (when === "log" && isCopied)) && path === log ? null : io.readText(path)),
+      copyFile: async (...args: Parameters<typeof io.copyFile>) => {
+        isAway = when === "copy";
+        isCopied = true;
+        if (isFailing) throw new Error("network drive");
+        return io.copyFile(...args);
+      },
+    };
+    await game.backup(comingBack, "kliff").catch(() => {});
+    expect(JSON.parse((await io.readText(log))!)).toEqual([...before, expect.any(Number)]);
+  });
+
   it("keeps the earlier episodes when the game's new saves cannot be read", async () => {
     const { io, game } = setup();
     await game.backup(io, "kliff");

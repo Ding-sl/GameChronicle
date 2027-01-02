@@ -40,7 +40,7 @@ Both files share one container, little-endian:
 The app's backup keeps every save as `<backupRoot>\kliff\slot<n>_<local seconds>-save.save`
 and `…-lobby.save` (lobby copied last), so the history survives the game reusing its
 slots. `copies.json`, next to them, lists the times of the backup runs that copied
-something.
+something, or that failed midway.
 
 ## PARC
 

@@ -35,7 +35,7 @@ const SAVE_FILE = "save.save";
 const LOBBY_FILE = "lobby.save";
 /** Backup reports count files, like the other games. */
 const FILES_PER_SAVE = 2;
-/** Backup runs that copied something, in the character's backup folder. */
+/** Backup runs that copied something, or that failed midway, in the character's backup folder. */
 const COPIES_FILE = "copies.json";
 /** In the log, in place of the times of earlier runs that could not be read. */
 const LOST_RUNS = null;
@@ -342,25 +342,36 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     async backup(io): Promise<BackupReport> {
       const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
+      const hadCopies = [...existing.keys()].some((name) => BACKUP_LOBBY.test(name));
       // Read before any copy is made: without its run, a copy would pass for one of the next.
-      const log = await readCopyLog(io);
-      const isLogMissing = log.length === 0 && [...existing.keys()].some((name) => BACKUP_LOBBY.test(name));
+      const first = await readCopyLog(io);
+      const logRun = async () => {
+        // Either reading may find a folder out of reach, on a network drive for instance, which then seems to have no log.
+        const again = await readCopyLog(io);
+        const log = again.length > first.length ? again : first;
+        const runs = log.length === 0 && hadCopies ? [LOST_RUNS] : log;
+        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, now]));
+      };
       let copied = 0;
       let skipped = 0;
-      for (const { id, savePath, lobbyPath, save, lobby } of await liveSaves(io)) {
-        const saveCopy = joinPath(backupDir, `${id}-${SAVE_FILE}`);
-        const lobbyCopy = joinPath(backupDir, `${id}-${LOBBY_FILE}`);
-        // The lobby last: a save counts as backed up once its lobby is there, whole.
-        const isCopied = existing.get(`${id}-${LOBBY_FILE}`) === lobby.size;
-        const isSettled = now - Math.max(save.mtimeMs, lobby.mtimeMs) > SETTLE_MS;
-        const isMade =
-          !isCopied && isSettled && (await copySave(io, savePath, saveCopy, save)) && (await copySave(io, lobbyPath, lobbyCopy, lobby));
-        if (isMade) copied += FILES_PER_SAVE;
-        else skipped += FILES_PER_SAVE;
+      try {
+        for (const { id, savePath, lobbyPath, save, lobby } of await liveSaves(io)) {
+          const saveCopy = joinPath(backupDir, `${id}-${SAVE_FILE}`);
+          const lobbyCopy = joinPath(backupDir, `${id}-${LOBBY_FILE}`);
+          // The lobby last: a save counts as backed up once its lobby is there, whole.
+          const isCopied = existing.get(`${id}-${LOBBY_FILE}`) === lobby.size;
+          const isSettled = now - Math.max(save.mtimeMs, lobby.mtimeMs) > SETTLE_MS;
+          const isMade =
+            !isCopied && isSettled && (await copySave(io, savePath, saveCopy, save)) && (await copySave(io, lobbyPath, lobbyCopy, lobby));
+          if (isMade) copied += FILES_PER_SAVE;
+          else skipped += FILES_PER_SAVE;
+        }
+      } catch (error) {
+        // Without its time, what was played until now would be told with what the next run copies.
+        await logRun().catch((e: unknown) => warn("saves", "Crimson Desert copy log not written", e));
+        throw error;
       }
-      if (copied > 0) {
-        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...(isLogMissing ? [LOST_RUNS] : log), now]));
-      }
+      if (copied > 0) await logRun();
       return { copied, skipped, backupDir };
     },
 
