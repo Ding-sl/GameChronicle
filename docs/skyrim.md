@@ -160,9 +160,13 @@ first library holding `Skyrim Special Edition\Data\Skyrim.esm`. Without it, name
 as recorded.
 
 Resolved names are cached in `%APPDATA%\dev.local.gamechronicle\cache\skyrim-se-names.json`,
-keyed by plugin and object id (and by EditorID for place names). The cache is dropped when the list of plugins in `Data`
-(name, size, date), the DSD folders or the language change; a miss reads the plugins it
-needs (Skyrim.esm is about 240 MB) once.
+keyed by plugin and object id (and by EditorID for place names). The cache is dropped when the plugins
+and the archives of `Data`, the loose tables of texts (name, size, date), the dates of the DSD folders or the
+language change; a miss reads the plugins it needs (Skyrim.esm is about 240 MB) once.
+
+A DSD file repaired in place leaves the date of its folder alone, and going through all of them each time
+could take long: only those that could not be read whole are noted in the cache, with their size and date,
+and looked at each time. The cache is dropped once one of them has changed.
 
 ### Archives (BSA 104/105)
 
@@ -177,7 +181,8 @@ file names: zstrings
 Archive flag `0x4` compresses every file, bit `0x40000000` of a size inverts it; flag
 `0x100` prefixes each file with its bstring path. Compressed files start with their u32
 size, then an LZ4 frame (105) or zlib (104). Only the directory and the wanted file are
-read (`Io.readBytes` with an offset).
+read (`Io.readBytes` with an offset). An archive shorter than its own list of files is refused, with a
+warning: a file missing from it would pass for one it does not have.
 
 ## Quest journal
 

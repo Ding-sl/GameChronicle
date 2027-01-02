@@ -9,7 +9,7 @@
  * Speakers are placed references (ACHR) whose base (NAME) is an NPC_ with a FULL name;
  * places are LCTN or CELL records with a FULL name.
  */
-import { joinPath, type Io } from "../../io";
+import { joinPath, type DirEntry, type Io } from "../../io";
 import { sha256 } from "../../store";
 import type { DialogueEntry } from "../../types";
 import { formOfRefId, keyOf, REF_FORM_TABLE, type FormKey, type FormTables } from "../bethesda/forms";
@@ -34,6 +34,8 @@ interface NamesCache {
   signature: string;
   /** "plugin|objectId" -> name, or null when the record has none. */
   names: Record<string, string | null>;
+  /** DSD files not understood whole when the names were read, by path in its folder, as `stampOf` them. */
+  damaged?: Record<string, string>;
 }
 
 const CACHE_VERSION = 1;
@@ -42,6 +44,8 @@ const INTERFACE_ARCHIVE = "Skyrim - Interface.bsa";
 const DSD_DIR = ["SKSE", "Plugins", "DynamicStringDistributor"];
 const PLUGIN_FILE = /\.es[mpl]$/i;
 const MASTER_FILE = /\.esm$/i;
+/** What names are read from in the Data folder itself. */
+const NAMES_FILE = /\.(es[mpl]|bsa)$/i;
 /** Records a save's place EditorID can point to: interior cells and worldspaces. */
 const PLACE_TYPES = new Set(["CELL", "WRLD"]);
 /** What the game shows, and puts in save headers, for a place without a name. */
@@ -73,6 +77,9 @@ const inFile = <T>(file: string, reading: Promise<T>): Promise<T> =>
     throw error instanceof UnreadableFile ? error : new UnreadableFile(file, error);
   });
 
+/** What tells that a file was replaced, without reading it. */
+const stampOf = ({ size, mtimeMs }: DirEntry) => `${size}:${mtimeMs}`;
+
 /** A name to use this time only, as something else could not be read: the next time may tell otherwise. */
 class UnsureName {
   constructor(readonly name: string) {}
@@ -92,6 +99,8 @@ class NameReader {
   private npcCounts = new Map<string, Promise<NpcCounts>>();
   /** Files warned about: every save asks for the same names. */
   private unreadable = new Set<string>();
+  /** See `NamesCache.damaged`. */
+  readonly damaged: Record<string, string> = {};
 
   constructor(
     private io: Io,
@@ -304,21 +313,30 @@ class NameReader {
     const folder = joinPath(this.sources.dataDir, ...DSD_DIR, folderName);
     for (const file of await this.io.listDir(folder)) {
       if (file.isDir || !file.name.toLowerCase().endsWith(".json")) continue;
+      const doWithout = (message: string, error: unknown) => {
+        warn("names", message, error, file.name);
+        this.damaged[joinPath(folderName, file.name)] = stampOf(file);
+      };
       const text = await inFile(file.name, this.io.readText(joinPath(folder, file.name)));
+      // Out of reach since the list: what would be read without it must not be kept.
+      if (text === null) throw new UnreadableFile(file.name, new Error("File not found"));
       let entries: unknown;
       try {
-        entries = JSON.parse((text ?? "").replace(/^\uFEFF/, ""));
+        entries = JSON.parse(text.replace(/^\uFEFF/, ""));
       } catch (error) {
-        warn("names", "Unreadable DSD translation", error, file.name);
+        doWithout("Unreadable DSD translation", error);
         continue;
       }
-      if (!Array.isArray(entries)) continue;
-      const wanted = entries.filter((entry) => isWantedType((entry as Translation | null)?.type));
+      if (!Array.isArray(entries)) {
+        doWithout("Malformed DSD translation", new Error("Not a list"));
+        continue;
+      }
+      const wanted = entries.filter((entry) => isWantedType((entry as Partial<Translation> | null)?.type));
       const understood = wanted.filter(isTranslation);
-      if (understood.length < wanted.length) warn("names", "Malformed DSD translation", new Error("Entry not understood"), file.name);
+      if (understood.length < wanted.length) doWithout("Malformed DSD translation", new Error("Entry not understood"));
       for (const e of understood) {
         const isObjective = e.type === OBJECTIVE_TYPE;
-        if (!e.form_id || (isObjective && typeof e.index !== "number") || !e.string) continue;
+        if (!e.string) continue;
         const [hex, owner] = e.form_id.split("|");
         if (owner?.toLowerCase() !== plugin.toLowerCase()) continue;
         const objectId = parseInt(hex, 16) & 0xffffff;
@@ -330,17 +348,20 @@ class NameReader {
 }
 
 interface Translation {
-  form_id?: string;
-  type?: string;
-  string?: string;
+  form_id: string;
+  type: string;
+  /** Empty for a text left as it is. */
+  string: string;
   index?: number;
 }
 
 /** Names and objectives: the other texts of a translation are not read. */
 const isWantedType = (type: unknown) => typeof type === "string" && (type.endsWith(" FULL") || type === OBJECTIVE_TYPE);
 
-const isTranslation = (entry: Translation) =>
-  [entry.form_id, entry.string].every((text) => ["string", "undefined"].includes(typeof (text ?? undefined)));
+const isTranslation = (entry: Partial<Translation>): entry is Translation =>
+  typeof entry.form_id === "string" &&
+  typeof entry.string === "string" &&
+  (entry.type !== OBJECTIVE_TYPE || typeof entry.index === "number");
 
 /** A file or record that cannot be read must not stop the search: undefined, with a warning. */
 function orWarn<T>(reading: Promise<T>, plugin: string): Promise<T | undefined> {
@@ -355,8 +376,21 @@ async function listDirIfExists(io: Io, path: string) {
 }
 
 /**
+ * Whether these files of DSD's folder are still as they were. One repaired in place leaves the date
+ * of its folder alone, and going through every translation each time could take long.
+ */
+async function areStillDamaged(io: Io, dsdDir: string, damaged: Record<string, string>): Promise<boolean> {
+  const checks = Object.entries(damaged).map(async ([path, stamp]) => {
+    const [folder, name] = path.split("\\");
+    const files = await listDirIfExists(io, joinPath(dsdDir, folder)).catch(() => []);
+    return files.some((file) => file.name === name && stampOf(file) === stamp);
+  });
+  return (await Promise.all(checks)).every(Boolean);
+}
+
+/**
  * Names and objective texts of records, cached in the app data while the plugins, their
- * translations and the language stay the same. Call `save` when done.
+ * archives, their translations and the language stay the same. Call `save` when done.
  */
 export class GameNames {
   private isChanged = false;
@@ -372,20 +406,24 @@ export class GameNames {
   static async open(io: Io, sources: NameSources): Promise<GameNames | null> {
     const { dataDir } = sources;
     if (!(await io.exists(joinPath(dataDir, FIRST_PLUGIN)))) return null;
-    const dsdEntries = await listDirIfExists(io, joinPath(dataDir, ...DSD_DIR));
+    const dsdDir = joinPath(dataDir, ...DSD_DIR);
+    const dsdEntries = await listDirIfExists(io, dsdDir);
     const dsdFolders = new Map(dsdEntries.filter((e) => e.isDir).map((e) => [e.name.toLowerCase(), e.name]));
-    const plugins = (await io.listDir(dataDir))
-      .filter((e) => !e.isDir && PLUGIN_FILE.test(e.name))
-      .map((e) => `${e.name.toLowerCase()}:${e.size}:${e.mtimeMs}`)
-      .sort();
+    const filesOf = (entries: DirEntry[]) => entries.filter((e) => !e.isDir).map((e) => `${e.name.toLowerCase()}:${stampOf(e)}`).sort();
+    const files = filesOf((await io.listDir(dataDir)).filter((e) => NAMES_FILE.test(e.name)));
+    const looseEntries = await listDirIfExists(io, joinPath(dataDir, "Strings")).catch((error: unknown) => {
+      warn("names", "Folder of the loose texts not listed", error);
+      return [];
+    });
+    const loose = filesOf(looseEntries);
     const signature = await sha256(
-      JSON.stringify([CACHE_VERSION, sources.language, plugins, dsdEntries.map((e) => `${e.name}:${e.mtimeMs}`).sort()]),
+      JSON.stringify([CACHE_VERSION, sources.language, files, loose, dsdEntries.map((e) => `${e.name}:${e.mtimeMs}`).sort()]),
     );
     const cachePath = joinPath(io.dataDir, "cache", "skyrim-se-names.json");
     let cache: NamesCache = { version: CACHE_VERSION, signature, names: {} };
     try {
       const stored = JSON.parse((await io.readText(cachePath)) ?? "null") as NamesCache | null;
-      if (stored?.version === CACHE_VERSION && stored.signature === signature) cache = stored;
+      if (stored?.version === CACHE_VERSION && stored.signature === signature && (await areStillDamaged(io, dsdDir, stored.damaged ?? {}))) cache = stored;
     } catch (error) {
       warn("cache", "Unreadable name cache; it will be rebuilt", error);
     }
@@ -431,7 +469,8 @@ export class GameNames {
   }
 
   async save(): Promise<void> {
-    if (this.isChanged) await this.io.writeText(this.cachePath, JSON.stringify(this.cache));
+    const damaged = { ...this.cache.damaged, ...this.reader.damaged };
+    if (this.isChanged) await this.io.writeText(this.cachePath, JSON.stringify({ ...this.cache, damaged }));
     this.isChanged = false;
   }
 

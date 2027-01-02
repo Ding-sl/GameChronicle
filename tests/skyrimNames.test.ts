@@ -76,6 +76,14 @@ describe("plugins and strings", () => {
     const bytes = await readBsaFile(io, "D:\\Data\\Skyrim - Interface.bsa", "Strings\\Skyrim_French.strings");
     expect(parseStrings(bytes!)).toEqual(new Map([[7, "Rivière-Claire"], [9, "Brynja"]]));
   });
+
+  it("refuses an archive cut short, wherever it is, instead of taking it for one without the file", async () => {
+    const whole = bsa("strings", "skyrim_french.strings", stringsFile([[9, "Brynja"]]));
+    for (let length = 0; length < whole.length; length++) {
+      const io = filesIo({ "D:\\Data\\Fjell.bsa": whole.subarray(0, length) });
+      await expect(readBsaFile(io, "D:\\Data\\Fjell.bsa", "strings\\skyrim_french.strings"), String(length)).rejects.toThrow();
+    }
+  });
 });
 
 describe("GameNames.placeNames", () => {

@@ -62,6 +62,8 @@ What changes for players, version by version. The numbers follow
   saves after, nor the name of a Mass Effect character whose notes, tasks or chronicle are damaged.
 - The settings of a game can no longer be saved while an update runs, as it would go on with the former
   ones. They can still be left.
+- Skyrim: names and quest texts a damaged mod file had left missing, or in another language, come back once
+  the file is repaired. The diagnostics now report a damaged archive that leaves a name missing.
 - Leaving a chronicle while it opens no longer starts an update out of sight, which nothing could stop.
 - New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
   characters, with the game's own lines and your answers, the quests with the entries of your
