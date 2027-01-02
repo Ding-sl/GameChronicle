@@ -384,6 +384,32 @@ describe("chapters", () => {
     expect(calls).toBe(told);
   });
 
+  it("keeps the text of an episode whose last lines may be given up, and writes it when it only has a note", async () => {
+    const line = (key: string): DialogueEntry => ({ key, gameTime: 1, gameDateLabel: "", lines: [{ isPlayer: false, text: key }] });
+    const [talk, smith] = [line("talk"), line("smith")];
+    let isNewestRead = true;
+    const reloaded: GameModule = {
+      ...game,
+      loadCharacter: async () => ({
+        ...data,
+        // "smith" is missing from the newest save: it was given up by loading the first one.
+        saves: [...data.saves, { ...data.saves[1], file: "D", realTimeMs: 600 * MIN, playtimeSec: 1800, ...(isNewestRead ? {} : { isDialogueUnreadable: true }) }],
+        historyBySave: new Map(Object.entries({ A: [talk], B: [talk, smith], ...(isNewestRead && { D: [talk] }) })),
+      }),
+    };
+    const titles = async (io: Io) => (await updateChronicle(io, reloaded, "C", { ...base, full: false })).episodes.map((e) => e.text?.title);
+    let title = "v1";
+    const io = memoryIo(async () => answer(title));
+    await titles(io);
+    title = "v2";
+    isNewestRead = false;
+    expect(await titles(io)).toEqual(["v1", "v1", "v1"]);
+
+    const noted = memoryIo(async () => answer(title));
+    await saveNotes(noted, game.id, "C", { B: "I sold the claw." });
+    expect(await titles(noted)).toEqual(["v2", "v2", undefined]);
+  });
+
   it("writes nothing when the only session is too short to be told", async () => {
     for (const isDialogueUnreadable of [true, false]) {
       const short: GameModule = {

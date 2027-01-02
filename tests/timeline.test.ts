@@ -173,6 +173,58 @@ describe("unreadable saves", () => {
     }
   });
 
+  describe("when the newest one cannot be read", () => {
+    const [talk, smith, other] = [entry("talk", 1), entry("smith", 2), entry("other", 3)];
+    const episodes = ({ isNewestRead, isKnown, ends = 35 }: { isNewestRead: boolean; isKnown: boolean; ends?: number }) =>
+      buildEpisodes(
+        {
+          character,
+          // "smith" is given up: C1 was played from A1.
+          saves: [saves[0], save("A2", 300, ends), { ...saves[4], isDialogueUnreadable: !isNewestRead }],
+          historyBySave: new Map([["A1", [talk]], ["A2", [talk, smith]], ["C1", [talk, other]]].slice(0, isNewestRead ? 3 : 2) as [string, DialogueEntry[]][]),
+        },
+        () => isKnown,
+      ).map((e) => [e.id, e.entries.map(({ key }) => key), e.isUnreadable]);
+
+    it("leave alone the text of the episode whose last lines may be given up", () => {
+      expect(episodes({ isNewestRead: true, isKnown: true })).toEqual([["A1", ["talk"], undefined], ["A2", [], undefined], ["C1", ["other"], undefined]]);
+      expect(episodes({ isNewestRead: false, isKnown: true })).toEqual([["A1", ["talk"], undefined], ["A2", ["smith"], true], ["C1", [], true]]);
+    });
+
+    it("let it be written the first time: the newest one may never be read", () => {
+      expect(episodes({ isNewestRead: false, isKnown: false })).toEqual([["A1", ["talk"], undefined], ["A2", ["smith"], undefined], ["C1", [], true]]);
+    });
+
+    it("do not number a short session that only has such lines, unless it is known", () => {
+      const told = (isNewestRead: boolean, isKnown: boolean) => episodes({ isNewestRead, isKnown, ends: 31 }).map(([id]) => id);
+      expect(told(true, true)).toEqual(["A1", "C1"]);
+      expect(told(false, false)).toEqual(["A1", "C1"]);
+      expect(told(false, true)).toEqual(["A1", "A2", "C1"]);
+      // The next episode, though read, would be told against the wrong save.
+      const next = buildEpisodes(
+        {
+          character,
+          saves: [saves[0], save("A2", 300, 31), saves[4], { ...saves[5], isDialogueUnreadable: true }],
+          historyBySave: new Map([["A1", [talk]], ["A2", [talk, smith]]]),
+        },
+        () => false,
+      );
+      expect(next.map((e) => [e.id, e.isUnreadable])).toEqual([["A1", undefined], ["C1", true], ["D1", true]]);
+    });
+
+    it("leave alone the episode of the last lines, even when the save read instead adds none", () => {
+      const read = (isDialogueUnreadable: boolean) =>
+        buildEpisodes({
+          character,
+          saves: [saves[0], saves[2], { ...saves[4], isDialogueUnreadable }],
+          historyBySave: new Map([["A1", [talk, smith]], ["B1", [talk, smith]]]),
+        }).map((e) => [e.id, e.isUnreadable]);
+      expect(read(true)).toEqual([["A1", true], ["B1", undefined], ["C1", true]]);
+      // A save without dialogue that could be read gives no reason to doubt.
+      expect(read(false)).toEqual([["A1", undefined], ["B1", undefined], ["C1", undefined]]);
+    });
+  });
+
   it("stay, with the saves before them, when their clock is unknown", () => {
     expect(flags({ B1: { playtimeSec: undefined } })).toEqual([
       ["A1", undefined],

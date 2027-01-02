@@ -266,11 +266,12 @@ async function withDeaths(
   }
 }
 
-/** Tells the episodes that have a text or a note. */
-async function knownEpisodes(io: Io, gameId: string, characterId: string): Promise<(id: string) => boolean> {
+/** Tells the episodes that have a text, and those that have a text or a note. */
+async function knownEpisodes(io: Io, gameId: string, characterId: string): Promise<Record<"hasText" | "isKnown", (id: string) => boolean>> {
   const { episodes } = await loadChronicle(io, gameId, characterId);
   const notes = await loadNotes(io, gameId, characterId);
-  return (id) => id in episodes || Boolean(notes[id]?.trim());
+  const hasText = (id: string) => id in episodes;
+  return { hasText, isKnown: (id) => hasText(id) || Boolean(notes[id]?.trim()) };
 }
 
 /**
@@ -284,8 +285,8 @@ export async function loadView(
   language: Language = FALLBACK_LANGUAGE,
 ): Promise<ChronicleView> {
   const data = await game.loadCharacter(io, characterId, language);
-  const isKnown = await knownEpisodes(io, game.id, characterId);
-  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data, isKnown), language);
+  const { isKnown, hasText } = await knownEpisodes(io, game.id, characterId);
+  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data, isKnown, hasText), language);
   const withFacts = await withProgress(io, game, characterId, withJournal, language);
   const sources = await withDeaths(io, game, characterId, withFacts);
   // Read last: the player may type a note or restore a text while the saves are being read.
