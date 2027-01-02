@@ -208,7 +208,9 @@ Done:
 - App settings and game settings: Save and Cancel (`SettingsActions.tsx`) stay in view above
   the bottom menu, last in the reading order, and the page's scroll padding keeps a field
   reached with Tab clear of both bars (WCAG 2.4.11). Checked by
-  `npm run smoke -- quickaccess` and `npm run smoke -- gamesettings`.
+  `npm run smoke -- quickaccess` and `npm run smoke -- gamesettings`. In a game's settings, Save
+  waits during an update, and Cancel too during an import or a clean-up: they stay focusable
+  (`aria-disabled`), with the reason as their description.
 - Search in the app settings: the same field as the chronicle's (label, scope as
   description, Ctrl+F, Escape, count announced once typing pauses). Settings and
   sections left out are `hidden`, never unmounted, so their values stay; the quick
