@@ -13,7 +13,7 @@ function episodeBlock(ep: EpisodeView, note: string | undefined, level: string, 
   const meta = [
     formatDate(ep.endRealMs, language),
     ...(playtimeSec !== undefined ? [t.episode.playtime(formatDuration(playtimeSec, t))] : []),
-    ...(ep.levelStart !== undefined && ep.levelEnd !== undefined ? [t.episode.levels(ep.levelStart, ep.levelEnd)] : []),
+    ...(ep.levelEnd !== undefined ? [t.episode.levels(ep.levelStart ?? ep.levelEnd, ep.levelEnd)] : []),
     ...(ep.locations.length > 0 ? [ep.locations.join(" → ")] : []),
   ].join(" · ");
   return [
