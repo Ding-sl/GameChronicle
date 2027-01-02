@@ -152,6 +152,7 @@ describe("Baldur's Gate 3", () => {
   });
 
   it.each([
+    ["a character the player made, who has the name of a companion", "Laezel", "Generic", "Laezel"],
     ["the Dark Urge", "Brynja", "DarkUrge", "Laezel"],
     ["an origin character", "Gale", "Gale", "Laezel"],
     ["an origin character whose name is written otherwise", "Lae'zel", "Laezel", "Gale"],

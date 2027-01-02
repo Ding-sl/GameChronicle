@@ -345,7 +345,7 @@ function progressItems({ data, texts }: GameFiles, { summary, story }: ReadSave,
   });
   const team = Object.entries(COMPANION_FLAGS).flatMap(([origin, flag]) => {
     const name = originName(origin);
-    return story.flags.has(flag) && name && origin !== hero?.origin
+    return story.flags.has(flag) && name && !isSameOrigin(origin, hero)
       ? [{ id: `companion:${origin}`, text: `${name} is one of the player's companions` }]
       : [];
   });
