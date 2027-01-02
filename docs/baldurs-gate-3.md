@@ -230,7 +230,8 @@ the player answers in them.
   Somebody whose name is not found is "NPC", or "Narrator": the hero's name is never put in its place.
 - **Long sessions**: past 60,000 characters, a writing service would not get the end of the episode.
   What is said between two answers is then cut down to its first and last words, in the longest
-  conversations first. The player's answers stay whole.
+  conversations first. The player's answers stay whole. If that is not enough, only the beginning and the
+  end of the longest conversations are kept, answers included, then the shortest ones are left out.
 - **Progress**: the entries of the journal; the companions who join; the main enemies; who is with
   the hero at the end of the session; class and difficulty.
 - **Past**: all that the first save holds is told in the first episode. When the journal has more

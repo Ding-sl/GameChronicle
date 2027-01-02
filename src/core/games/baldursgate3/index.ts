@@ -81,12 +81,14 @@ const subfolders = async (io: Io, path: string) => (await listDirSafe(io, path))
 
 /** The same dialogue, shorter where an episode has more of it than the writing service reads. */
 function withFittingEpisodes(data: CharacterData): CharacterData {
-  const fitted = new Map(
-    buildEpisodes(data).flatMap((episode) => fittingEntries(episode.entries, MAX_EPISODE_CHARS).map((entry) => [entry.key, entry])),
-  );
-  const historyBySave = new Map(
-    [...data.historyBySave].map(([file, entries]) => [file, entries.map((entry) => fitted.get(entry.key) ?? entry)]),
-  );
+  /** By key; null for a conversation left out. */
+  const fitted = new Map<string, DialogueEntry | null>();
+  for (const { entries } of buildEpisodes(data)) {
+    for (const { key } of entries) fitted.set(key, null);
+    for (const entry of fittingEntries(entries, MAX_EPISODE_CHARS)) fitted.set(entry.key, entry);
+  }
+  const fit = (entry: DialogueEntry) => (fitted.has(entry.key) ? (fitted.get(entry.key) ?? []) : entry);
+  const historyBySave = new Map([...data.historyBySave].map(([file, entries]) => [file, entries.flatMap(fit)]));
   return { ...data, historyBySave };
 }
 
@@ -320,15 +322,18 @@ export function createBaldursGate3Module(
    * which may be one of theirs.
    */
   async function campaignSaves(io: Io, campaignId: string): Promise<{ saves: FoundSave[]; isNewestUnread: boolean }> {
-    const unread: LiveFile[] = [];
-    const onFailure = async (file: LiveFile, error: unknown) => {
+    const unread: (LiveFile & { summary?: SaveSummary })[] = [];
+    const onFailure = async (file: LiveFile & { summary?: SaveSummary }, error: unknown) => {
       // One that is not understood is not waited for, unless the game may still be writing it.
       if (error instanceof SaveNotReadError || Date.now() - file.entry.mtimeMs < SETTLE_MS) unread.push(file);
     };
     const live = await readLive(io, await liveSavesOf(io, campaignId, onFailure), onFailure);
     const saves = chosen(await copiedSaves(io, campaignId), live);
     const lastMs = Math.max(0, ...saves.map((s) => s.realTimeMs));
-    return { saves, isNewestUnread: unread.some(({ entry }) => entry.mtimeMs > lastMs + MAX_WRITE_MS) };
+    // The file's own time serves as well when its summary is known: the game may have replaced it since.
+    const isNewer = ({ entry, summary }: (typeof unread)[number]) =>
+      (summary?.realTimeMs ?? 0) > lastMs || entry.mtimeMs > lastMs + MAX_WRITE_MS;
+    return { saves, isNewestUnread: unread.some(isNewer) };
   }
 
   /** Names of these places. Optional: without the game's texts, none. */

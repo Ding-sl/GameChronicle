@@ -31,6 +31,9 @@ const UNNAMED_NARRATOR = "Narrator";
 
 /** Characters left to what is said between two answers in an episode too long, tried in this order. */
 const SHORTENED_ROOMS = [600, 300, 150];
+/** Then lines left to a conversation, the player's answers included. */
+const SHORTENED_LINES = [20, 10, 4];
+const LEFT_OUT = "[…]";
 
 /** By their number in the log. */
 const SKILLS = [
@@ -188,8 +191,9 @@ function toEntry(
     const found = nameOf(line);
     const name = found || (isNarrator ? UNNAMED_NARRATOR : UNNAMED);
     const who = found || `${line.template}/${line.nameId}`;
+    const isSameSpeaker = !isPlayer && !last?.isPlayer && last?.isNarrator === isNarrator && last.who === who;
     // The die goes with the answer or the thought it decides; the same speaker going on, with what they said.
-    if (last && (line.roll || (!isPlayer && !last.isPlayer && last.who === who))) last.text += ` ${text}`;
+    if (last && (line.roll || isSameSpeaker)) last.text += ` ${text}`;
     else spoken.push({ text, isPlayer: isPlayer || line.roll !== undefined, isNarrator, name, who });
   }
   if (!lines.some((line) => !line.roll && textOf(line))) return null;
@@ -208,31 +212,52 @@ function toEntry(
 function shortened(entry: DialogueEntry, room: number): DialogueEntry {
   const side = room / 2;
   const cut = (text: string) =>
-    text.length <= room ? text : `${text.slice(0, side).replace(/\S*$/, "")}[…]${text.slice(-side).replace(/^\S*/, "")}`;
+    text.length <= room ? text : `${text.slice(0, side).replace(/\S*$/, "")}${LEFT_OUT}${text.slice(-side).replace(/^\S*/, "")}`;
   return { ...entry, lines: entry.lines.map((line) => (line.isPlayer ? line : { ...line, text: cut(line.text) })) };
 }
+
+/** The beginning and the end of a conversation. */
+function abridged(entry: DialogueEntry, count: number): DialogueEntry {
+  const { lines } = entry;
+  if (lines.length <= count) return entry;
+  return { ...entry, lines: [...lines.slice(0, count / 2), { isPlayer: false, text: LEFT_OUT }, ...lines.slice(-count / 2)] };
+}
+
+/** Ways to cut a conversation down, each shorter than the one before. */
+const CUTS: ((entry: DialogueEntry) => DialogueEntry)[] = [
+  ...SHORTENED_ROOMS.map((room) => (entry: DialogueEntry) => shortened(entry, room)),
+  ...SHORTENED_LINES.map((count) => (entry: DialogueEntry) => abridged(shortened(entry, Math.min(...SHORTENED_ROOMS)), count)),
+];
 
 /**
  * The entries of an episode, cut down until they fit in what the writing service reads: past
  * that length, the end of the session would be lost. The longest conversations go first; the
- * player's answers stay whole.
+ * player's answers stay whole as long as that is enough. If nothing else is, the shortest
+ * conversations, which tell the least, are left out.
  */
 export function fittingEntries(entries: DialogueEntry[], maxChars: number): DialogueEntry[] {
   const fitted = [...entries];
   const sizeOf = (list: DialogueEntry[]) => formatTranscript(list, Number.POSITIVE_INFINITY).length;
   let size = sizeOf(entries);
   const longestFirst = entries.map((entry, i) => ({ i, size: sizeOf([entry]) })).sort((a, b) => b.size - a.size);
-  for (const room of SHORTENED_ROOMS) {
+  for (const cut of CUTS) {
     for (const { i } of longestFirst) {
       if (size <= maxChars) return fitted;
-      const shorter = shortened(entries[i], room);
+      const shorter = cut(entries[i]);
       size -= sizeOf([fitted[i]]) - sizeOf([shorter]);
       fitted[i] = shorter;
       // One that repeats the one before is not in the prompt: only the whole tells the size.
       if (size <= maxChars) size = sizeOf(fitted);
     }
   }
-  return fitted;
+  const kept = new Set(fitted);
+  for (const { i } of longestFirst.reverse()) {
+    if (size <= maxChars) break;
+    kept.delete(fitted[i]);
+    size -= sizeOf([fitted[i]]);
+    if (size <= maxChars) size = sizeOf([...kept]);
+  }
+  return [...kept];
 }
 
 /** The quests of the journal: neither the game's own counters, nor the story of a hero who is not the player's. */

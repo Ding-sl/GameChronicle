@@ -56,14 +56,6 @@ const LAYOUTS: &[Layout] = &[
         ],
     },
     Layout { game: "starfield", unneeded: &[], kept: &["{name?}_{id}/{a}{n?}_{id}{_|SM|M|S}{HEX}_{n:3}{n?}_{n:14}_{n}_{n}_{n}.sfs"] },
-    Layout {
-        game: "baldurs-gate-3",
-        unneeded: &[],
-        kept: &[
-            "{hex:8}-{hex:4}-{hex:4}-{hex:4}-{hex:12}/{name}_{s}_{n}.lsv",
-            "{hex:8}-{hex:4}-{hex:4}-{hex:4}-{hex:12}/{name}_{s}.unknown.lsv",
-        ],
-    },
 ];
 
 /// What a token of a pattern stands for: characters of one kind, and how many of them.
@@ -196,8 +188,6 @@ mod tests {
             ("the-long-dark", "records/2026-12-01_10-00-00_user001.2".into()),
             ("starfield", "Brynja_0A1B2C3D/Save3_0A1B2C3D_4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
             ("starfield", "Brynja_0A1B2C3D/Autosave1_0A1B2C3DM4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
-            ("baldurs-gate-3", "0a1b2c3d-0a1b-0a1b-0a1b-0a1b2c3d4e5f/QuickSave_7_1790000000_120.lsv".into()),
-            ("baldurs-gate-3", "0a1b2c3d-0a1b-0a1b-0a1b-0a1b2c3d4e5f/QuickSave_7_1790000000.unknown.lsv".into()),
         ] {
             assert!(!may_go(game, &file), "{file}");
             assert!(may_go(game, &format!("{file}{CUT_SHORT}")), "{file}");

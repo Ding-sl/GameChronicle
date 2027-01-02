@@ -351,6 +351,16 @@ describe("Baldur's Gate 3", () => {
     expect([one.speaker, one.lines[0].text]).toEqual(["NPC", "The bell is gone. Nobody saw it."]);
   });
 
+  it("does not give what the narrator says to somebody without a name", async () => {
+    const lines: TalkFixture["lines"] = [
+      { text: "t_lost", by: "" }, { text: "t_think", by: "", isNarrator: true }, { text: "t_thanks", by: "" }, { text: "t_find", by: "n_brynja", isPlayer: true },
+    ];
+    const { io, game } = setUp({ [savePath("A")]: save({ ...first, talks: [{ ...talk, lines }] }), ...gameFiles() });
+    expect((await episodesOf(io, game))[0].entries[0].lines.map((l) => l.text)).toEqual([
+      "The bell is gone. Nobody saw it.", "Narrator: Something moves in the dark.", "You are tired, friend.", "I will find it, or my name is not Brynja.",
+    ]);
+  });
+
   it("makes a copy that was damaged again, even of the same size, while the game has the save", async () => {
     const { io, game } = setUp();
     await game.backup(io, CAMPAIGN);
@@ -488,6 +498,12 @@ describe("Baldur's Gate 3", () => {
     const known = again(io);
     await known.listCharacters(dated);
     expect((await episodesOf(without(dated, isNewest), known)).map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, true]]);
+    // Then its own time tells that it is newer, however soon after the last one it was made.
+    io.files.set(savePath("QuickSave_2"), save({ ...soonAfter, time: T0 + 30 }));
+    const soon: Io = { ...io, listDir: async (dir) => (await io.listDir(dir)).map((e) => ({ ...e, mtimeMs: (T0 + 34) * 1000 })) };
+    const knownToo = again(io);
+    await knownToo.listCharacters(soon);
+    expect((await episodesOf(without(soon, isNewest), knownToo)).map((e) => e.isUnreadable)).toEqual([true]);
     // The game may still be writing one that is not understood; later on, it is told without it.
     io.files.set(savePath("QuickSave_2"), save(soonAfter).slice(0, 200));
     const states = async (ageMs: number) => {
@@ -579,5 +595,40 @@ describe("a long episode of Baldur's Gate 3", () => {
     expect(a.lines[1]).toEqual(entries[0].lines[1]);
     expect(a.lines[0].text).toMatch(/^Begin .*word \[…\] word.*end\.$/);
     expect(formatTranscript([a, b, c], Infinity).length).toBeLessThanOrEqual(whole - 3000);
+  });
+
+  /** Many short lines, which cutting each of them down leaves as they are. */
+  const chatter = (key: string, count: number): DialogueEntry => ({
+    key, gameTime: 0, gameDateLabel: "Day 1", speaker: "Ulf",
+    lines: Array.from({ length: count }, (_, i) => ({ isPlayer: i % 2 === 1, text: `${key} says ${i}, and not much more.` })),
+  });
+
+  it("keeps the beginning and the end of conversations made of many short lines", () => {
+    const entries = [chatter("a", 60), chatter("b", 8), chatter("c", 40)];
+    const whole = formatTranscript(entries, Infinity).length;
+    const [a, b, c] = fittingEntries(entries, whole - 1000);
+    expect([b, c]).toEqual([entries[1], entries[2]]);
+    expect(a.lines).toEqual([...entries[0].lines.slice(0, 10), { isPlayer: false, text: "[…]" }, ...entries[0].lines.slice(-10)]);
+  });
+
+  it("always fits, down to leaving out the shortest conversations", () => {
+    const entries = Array.from({ length: 30 }, (_, i) => chatter(`talk ${i}`, 4 + (i % 3)));
+    const whole = formatTranscript(entries, Infinity).length;
+    for (let max = 0; max < whole; max += 250) {
+      const fitted = fittingEntries(entries, max);
+      expect(formatTranscript(fitted, Infinity).length, `within ${max}`).toBeLessThanOrEqual(max);
+      expect(fitted.map((e) => entries.findIndex((x) => x.key === e.key))).toEqual([...fitted.map((e) => entries.findIndex((x) => x.key === e.key))].sort((x, y) => x - y));
+    }
+    expect(fittingEntries(entries, 1000).every((e) => e.lines.length > 4)).toBe(true);
+  });
+
+  it("leaves out of the episode what it has no room for, and keeps its end", async () => {
+    const lines: TalkFixture["lines"] = [{ text: "t_lost", by: "n_ulf" }, { text: "t_find", by: "n_brynja", isPlayer: true }];
+    const talks = Array.from({ length: 900 }, (_, i): TalkFixture => ({ ...talk, file: `T${i}`, at: i, lines: i % 2 ? lines : [...lines].reverse() }));
+    const { io, game } = setUp({ [savePath("A")]: save({ ...first, talks: [...talks, { ...talk, file: "End", at: 950 }] }), ...gameFiles() });
+    const [{ entries }] = await episodesOf(io, game);
+    expect(entries.length).toBeLessThan(901);
+    expect(entries.at(-1)?.key).toBe("End.lsj:950:0");
+    expect(formatTranscript(entries)).not.toContain("transcript truncated");
   });
 });
