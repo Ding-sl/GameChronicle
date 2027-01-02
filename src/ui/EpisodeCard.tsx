@@ -225,19 +225,20 @@ export function EpisodeCard({
 
         {((ep.text && !isCorrecting) || !isEditing || !isAddingTodo || versions.length > 0) && (
           <div className="card-links">
+            {/* aria-disabled rather than disabled: an update may start by itself while a button has the focus. */}
             {ep.text && !isCorrecting && (
               <IconButton
                 ref={editButton}
                 icon={Pencil}
                 label={t.episode.edit}
                 name={t.episode.editAria(ep.number)}
+                aria-disabled={isLocked}
                 onClick={() => {
-                  if (!ep.text) return;
+                  if (isLocked || !ep.text) return;
                   setIsEditorOpenedByUser(true);
                   const { title, summary, sourceHash, promptVersion, language } = ep.text;
                   onCorrectionDraftChange({ title, summary, source: { sourceHash, promptVersion, language } });
                 }}
-                disabled={isLocked}
               />
             )}
             {!isEditing && (
@@ -245,11 +246,12 @@ export function EpisodeCard({
                 icon={NotebookPen}
                 label={t.episode.addNote}
                 name={t.episode.addNoteAria(ep.number)}
+                aria-disabled={isLocked}
                 onClick={() => {
+                  if (isLocked) return;
                   setIsOpenedByUser(true);
                   setIsEditing(true);
                 }}
-                disabled={isLocked}
               />
             )}
             {!isAddingTodo && (

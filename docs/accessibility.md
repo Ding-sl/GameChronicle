@@ -44,7 +44,10 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   opens beside the app, which keeps its focus; a text says so beforehand.
 - **A button that works in place keeps focus** while it runs: `aria-disabled`, never
   `disabled` ("Lancer le diagnostic", "Tester la connexion", "Nettoyer les copies", the import and
-  export of a game's data, "Arrêter", the dialogs that delete or add a game). So do "Enregistrer" and "Annuler" in a game's settings while an import
+  export of a game's data, "Arrêter", the dialogs that delete or add a game). So does one that waits for an
+  update, which may start by itself while the button has the focus: the menu, "Tous les jeux", the games of
+  the sidebar, and, on an episode, "Modifier", "Ajouter une note" and "Remettre cette version".
+  So do "Enregistrer" and "Annuler" in a game's settings while an import
   or a clean-up runs: a line above them gives the reason and describes both buttons. The dialogs that
   confirm an import or a clean-up do the same (`ConfirmActions.tsx`): an update may start while one is open,
   and the reason is a live region of the dialog, as the page behind is out of reach. While it has the
