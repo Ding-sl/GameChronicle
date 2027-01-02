@@ -152,6 +152,9 @@ The [clean-up of the copies](architecture.md#clean-up) uses the same rule: among
 copied by one backup run, only the newest is told. The others can go once the game no longer has
 them, when that newest one is readable. Without `copies.json`, the runs are unknown and nothing is
 proposed.
+The same goes when an entry is no past time, or when a copy is later than the last run: a time is
+missing. When the app finds this file damaged, or missing beside copies, the next run starts it
+again with `null` first, for the runs that were lost; the clean-up then never removes anything.
 
 ## Known gaps
 

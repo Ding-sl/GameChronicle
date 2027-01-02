@@ -152,11 +152,40 @@ describe("Crimson Desert module", () => {
       }
     });
 
+    it("remembers that runs were lost when the copies go on after a damaged or missing log", async () => {
+      const log = `${BACKUP}\\kliff\\copies.json`;
+      for (const damage of ["[", null]) {
+        const { io, game } = await copiedTwice();
+        if (damage) io.files.set(log, new TextEncoder().encode(damage));
+        else io.files.delete(log);
+        for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot1`, T0 + 3 * DAY, 22_000_000))) io.files.set(path, data);
+        expect(await game.backup(io, "kliff")).toMatchObject({ copied: 2 });
+        expect(JSON.parse((await io.readText(log))!)).toEqual([null, expect.any(Number)]);
+        expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+        // The episodes that follow are still told apart.
+        for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot1`, T0 + 4 * DAY, 23_000_000))) io.files.set(path, data);
+        await game.backup(io, "kliff");
+        expect(JSON.parse((await io.readText(log))!)).toEqual([null, expect.any(Number), expect.any(Number)]);
+      }
+    });
+
+    it("copies nothing while the log cannot be opened, and leaves it as it is", async () => {
+      const { io, game } = await copiedTwice();
+      for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot1`, T0 + 3 * DAY, 22_000_000))) io.files.set(path, data);
+      const before = new Map(io.files);
+      const locked = { ...io, readText: () => Promise.reject(new Error("locked")) };
+      await expect(game.backup(locked, "kliff")).rejects.toThrow("locked");
+      expect(io.files).toEqual(before);
+    });
+
     it("removes nothing when the runs cannot be told apart, or the state to keep cannot be read", async () => {
       const { io, game } = await copiedTwice();
       const log = `${BACKUP}\\kliff\\copies.json`;
       const whole = io.files.get(log)!;
-      for (const text of ["[", "{}", "[]", '["yesterday", 1]']) {
+      const future = Date.now() + DAY * 1000;
+      const first = (T0 + DAY) * 1000;
+      // The last one lacks the run that made the later copies.
+      for (const text of ["[", "{}", "[]", '["yesterday", 1]', "[1e309]", `[${first}, 1e309]`, `[-1, ${first}]`, `[${first}, ${future}]`, `[${first}.5, ${Date.now()}]`, `[${first}]`]) {
         io.files.set(log, new TextEncoder().encode(text));
         expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
       }

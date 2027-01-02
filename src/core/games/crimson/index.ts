@@ -37,6 +37,9 @@ const LOBBY_FILE = "lobby.save";
 const FILES_PER_SAVE = 2;
 /** Backup runs that copied something, in the character's backup folder. */
 const COPIES_FILE = "copies.json";
+/** In the log, in place of the times of earlier runs that could not be read. */
+const LOST_RUNS = null;
+const isRunTime = (entry: unknown): entry is number => Number.isSafeInteger(entry) && (entry as number) > 0;
 const SLOT_DIR = /^slot\d+$/;
 const BACKUP_LOBBY = /^(slot\d+_\d+)-lobby\.save$/;
 
@@ -229,13 +232,23 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return [...found.values()].sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
-  const readCopyLog = async (io: Io): Promise<unknown> =>
-    JSON.parse((await io.readText(joinPath(backupDir, COPIES_FILE))) ?? "[]");
+  /** The entries of the copy log; one that is no time stands for those lost with a damaged log. */
+  async function readCopyLog(io: Io): Promise<unknown[]> {
+    const text = await io.readText(joinPath(backupDir, COPIES_FILE));
+    if (text === null) return [];
+    try {
+      const log: unknown = JSON.parse(text);
+      if (Array.isArray(log)) return log;
+      throw new Error("Not a list");
+    } catch (error) {
+      warn("saves", "Crimson Desert copy log not read", error);
+      return [LOST_RUNS];
+    }
+  }
 
   async function copyRuns(io: Io): Promise<number[]> {
     try {
-      const runs = await readCopyLog(io);
-      return Array.isArray(runs) ? runs.filter((t): t is number => typeof t === "number").sort((a, b) => a - b) : [];
+      return (await readCopyLog(io)).filter(isRunTime).sort((a, b) => a - b);
     } catch (error) {
       warn("saves", "Crimson Desert copy log not read", error);
       return [];
@@ -329,6 +342,9 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     async backup(io): Promise<BackupReport> {
       const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
+      // Read before any copy is made: without its run, a copy would pass for one of the next.
+      const log = await readCopyLog(io);
+      const isLogMissing = log.length === 0 && [...existing.keys()].some((name) => BACKUP_LOBBY.test(name));
       let copied = 0;
       let skipped = 0;
       for (const { id, savePath, lobbyPath, save, lobby } of await liveSaves(io)) {
@@ -343,8 +359,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         else skipped += FILES_PER_SAVE;
       }
       if (copied > 0) {
-        const runs = await copyRuns(io);
-        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, now]));
+        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...(isLogMissing ? [LOST_RUNS] : log), now]));
       }
       return { copied, skipped, backupDir };
     },
@@ -388,8 +403,12 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     async unneededCopies(io) {
       const log = await readCopyLog(io);
       const runs = await copyRuns(io);
-      // With a time missing, two runs would pass for one, and the episode of the first would go.
-      if (!Array.isArray(log) || runs.length === 0 || runs.length !== log.length) {
+      const copies = await backedUpSaves(io);
+      const now = Date.now();
+      // With a time missing or wrong, two runs would pass for one, and the episode of the first would
+      // go. A copy is older than the run that made it: one that no run follows tells of a missing time.
+      const isWhole = log.length > 0 && log.every((t) => isRunTime(t) && t <= now);
+      if (!isWhole || copies.some((save) => runOf(save, runs) === runs.length)) {
         throw new Error("Crimson Desert copy log not read: the runs cannot be told apart");
       }
       const live = await liveSaves(io);
@@ -401,7 +420,6 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         }
       }
       const isLive = new Set(live.map((save) => save.id));
-      const copies = await backedUpSaves(io);
       const runByCopy = new Map(copies.map((save) => [save, runOf(save, runs)]));
       const files: string[] = [];
       for (const newest of newestPerRun(copies, runs)) {
