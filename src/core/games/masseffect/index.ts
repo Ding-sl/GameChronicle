@@ -26,7 +26,8 @@ const STEAM_APP_ID = "1328670";
 const STEAM_FOLDER = "Mass Effect Legendary Edition";
 /** In the install folder of every store. */
 const INSTALL_PROBE = ["Game", "ME1"];
-const RECOGNIZED_EXE = /^(.+)\\Game\\ME[123]\\Binaries\\Win64\\MassEffect[123]\.exe$/i;
+/** The original Mass Effect 2 and 3 have executables of the same names, straight in `Binaries` or in its `Win32`. */
+const RECOGNIZED_EXE = /^(.+)[\\/]Game[\\/]ME[123][\\/]Binaries[\\/]Win64[\\/]MassEffect[123]\.exe$/i;
 /** Mass Effect 1: where it exports every Shepard who finished the game, whatever the career. */
 const EXPORT_DIR = "Char";
 /** Files beside the careers' saves that are not any. */
@@ -377,6 +378,9 @@ export function createMassEffectModule(
       return { ...settings, gameDir: await gameDir(io) };
     },
     processNames: ["MassEffect1.exe", "MassEffect2.exe", "MassEffect3.exe"],
+    async isOwnExe(_io, path) {
+      return RECOGNIZED_EXE.test(path);
+    },
     steamAppIds: [STEAM_APP_ID],
     installDir: gameDir,
 
