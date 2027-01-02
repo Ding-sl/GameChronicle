@@ -11,6 +11,7 @@ Game Chronicle raconte ce que les sauvegardes d'un jeu enregistrent : tous les r
 | [Baldur's Gate 3](baldurs-gate-3.fr.md) | oui | oui | oui | en partie | oui | oui |
 | [CONTROL Resonant](control-resonant.fr.md) | non | oui | oui | en partie | non | oui |
 | [Crimson Desert](crimson-desert.fr.md) | non | oui | en partie | non | non | non |
+| [Elden Ring](elden-ring.fr.md) | non | non | oui | en partie | oui | en partie |
 | [Kingdom Come: Deliverance II](kingdom-come-2.fr.md) | oui | oui | oui | non | non | oui |
 | [Mass Effect Legendary Edition](mass-effect-legendary-edition.fr.md) | non | en partie | en partie | en partie | oui | oui |
 | [Mortal Shell II](mortal-shell-2.fr.md) | en partie | en partie | en partie | en partie | oui | oui |

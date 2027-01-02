@@ -56,6 +56,12 @@ What changes for players, version by version. The numbers follow
   journal, with a quest panel; the places, the companions who join you and the main enemies
   defeated. One playthrough per campaign. Saves are large, so the app only copies the ones the story
   needs. Tried with saves of the game's first versions on Steam; early access is not supported.
+- New game: Elden Ring. The recap tells the bosses defeated, the regions in the order of the
+  journey, the Sites of Grace, the weapons, talismans and key items, the level and your deaths. The
+  saves of ELDEN RING Reforged and Seamless Co-op are read too, as playthroughs of their own.
+  Everything played before the first copy of a save is one prologue episode, except for the
+  victories dated by Steam achievements when only one of your characters can have won them. The
+  characters' quests are not told yet.
 - What each game's story tells is now written down: what its saves leave out, what the app does
   not read yet, and what it needs. It is on the game's page in the app, under "What the story
   tells", even before the game is enabled, and on GitHub, with a table that compares the games.

@@ -5,6 +5,7 @@ import type { GameModule } from "../types";
 import { BALDURS_GATE_3_ID, createBaldursGate3Module } from "./baldursgate3";
 import { CONTROL_ID, createControlModule } from "./control";
 import { createCrimsonModule, CRIMSON_ID } from "./crimson";
+import { createEldenRingModule, ELDEN_RING_ID } from "./eldenring";
 import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
 import { createKingdomCome2Module, KINGDOM_COME_2_ID } from "./kingdomcome2";
 import { createLongDarkModule, LONG_DARK_ID } from "./longdark";
@@ -31,5 +32,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createLongDarkModule(io, config.gameSettings[LONG_DARK_ID], uiLanguage),
     createStarfieldModule(io, config.gameSettings[STARFIELD_ID]),
     createBaldursGate3Module(io, config.gameSettings[BALDURS_GATE_3_ID], uiLanguage),
+    createEldenRingModule(io, config.gameSettings[ELDEN_RING_ID], uiLanguage),
   ];
 }

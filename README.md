@@ -40,6 +40,7 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 | [The Long Dark](docs/games/the-long-dark.md) | journal of each day, places, injuries, missions | |
 | [Starfield](docs/games/starfield.md) | conversations, quests, places, skills | |
 | [Baldur's Gate 3](docs/games/baldurs-gate-3.md) | conversations, dice rolls, quests, companions, places | |
+| [Elden Ring](docs/games/elden-ring.md) | bosses, Sites of Grace, regions, items | |
 
 Each game's page says what its story tells and what is missing;
 [Supported games](docs/games/README.md) compares them

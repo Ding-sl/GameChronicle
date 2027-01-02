@@ -11,6 +11,7 @@ Game Chronicle tells what a game's saves record, so not every story has the same
 | [Baldur's Gate 3](baldurs-gate-3.md) | yes | yes | yes | partly | yes | yes |
 | [CONTROL Resonant](control-resonant.md) | no | yes | yes | partly | no | yes |
 | [Crimson Desert](crimson-desert.md) | no | yes | partly | no | no | no |
+| [Elden Ring](elden-ring.md) | no | no | yes | partly | yes | partly |
 | [Kingdom Come: Deliverance II](kingdom-come-2.md) | yes | yes | yes | no | no | yes |
 | [Mass Effect Legendary Edition](mass-effect-legendary-edition.md) | no | partly | partly | partly | yes | yes |
 | [Mortal Shell II](mortal-shell-2.md) | partly | partly | partly | partly | yes | yes |
