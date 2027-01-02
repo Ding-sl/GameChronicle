@@ -143,13 +143,14 @@ Boss and story items use the tags kept from the earlier saves, like the dialogue
 - A New Game+ keeps the equipment, the memories, the level and part of the story tags. What was
   there at the end of the run before and is still there in the first save known of the new one is
   not told again; playtime and deaths are counted from the end of the run before. When no save of
-  an earlier run is known, nothing is taken as kept.
+  an earlier run is known, nothing is taken as kept, and the playtime of the first episode, which
+  has that of the earlier runs, is not shown.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-WorldState_<slot>.sav`, `<seconds>` being
   the time written in the save. None is made of a file the game replaces meanwhile. A copy counts
   only if it holds that save: one cut short, damaged, or taken as the game was saving, is made
   again while the game still has the save.
 - A copy that cannot be read keeps its place in the timeline, by its name and folder, with an
-  estimated playtime: its episode and the next one wait. While the file itself cannot be opened,
+  estimated playtime, never shown as time played: its episode and the next one wait. While the file itself cannot be opened,
   its whole session waits, and so does a New Game+ that needs it to know what was kept.
 
 ## Known gaps

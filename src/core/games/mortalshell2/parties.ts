@@ -93,6 +93,8 @@ export interface Run {
   carried: Carried;
   /** A New Game+ of which the run just before is not known: what it kept cannot be told apart. */
   isStartUnknown: boolean;
+  /** A New Game+ whose playtime also has that of the runs before, when their end cannot be read. */
+  isPlaytimeStartUnknown: boolean;
   /** Last state of a run that a New Game+ follows. */
   finishedAt?: string;
 }
@@ -150,6 +152,7 @@ export function readRun(parties: Partie[], partie: Partie): Run {
       file: saveId(found),
       realTimeMs: found.savedAtMs,
       playtimeSec: playtimeSec === undefined ? undefined : Math.max(0, playtimeSec - playedBefore),
+      ...(found.save ? {} : { isPlaytimeEstimated: true }),
       level: found.save?.level,
       ...(!found.save || isStartWaiting ? { isDialogueUnreadable: true } : {}),
     };
@@ -165,13 +168,15 @@ export function readRun(parties: Partie[], partie: Partie): Run {
   }
 
   const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
+  const isStartUnknown = partie.cycle > 0 && before?.cycle !== partie.cycle - 1;
   const isFinished = parties.some((p) => isSameGame(p, partie) && p.cycle > partie.cycle);
   return {
     infos: withWaitingSessions(infos, new Set(partie.saves.filter((s) => s.isWaiting).map(saveId))),
     saves: new Map(read.map((s) => [saveId(s), s.save])),
     storyTags,
     carried,
-    isStartUnknown: partie.cycle > 0 && before?.cycle !== partie.cycle - 1,
+    isStartUnknown,
+    isPlaytimeStartUnknown: isStartUnknown || (before !== undefined && !before.saves[before.saves.length - 1].save),
     ...(isFinished && last?.save ? { finishedAt: saveId(last) } : {}),
   };
 }

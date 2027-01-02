@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { ActiveQuest } from "../core/journal";
 import { CollapsibleHeading } from "./CollapsibleHeading";
+import { EpisodeTitle } from "./EpisodeTitle";
 import { useI18n } from "./i18n/context";
 import { Modal } from "./Modal";
 import type { EpisodeChoice } from "./useTodos";
@@ -44,14 +45,11 @@ export function QuestPanel({ quests, episodes, onGoToEpisode }: Props) {
     setSelectedId(null);
   };
 
-  const episodeLink = (number: number) => {
-    const title = episodes.find((ep) => ep.number === number)?.title ?? t.chronicle.untitledInline;
-    return (
-      <button className="link" onClick={() => goToEpisode(number)}>
-        {t.todos.episodeOption(number, title)}
-      </button>
-    );
-  };
+  const episodeLink = (number: number) => (
+    <button className="link" onClick={() => goToEpisode(number)}>
+      <EpisodeTitle number={number} episode={episodes.find((ep) => ep.number === number)} />
+    </button>
+  );
 
   return (
     <aside className="card quest-panel" aria-labelledby="quests-title">

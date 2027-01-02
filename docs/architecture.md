@@ -532,6 +532,16 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   autosave, 800 ms, and on blur), the tasks linked to the episode and a form to add one.
 - `StatusCard.tsx`: "Statut", its open threads with "Ajouter aux tâches" and "Retirer", and
   the removed ones folded in a `details` with "Remettre".
+- `JourneySection.tsx`: "Parcours", closed at first: the playthrough in short, a table with one row
+  per episode and the places of the saves. `src/core/journey.ts` works it out from the episodes
+  already loaded, once it is open: the durations are added up, and those the saves do not give are counted, not
+  guessed. The period goes from the first episode's date to the last one's, not from a save to
+  another: a module may date sessions older than any save known. A game that gives neither playtime, level nor place has no such section.
+  A duration is shown, there, on the episode's card and in the Markdown export, only when the
+  game's counter is known at both ends of the episode (`episodePlaytimeSec`): neither after a save
+  without one, nor from an estimate (`isPlaytimeEstimated`), nor when the counter also has the
+  hours of an earlier game that is not known (`isPlaytimeStartUnknown`). Estimates still cut the
+  sessions, and these marks change neither the hashes nor the prompts.
 - `TodoSection.tsx`: "À faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the

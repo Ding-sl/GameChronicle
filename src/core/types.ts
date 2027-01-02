@@ -10,6 +10,11 @@ export interface SaveInfo {
   /** Time played; absent for games whose saves do not record it. */
   playtimeSec?: number;
   /**
+   * `playtimeSec` was worked out by the module, the save being unreadable: it places the save
+   * and cuts the sessions, and is never shown as time played.
+   */
+  isPlaytimeEstimated?: boolean;
+  /**
    * For games without playtime: an in-game clock that only moves forward along a
    * playthrough. It stands in for the playtime to drop abandoned branches and reloads.
    */
@@ -103,6 +108,11 @@ export interface CharacterData {
   saves: SaveInfo[];
   /** Cumulative dialogue history per save file; absent when the save has none. */
   historyBySave: Map<string, DialogueEntry[]>;
+  /**
+   * The playtime also counts a game before this one, how much of it is not known: that of the
+   * first episode is not told.
+   */
+  isPlaytimeStartUnknown?: boolean;
 }
 
 export interface BackupReport {

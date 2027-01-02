@@ -323,8 +323,8 @@ const scenarios = {
         document.activeElement?.blur();
         return ok;
       })()`),
-      // Expected: contents open, quests closed, the to-do list and the latest episode open,
-      // every other episode closed.
+      // Expected: contents open, quests closed, the to-do list open, the journey closed, the
+      // latest episode open, every other episode closed.
       expanded: await app.evaluate(
         `[...document.querySelectorAll('.disclosure')].map((b) => b.getAttribute('aria-expanded') === 'true' ? 1 : 0).join('')`,
       ),
@@ -342,6 +342,37 @@ const scenarios = {
         setTimeout(() => resolve({ opened, closedAgain: panel.hidden, focusKept: document.activeElement === b }), 100);
       }, 100));
     })()`);
+    // Journey: opened, audited, then the link of its first row to that episode.
+    report.journey = await app.evaluate(`(() => {
+      const b = document.querySelector('#journey-heading .disclosure');
+      if (!b) return 'no journey';
+      const panel = document.getElementById('journey-content');
+      const wasClosed = panel.hidden;
+      b.click();
+      return new Promise((resolve) => setTimeout(() => {
+        const table = panel.querySelector('table');
+        resolve({
+          wasClosed,
+          opened: !panel.hidden,
+          named: !!table.caption?.textContent,
+          columns: [...table.tHead.rows[0].cells].map((c) => c.scope).join(' '),
+          rowHeaders: [...table.tBodies[0].rows].every((r) => r.cells[0].tagName === 'TH' && r.cells[0].scope === 'row'),
+          isOverflowing: panel.scrollWidth > panel.clientWidth,
+        });
+      }, 100));
+    })()`);
+    if (report.journey !== "no journey") {
+      report.journeyAudit = JSON.parse(await app.evaluate(A11Y_AUDIT));
+      report.journeyLink = await app.evaluate(`(() => {
+        const opened = (n) => document.querySelector('#episode-' + n + ' .disclosure')?.getAttribute('aria-expanded') === 'true';
+        document.querySelector('#journey-content tbody .link').click();
+        return new Promise((resolve) => setTimeout(() => {
+          const result = { focus: document.activeElement?.id, opened: opened(1) };
+          document.querySelector('#journey-heading .disclosure').click();
+          resolve(result);
+        }, 100));
+      })()`);
+    }
     // Search: type a word of the latest episode title, check the filter, then Escape.
     report.search = await app.evaluate(`(() => {
       const input = document.getElementById('chronicle-search');
@@ -496,7 +527,7 @@ const scenarios = {
     if (versionsOpened) {
       await wait(200);
       report.versionsDialog = {
-        modal: await app.evaluate(`!!document.querySelector('.versions-dialog')?.matches(':modal')`),
+        modal: await app.evaluate(`!!document.querySelector('.versions-dialog[open]')?.matches(':modal')`),
         focus: await app.evaluate(`document.activeElement?.tagName`),
         audit: JSON.parse(await app.evaluate(A11Y_AUDIT)),
       };

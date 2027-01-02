@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadView } from "../src/core/chronicle";
 import { planCleanUp } from "../src/core/cleanup";
 import type { Io } from "../src/core/io";
+import { episodePlaytimeSec } from "../src/core/timeline";
 import { createKingdomCome2Module } from "../src/core/games/kingdomcome2";
 import { BACKUPS, GAME, gameFiles, save, SAVES, SCRIPTS, zip, type SaveFixture } from "./kingdomCome2Fixtures";
 import { filesIo, replaceAsCopied } from "./skyrimFixtures";
@@ -308,6 +309,8 @@ describe("Kingdom Come: Deliverance II", () => {
     const { io, game } = setUp({ ...copies, ...gameFiles() });
     const { episodes } = await loadView(io, game, "playline0");
     expect(episodes.map((e) => [e.id, e.isUnreadable])).toEqual([[`save001_${T0}`, undefined], [`save002_${T0 + DAY}`, true]]);
+    // The hours of the damaged one are an estimate: they keep its place, and give no duration.
+    expect(episodes.map(episodePlaytimeSec)).toEqual([3600, undefined]);
   });
 
   it("says that an objective is over when its last entry has no text", async () => {

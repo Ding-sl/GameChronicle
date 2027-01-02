@@ -47,7 +47,7 @@ Find the answers before writing the module. They decide everything else.
 | Where are the saves, and what are their files called? | The default folder, found from the user's home folder or through Steam, never written out in full. |
 | Does the game overwrite them? | If so, the story can only be told from the copies the app makes. |
 | What identifies a playthrough? | A character, a slot, a profile: one "partie" in the app. |
-| When was it saved, and after how much play? | Episodes are cut by play session. Without a playtime, a clock of the game that only moves forward will do. |
+| When was it saved, and after how much play? | Episodes are cut by play session. Without a playtime, a clock of the game that only moves forward will do. A playtime worked out for a save that cannot be read is marked `isPlaytimeEstimated`: it places the save, and is not shown as time played. |
 | What has the player done? | Dialogue, quest journal, or facts such as "quest completed": the matter of the story. |
 | Where are the names? | A save often holds numbers only; the names are in the game's archives, read on the player's PC. |
 

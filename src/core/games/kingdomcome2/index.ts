@@ -341,7 +341,7 @@ export function createKingdomCome2Module(
     const saves = found.map((save): SaveInfo => ({
       file: save.id,
       realTimeMs: save.realTimeMs,
-      playtimeSec: save.header?.playtimeSec ?? estimatedPlaytime(save, found),
+      ...(save.header ? { playtimeSec: save.header.playtimeSec } : { playtimeSec: estimatedPlaytime(save, found), isPlaytimeEstimated: true }),
       location: places.get(save.header?.locationKey ?? ""),
     }));
     const waiting = splitSessions(canonicalChain(saves)).filter((session) => session.some((s) => retry.has(s.file)));
