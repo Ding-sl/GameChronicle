@@ -13,6 +13,7 @@ import {
 import { diagnosticsReport, redact } from "../src/core/diagnosticsReport";
 import { AppError, type AppErrorInfo } from "../src/core/errors";
 import { SWITCH_ON } from "../src/core/gameSettings";
+import { readCache, writeCache } from "../src/core/games/cacheFile";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import type { GameModule } from "../src/core/types";
@@ -205,6 +206,15 @@ describe("game checks", () => {
     const recent = { ...CHARACTER, id: "recent", lastPlayedMs: 5 };
     await diagnose(testIo(), testGame({ listCharacters: async () => [CHARACTER, recent, CHARACTER], loadCharacter }));
     expect(loadCharacter.mock.calls.map((c) => c[1])).toEqual(["recent"]);
+  });
+
+  it("reads the saves, not what was kept of them", async () => {
+    const io = testIo();
+    await writeCache(io, "test-saves", "1", "kept");
+    const known = (access: Io) => readCache(access, "test-saves", "1", (content) => content);
+    let found: unknown = "not asked";
+    await diagnose(io, testGame({ loadCharacter: async (access) => ((found = await known(access)), testGame().loadCharacter(access, "")) }));
+    expect([await known(io), found]).toEqual(["kept", null]);
   });
 
   it("brings out the failures the app does without", async () => {

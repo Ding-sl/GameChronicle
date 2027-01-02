@@ -61,7 +61,7 @@ function setUp(files: Record<string, Uint8Array> = { ...saves(), ...gameFiles() 
 }
 const again = (io: Io) => createBaldursGate3Module(io, { gameDir: GAME }, "en");
 const episodesOf = async (io: Io, game = again(io)) => (await loadView(io, game, CAMPAIGN)).episodes;
-const CACHE = `A:\\cache\\baldurs-gate-3-stories-${CAMPAIGN}.json`;
+const CACHE = `A:\\cache\\baldurs-gate-3-stories-${CAMPAIGN}.read.json`;
 const hashes = async (io: Io) => (await episodesOf(io)).map((e) => [e.id, e.sourceHash]);
 
 describe("Baldur's Gate 3", () => {
@@ -527,7 +527,8 @@ describe("Baldur's Gate 3", () => {
       const { io } = setUp();
       const expected = await hashes(io);
       const whole = await io.readText(CACHE);
-      for (const [damaged, warned] of [["{", 1], [whole!.replace('"version":"1"', '"version":"0"'), 0]] as const) {
+      const others = [["{", 1], ['{"version":"1","content":{}}', 1], [whole!.replace('"stories":{', '"stories":{},"former":{'), 1], [whole!.replace('"version":"1"', '"version":"0"'), 0]] as const;
+      for (const [damaged, warned] of others) {
         await io.writeText(CACHE, damaged);
         const warnings: Warning[] = [];
         expect(await withWarnings((w) => warnings.push(w), () => hashes(io))).toEqual(expected);

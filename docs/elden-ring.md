@@ -166,8 +166,10 @@ the game may still be writing it.
 ### Cache
 
 Code: `fileCache.ts`. A file is 29 MB, whose checksums are all worked out, so
-`%APPDATA%\dev.local.gamechronicle\cache\elden-ring-saves.json` keeps what was read of the saves and of their
-copies: a file is only read again when its date or size changes. One with a character that is not understood
+`%APPDATA%\dev.local.gamechronicle\cache\elden-ring-saves.read.json` keeps what was read of the saves and of their
+copies: a file is only read again when its date or size changes, or the checksum of its list of characters, which
+comes after them: a copy that a power cut left empty has all the rest right. A damage elsewhere in a copy goes
+unseen, except by the diagnostics, which do without this cache. A file with a character that is not understood
 is left out, for a later version of the app to read. `FILE_VERSION` must be raised when `readSaveFile` gives
 something else; new bosses or graces in the tables make the cache again by themselves.
 

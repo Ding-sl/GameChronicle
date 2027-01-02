@@ -27,7 +27,7 @@ interface StoredStories {
   files: { path: string; version: string; header: string }[];
 }
 
-const cacheName = (campaignId: string) => `${BALDURS_GATE_3_ID}-stories-${campaignId}.json`;
+const cacheName = (campaignId: string) => `${BALDURS_GATE_3_ID}-stories-${campaignId}`;
 
 /** A list of values without doubles, and the place of each one in it. */
 function gather<T>(): { values: T[]; placeOf: (value: T) => number } {
@@ -45,9 +45,7 @@ function gather<T>(): { values: T[]; placeOf: (value: T) => number } {
   return { values, placeOf };
 }
 
-export async function readKeptStories(io: Io, campaignId: string): Promise<KeptStory[]> {
-  const stored = await readCache<StoredStories>(io, cacheName(campaignId), STORY_VERSION);
-  if (!stored) return [];
+function decode(stored: StoredStories): KeptStory[] {
   const stories = new Map(
     Object.entries(stored.stories).map(([header, { playtimeSec, clockSec, log, quests, flags }]): [string, SaveStory] => [
       header,
@@ -61,8 +59,15 @@ export async function readKeptStories(io: Io, campaignId: string): Promise<KeptS
       },
     ]),
   );
-  return stored.files.map(({ path, version, header }) => ({ path, version, story: stories.get(header)! }));
+  return stored.files.map(({ path, version, header }) => {
+    const story = stories.get(header);
+    if (!story) throw new Error("File without its story");
+    return { path, version, story };
+  });
 }
+
+export const readKeptStories = async (io: Io, campaignId: string): Promise<KeptStory[]> =>
+  (await readCache(io, cacheName(campaignId), STORY_VERSION, decode)) ?? [];
 
 export function writeKeptStories(io: Io, campaignId: string, kept: KeptStory[]): Promise<void> {
   const dialogues = gather<LoggedDialogue>();

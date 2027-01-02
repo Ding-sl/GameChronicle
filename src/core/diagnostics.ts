@@ -4,6 +4,7 @@
  */
 import { loadView } from "./chronicle";
 import { AppError, errorDetail, type ClaudeFailure } from "./errors";
+import { withoutCaches } from "./games/cacheFile";
 import { joinPath, type Io } from "./io";
 import type { Language, Localized } from "./language";
 import { isServer, writerName, type Writer } from "./services";
@@ -284,7 +285,7 @@ export async function runDiagnostics(io: Io, options: DiagnosticsOptions): Promi
     [APP_SECTION, () => checkApp(reader, games)],
     ...games
       .filter((game) => enabled.includes(game.id))
-      .map((game): [string, () => Promise<Section>] => [game.id, () => checkGame(reader, game, language)]),
+      .map((game): [string, () => Promise<Section>] => [game.id, () => checkGame(withoutCaches(reader), game, language)]),
   ];
   for (const [id, check] of sections) {
     signal?.throwIfAborted();

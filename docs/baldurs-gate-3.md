@@ -147,12 +147,13 @@ without it.
 ### Cache
 
 Code: `storyCache.ts`. Reading the story of a save takes about a tenth of a second, and a long campaign may have
-hundreds of them, so `%APPDATA%\dev.local.gamechronicle\cache\baldurs-gate-3-stories-<campaign>.json` keeps
+hundreds of them, so `%APPDATA%\dev.local.gamechronicle\cache\baldurs-gate-3-stories-<campaign>.read.json` keeps
 what was read: the log, the journal and the switches of each save and copy, each conversation, quest and
 switch written once for all. A story is taken from there when its file has the same date and size, and still
 starts the same: the start of a package has a checksum of what it holds. The description of each save is read
-every time. `STORY_VERSION` must be raised when `readStory` gives something else. A copy that gets damaged
-without its date changing is still told, from the cache.
+every time. `STORY_VERSION` must be raised when `readStory` gives something else. A copy whose
+story gets damaged without its date changing is still told, from the cache; the diagnostics do without it, and
+say so.
 
 ## Packages
 

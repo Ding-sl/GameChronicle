@@ -85,6 +85,8 @@ export interface FileSlot {
 export interface SaveFile {
   /** Number of the Steam account, as in the names of Steam's own files. */
   account: number;
+  /** Checksum of the list of characters, which is after them in the file. */
+  listDigest: string;
   slots: FileSlot[];
 }
 
@@ -254,6 +256,9 @@ async function readSlot(io: Io, path: string, slot: number, known: KnownStates):
   }
 }
 
+/** Enough to tell a file from another one, or from one that was never written down to its end. */
+export const readListDigest = async (io: Io, path: string): Promise<string> => toHex(await io.readBytes(path, MD5_SIZE, LIST_AT));
+
 /**
  * `fileSize` is the one its folder gives. Fails when the file is damaged, cut short, of another
  * kind, or replaced by the game meanwhile. A slot whose checksum is right and that is not understood
@@ -283,8 +288,7 @@ export async function readSaveFile(io: Io, path: string, fileSize: number, known
     }
     slots.push(found);
   }
-  const after = toHex(await io.readBytes(path, MD5_SIZE, LIST_AT));
-  check(after === list.digest, "changed while it was read");
+  check((await readListDigest(io, path)) === list.digest, "changed while it was read");
   // The lower half of the 64-bit Steam id is the number of the account.
-  return { account: view.getUint32(STEAM_ID_AT, true), slots };
+  return { account: view.getUint32(STEAM_ID_AT, true), listDigest: list.digest, slots };
 }

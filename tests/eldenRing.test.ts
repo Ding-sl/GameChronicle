@@ -18,7 +18,7 @@ const SAVES = "S:\\EldenRing";
 const ACCOUNT = `${SAVES}\\4294971538`;
 const OTHER_ACCOUNT = `${SAVES}\\5151`;
 const BACKUP = "B:\\backup";
-const CACHE = "A:\\cache\\elden-ring-saves.json";
+const CACHE = "A:\\cache\\elden-ring-saves.read.json";
 const STEAM_STATS = "C:\\Program Files (x86)\\Steam\\appcache\\stats\\UserGameStats_4242_1245620.bin";
 const STEAM_APPS = { "C:\\Program Files (x86)\\Steam\\steamapps\\libraryfolders.vdf": '"path" "C:\\\\Program Files (x86)\\\\Steam"' };
 
@@ -545,7 +545,11 @@ describe("what was read of the files, kept on disk", () => {
     await all.game.backup(all.io, "");
     const read = new Set<string>();
     const { readBytes } = all.io;
-    all.io.readBytes = async (path, ...range) => (read.add(path), readBytes(path, ...range));
+    // A checksum alone only tells that the file is still the same.
+    all.io.readBytes = async (path, maxBytes, offset) => {
+      if (maxBytes !== 16) read.add(path);
+      return readBytes(path, maxBytes, offset);
+    };
     const filesRead = () => [...read].filter((path) => /ER0000|backup.*sl2$/.test(path));
     /** What the app shows once started again, and the saves it read for that. */
     const restarted = async () => {
@@ -584,12 +588,23 @@ describe("what was read of the files, kept on disk", () => {
     const { io, restarted } = await played();
     const { shown } = await restarted();
     const whole = (await io.readText(CACHE))!;
-    for (const damaged of [whole.slice(0, -1), whole.replace(/"version":"1-[0-9a-f]+"/, '"version":"1-0"'), whole.replace('"version":"1-', '"version":"0-')]) {
+    for (const damaged of [whole.slice(0, -1), whole.replace(/"version":"1-[0-9a-f]+"/, '"version":"1-0"'), whole.replace('"version":"1-', '"version":"0-'), whole.replace('"content":', '"content":{},"former":')]) {
       expect(damaged).not.toBe(whole);
       await io.writeText(CACHE, damaged);
       expect(await restarted()).toMatchObject({ shown, read: { length: 3 } });
       expect(await io.readText(CACHE)).toBe(whole);
     }
+  });
+
+  it("does not hide a copy damaged without a new date: it is made again", async () => {
+    const { io, restarted, start } = await played();
+    const { shown } = await restarted();
+    const copy = [...io.files.keys()].filter((path) => /backup.*sl2$/.test(path)).sort().pop()!;
+    const whole = io.files.get(copy)!;
+    io.files.set(copy, new Uint8Array(whole.length));
+    expect(await start().backup(io, "")).toMatchObject({ copied: 1 });
+    expect(Buffer.compare(io.files.get(copy)!, whole)).toBe(0);
+    expect(await restarted()).toMatchObject({ shown });
   });
 
   it("leaves out a file with a character it does not understand, to read it again with the next version", async () => {
