@@ -600,7 +600,11 @@ export function ChronicleScreen({
           </div>
           <div className="actions">
             {isWriting ? null : isRunning ? (
-              <button className="danger" onClick={stop} disabled={isStopping}>{t.chronicle.stop}</button>
+              // aria-disabled rather than disabled: the button just pressed keeps the focus. The key: without it,
+              // React would turn this button into "Update", and pressing it twice would start one.
+              <button key="stop" className="danger" aria-disabled={isStopping} onClick={isStopping ? undefined : stop}>
+                {t.chronicle.stop}
+              </button>
             ) : (
               <>
                 {/* Never disabled, which would drop the focus when an update of the app's own
@@ -677,7 +681,7 @@ export function ChronicleScreen({
           <p aria-hidden="true">{status}</p>
           <p className="muted">{isCorrecting ? t.chronicle.writingHelpCorrection : t.chronicle.writingHelp}</p>
           {/* Focus moves here: the button the user pressed has just disappeared. */}
-          <button className="danger" onClick={stop} disabled={isStopping} autoFocus>
+          <button className="danger" aria-disabled={isStopping} onClick={isStopping ? undefined : stop} autoFocus>
             {isStopping ? t.chronicle.stoppingShort : t.chronicle.stop}
           </button>
         </article>

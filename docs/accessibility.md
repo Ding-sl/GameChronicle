@@ -44,10 +44,13 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   opens beside the app, which keeps its focus; a text says so beforehand.
 - **A button that works in place keeps focus** while it runs: `aria-disabled`, never
   `disabled` ("Lancer le diagnostic", "Tester la connexion", "Nettoyer les copies", the import and
-  export of a game's data). So do "Enregistrer" and "Annuler" in a game's settings while an import
+  export of a game's data, "Arrêter", the dialogs that delete or add a game). So do "Enregistrer" and "Annuler" in a game's settings while an import
   or a clean-up runs: a line above them gives the reason and describes both buttons. The dialogs that
   confirm an import or a clean-up do the same (`ConfirmActions.tsx`): an update may start while one is open,
-  and the reason is a live region of the dialog, as the page behind is out of reach.
+  and the reason is a live region of the dialog, as the page behind is out of reach. While it has the
+  focus, a button that waits is greyed by its colours and not by its opacity, which would take the focus
+  ring below 3:1. Once an update has stopped, "Arrêter" goes away: the focus goes to the chronicle's title,
+  or to "Fermer" in the bar of the app's own updates.
 - **Reading order**: the sidebar (search, "Sommaire", "Quêtes en cours") comes right
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents

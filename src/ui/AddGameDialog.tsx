@@ -47,6 +47,7 @@ function AddGameForm({ folder, input, onCancel, onConfirm }: FormProps) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isWorking) return;
     if (name.trim() === "") {
       setError(t.games.addNameMissing);
       input.current?.focus();
@@ -87,8 +88,11 @@ function AddGameForm({ folder, input, onCancel, onConfirm }: FormProps) {
       </div>
       {error && <p id={errorId} className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button type="submit" disabled={isWorking}>{t.games.addConfirm}</button>
-        <button type="button" className="ghost" onClick={onCancel} disabled={isWorking}>{t.common.cancel}</button>
+        {/* aria-disabled rather than disabled: the button just pressed keeps the focus while it works. */}
+        <button type="submit" aria-disabled={isWorking}>{t.games.addConfirm}</button>
+        <button type="button" className="ghost" aria-disabled={isWorking} onClick={isWorking ? undefined : onCancel}>
+          {t.common.cancel}
+        </button>
       </div>
     </form>
   );
