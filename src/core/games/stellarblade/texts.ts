@@ -25,8 +25,13 @@ export const INTERFACE = "StringTable_UI";
 const TABLES = new Set([LINES, QUESTS, DOCUMENTS, CHARACTERS, AREAS, INTERFACE]);
 
 export interface GameTexts {
-  /** Without the game's markup; undefined when it has none under that key. */
+  /**
+   * Without the game's markup, in English when it has no translation; undefined when there is none
+   * in English under that key: what an episode holds must not depend on the language.
+   */
   text(table: string, key: string): string | undefined;
+  /** The same in English, to compare two texts. */
+  english(table: string, key: string): string | undefined;
   keys(table: string): string[];
 }
 
@@ -38,17 +43,27 @@ export function plainText(text: string): string {
     .trim();
 }
 
-export async function loadGameTexts(io: Io, gameDir: string, language: Language): Promise<GameTexts> {
+async function readTables(io: Io, gameDir: string, language: Language): Promise<ReturnType<typeof readLocres>> {
   const path = `SB/Content/Localization/Game/${GAME_LOCALE[language]}/Game.locres`;
   const bytes = await readFromPaks(io, joinPath(gameDir, ...PAKS_DIR), path, FIRST_PAK);
   if (!bytes) throw new Error(`Stellar Blade texts not found for ${GAME_LOCALE[language]}`);
   const texts = readLocres(bytes, TABLES);
   for (const table of TABLES) if (!texts.has(table)) throw new Error(`Stellar Blade texts without ${table}`);
+  return texts;
+}
+
+export async function loadGameTexts(io: Io, gameDir: string, language: Language): Promise<GameTexts> {
+  const [english, translated] = await Promise.all(
+    [...new Set<Language>(["en", language])].map((each) => readTables(io, gameDir, each)),
+  );
+  const textIn = (texts: typeof english | undefined, table: string, key: string) =>
+    plainText(texts?.get(table)?.get(key) ?? "") || undefined;
   return {
-    text(table, key) {
-      const text = texts.get(table)?.get(key);
-      return (text && plainText(text)) || undefined;
+    text: (table, key) => {
+      const source = textIn(english, table, key);
+      return source && (textIn(translated, table, key) ?? source);
     },
-    keys: (table) => [...(texts.get(table)?.keys() ?? [])],
+    english: (table, key) => textIn(english, table, key),
+    keys: (table) => [...(english.get(table)?.keys() ?? [])],
   };
 }

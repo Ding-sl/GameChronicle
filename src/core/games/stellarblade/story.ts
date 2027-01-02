@@ -96,18 +96,20 @@ function bossItems(milestones: string[], texts: GameTexts): ProgressItem[] {
     .flatMap((key) => BOSS_NAME.exec(key)?.[1] ?? [])
     .sort((a, b) => b.length - a.length);
   const items: ProgressItem[] = [];
-  /** Where each one was beaten. */
+  /** Where each one was beaten, by its name in English: two may share one in another language. */
   const beaten = new Map<string, Set<string>>();
   for (const milestone of milestones) {
     const [, zone, enemy] = KILL.exec(milestone) ?? [];
     const boss = enemy && bosses.find((b) => enemy.startsWith(b));
-    const name = boss && texts.text(CHARACTERS, `Char_M_${boss}_Name`);
+    const nameKey = `Char_M_${boss}_Name`;
+    const source = boss && texts.english(CHARACTERS, nameKey);
     const id = `boss-${zone}-${enemy}`;
-    const zones = (name && beaten.get(name)) || new Set<string>();
+    const zones = (source && beaten.get(source)) || new Set<string>();
     // Two forms of a boss beaten in one place are one fight.
-    if (!name || zones.has(zone)) continue;
+    if (!source || zones.has(zone)) continue;
+    const name = texts.text(CHARACTERS, nameKey);
     items.push({ id, text: zones.size > 0 ? `Defeated ${name} again, elsewhere` : `Defeated the boss ${name}` });
-    beaten.set(name, zones.add(zone));
+    beaten.set(source, zones.add(zone));
   }
   return items;
 }

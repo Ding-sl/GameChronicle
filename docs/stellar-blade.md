@@ -171,7 +171,8 @@ A session without any of these dates leaves no trace: it is told with the next o
 - No count of the player's deaths was found in the save.
 - A scene stopped before its end is told up to its end.
 - A few speakers have no name in the game's texts: their lines are given to an unknown voice.
-- The game has a few texts in English only: they are left out in the other languages.
+- The game has a few texts in English only: they are given in English in the other languages. One without
+  an English text is not told, whatever the language: an episode must be the same in all of them.
 - Scenes are read from patch archives (`…_P.utoc`) first; the texts are not. The known versions have none.
 - From the command line, there is no Oodle decompression: the episodes are marked as unreadable.
 - A game update may change the save or archive formats; the readers then fail, and the episodes
