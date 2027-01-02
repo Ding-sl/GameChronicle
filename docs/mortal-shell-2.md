@@ -124,8 +124,8 @@ Someone the game has no shown name for is told under the internal, English name.
 - for a run that a New Game+ follows, that it reached its end. How the last fight and the ending
   went is not recorded, and the item says so. The saves that the last one adds too little to for an
   episode of its own have the item too;
-- for a New Game+ of which the run just before is not known, that part of what it holds may come
-  from an earlier run.
+- for a New Game+ of which the end of the run just before is not known, that part of what it holds
+  may come from an earlier run.
 
 Boss and story items use the tags kept from the earlier saves, like the dialogues (see below).
 
@@ -145,6 +145,10 @@ Boss and story items use the tags kept from the earlier saves, like the dialogue
   not told again; playtime and deaths are counted from the end of the run before. When no save of
   an earlier run is known, nothing is taken as kept, and the playtime of the first episode, which
   has that of the earlier runs, is not shown.
+- The run before may have gone on after its last save known, the game keeping only a few of them.
+  With more than 15 minutes of play between that save and the first one of the New Game+, the end
+  of the run is taken as not known: the first episode says that part of it, and of the deaths, may
+  come from the run before, and its playtime is not shown.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-WorldState_<slot>.sav`, `<seconds>` being
   the time written in the save. None is made of a file the game replaces meanwhile. A copy counts
   only if it holds that save: one cut short, damaged, or taken as the game was saving, is made
