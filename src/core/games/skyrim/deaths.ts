@@ -7,8 +7,9 @@
  * not enough: the player and actors never met may have it too.
  */
 import type { Death } from "../../types";
-import { changeForms, readVsval } from "./changeForms";
-import { formOfRefId, keyOf, type FormKey, type GameNames } from "./names";
+import { formOfRefId, keyOf, readVsval, type FormKey } from "../bethesda/forms";
+import { changeForms } from "./changeForms";
+import type { GameNames } from "./names";
 import { parseSaveTables } from "./saveFile";
 
 const CHANGE_FORM_ACTOR = 1;

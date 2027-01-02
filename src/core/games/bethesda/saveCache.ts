@@ -11,15 +11,15 @@ interface SaveCache<T> {
 }
 
 /**
- * What `read` finds in each save (`saveFile` -> .ess path), cached per character in the app
+ * What `read` finds in each save (`saveFile` -> its path), cached per character in the app
  * data since reading a save means decompressing about 10 MB. Saves it cannot read are left
  * out, with a warning.
  */
 export async function readCachedSaves<T>(
   io: Io,
   cacheName: string,
-  essPaths: Map<string, string>,
-  read: (bytes: Uint8Array) => Promise<T>,
+  savePaths: Map<string, string>,
+  read: (bytes: Uint8Array, file: string) => Promise<T>,
   failure: { area: WarningArea; message: string },
 ): Promise<Map<string, T>> {
   const cachePath = joinPath(io.dataDir, "cache", cacheName);
@@ -32,10 +32,10 @@ export async function readCachedSaves<T>(
   }
   const out = new Map<string, T>();
   let isChanged = false;
-  for (const [file, path] of essPaths) {
+  for (const [file, path] of savePaths) {
     if (!(file in cache.saves)) {
       try {
-        cache.saves[file] = await read(await io.readBytes(path));
+        cache.saves[file] = await read(await io.readBytes(path), file);
         isChanged = true;
       } catch (error) {
         warn(failure.area, failure.message, error, file);

@@ -24,9 +24,9 @@ import {
   type NameSources,
 } from "./names";
 import { nameQuests, readRawJournals } from "./quests";
-import { readCachedSaves } from "./saveCache";
 import { HEADER_READ_BYTES, parseSaveHeader, parseSaveName, type SaveName } from "./saveFile";
 import { warn } from "../../warnings";
+import { readCachedSaves } from "../bethesda/saveCache";
 import { copySave } from "../copySave";
 
 export interface SkyrimSettings {
