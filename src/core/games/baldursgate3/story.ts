@@ -253,7 +253,8 @@ const CUTS: ((entry: DialogueEntry) => DialogueEntry)[] = [
  * The entries of an episode, cut down until they fit in what the writing service reads: past
  * that length, the end of the session would be lost. The longest conversations go first; the
  * player's answers stay whole as long as that is enough. If nothing else is, the shortest
- * conversations, which tell the least, are left out.
+ * conversations, which tell the least, lose all their lines. They stay in the episode: which ones
+ * they are depends on the length of the texts, and an episode must be the same in every language.
  */
 export function fittingEntries(entries: DialogueEntry[], maxChars: number): DialogueEntry[] {
   const fitted = [...entries];
@@ -270,14 +271,13 @@ export function fittingEntries(entries: DialogueEntry[], maxChars: number): Dial
       if (size <= maxChars) size = sizeOf(fitted);
     }
   }
-  const kept = new Set(fitted);
   for (const { i } of longestFirst.reverse()) {
     if (size <= maxChars) break;
-    kept.delete(fitted[i]);
     size -= sizeOf([fitted[i]]);
-    if (size <= maxChars) size = sizeOf([...kept]);
+    fitted[i] = { ...fitted[i], lines: [] };
+    if (size <= maxChars) size = sizeOf(fitted);
   }
-  return [...kept];
+  return fitted;
 }
 
 /** The quests of the journal: neither the game's own counters, nor the story of a hero who is not the player's. */

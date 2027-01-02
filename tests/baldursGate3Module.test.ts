@@ -669,18 +669,26 @@ describe("a long episode of Baldur's Gate 3", () => {
     for (let max = 0; max < whole; max += 250) {
       const fitted = fittingEntries(entries, max);
       expect(formatTranscript(fitted, Infinity).length, `within ${max}`).toBeLessThanOrEqual(max);
-      expect(fitted.map((e) => entries.findIndex((x) => x.key === e.key))).toEqual([...fitted.map((e) => entries.findIndex((x) => x.key === e.key))].sort((x, y) => x - y));
+      // Which ones have no lines depends on the texts, hence on the language: the episode has them all.
+      expect(fitted.map((e) => e.key)).toEqual(entries.map((e) => e.key));
     }
-    expect(fittingEntries(entries, 1000).every((e) => e.lines.length > 4)).toBe(true);
+    const told = fittingEntries(entries, 1000).map((e) => e.lines.length);
+    expect(told.every((count) => count === 0 || count > 4)).toBe(true);
+    expect(told.some((count) => count > 0)).toBe(true);
+    expect(formatTranscript(fittingEntries(entries, 0), Infinity)).toBe("");
+    // Nor is the name of who spoke given alone.
+    expect(formatTranscript([entries[0], { ...entries[1], lines: [] }, entries[2]])).toBe(formatTranscript([entries[0], entries[2]]));
   });
 
-  it("leaves out of the episode what it has no room for, and keeps its end", async () => {
+  it("leaves out of the text what it has no room for, and keeps its end", async () => {
     const lines: TalkFixture["lines"] = [{ text: "t_lost", by: "n_ulf" }, { text: "t_find", by: "n_brynja", isPlayer: true }];
     const talks = Array.from({ length: 900 }, (_, i): TalkFixture => ({ ...talk, file: `T${i}`, at: i, lines: i % 2 ? lines : [...lines].reverse() }));
     const { io, game } = setUp({ [savePath("A")]: save({ ...first, talks: [...talks, { ...talk, file: "End", at: 950 }] }), ...gameFiles() });
     const [{ entries }] = await episodesOf(io, game);
-    expect(entries.length).toBeLessThan(901);
+    expect(entries.length).toBe(901);
+    expect(entries.filter((e) => e.lines.length === 0).length).toBeGreaterThan(0);
     expect(entries.at(-1)?.key).toBe("End.lsj:950:0");
+    expect(entries.at(-1)?.lines.length).toBeGreaterThan(0);
     expect(formatTranscript(entries)).not.toContain("transcript truncated");
   });
 });

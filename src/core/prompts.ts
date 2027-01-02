@@ -150,13 +150,15 @@ function entryHeader(entry: DialogueEntry, isNewPlace: boolean): string {
   return `${when ? `[${when}] ` : ""}${who}${hint ? ` [${hint}]` : ""}`;
 }
 
-/** One block per exchange, without the repetitions. */
+/** One block per exchange that has lines, without the repetitions. */
 function transcriptBlocks(entries: DialogueEntry[]): string[] {
   const blocks: string[] = [];
   let previousBody = "";
   let previousPlace: string | undefined;
   for (const entry of entries) {
     const body = entryBody(entry);
+    // A module leaves the lines out of what an episode has no room for.
+    if (!body) continue;
     if (body === previousBody) continue; // same line repeated (greetings, barks)
     previousBody = body;
     const isNewPlace = entry.location !== undefined && entry.location !== previousPlace;
