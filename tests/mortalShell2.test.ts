@@ -418,6 +418,25 @@ describe("Mortal Shell II module", () => {
       expect(await startOf({ ...saves, "WorldState_Backup_0_0.sav": after(600), "WorldState_Backup_0_2.sav": older })).toMatchObject({ isKnown: true, deaths: "1" });
     });
 
+    it("goes by the last time the New Game+ was begun, when it was given up to go on with the run before", async () => {
+      const givenUp = { ...NEW_GAME_PLUS, savedAtSec: FIRST.savedAtSec + HOUR, playtimeSec: FIRST.playtimeSec + 600, deaths: 5, memories: FIRST.memories };
+      const again = after(360);
+      const { io, game } = setup({ "WorldState_0.sav": again, "WorldState_Backup_0_0.sav": SECOND, "WorldState_Backup_0_1.sav": givenUp, "WorldState_Backup_0_2.sav": FIRST });
+      const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+      expect(episodePlaytimeSec(episodes[episodes.length - 1])).toBe(360);
+      const file = fileOf(again, "slot-0-ng1");
+      const texts = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.map((i) => i.text);
+      expect(texts).toContain("Deaths of the player since the start of this run: 1");
+      // Relived in the run before, after the New Game+ was given up.
+      expect(texts.join()).not.toMatch(/The Oath|is not known/);
+    });
+
+    it("does not take for its end a save made once the player had gone back to the run before", async () => {
+      const goneBack = { ...SECOND, savedAtSec: SECOND.savedAtSec + 5 * HOUR, playtimeSec: SECOND.playtimeSec + 300, deaths: 7 };
+      const saves = { "WorldState_0.sav": goneBack, "WorldState_Backup_0_0.sav": after(600), "WorldState_Backup_0_1.sav": SECOND };
+      expect(await startOf(saves)).toEqual({ isKnown: true, playtimeSec: 600, deaths: "1" });
+    });
+
     it("goes by the first save that leads to the last one", async () => {
       const saves = { "WorldState_0.sav": after(600, 3 * HOUR), "WorldState_Backup_0_0.sav": after(HOUR), "WorldState_Backup_0_1.sav": SECOND };
       expect(await startOf(saves)).toEqual({ isKnown: true, playtimeSec: 600, deaths: "1" });
@@ -596,6 +615,23 @@ describe("Mortal Shell II module", () => {
       };
       const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
       expect(episodes.map((e) => [e.isUnreadable, episodePlaytimeSec(e)])).toEqual([[true, undefined]]);
+    });
+
+    it("leaves it waiting too when that copy is not the last one, which the player gave up", async () => {
+      const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
+      const older = { ...SECOND, savedAtSec: SECOND.savedAtSec - 120, deaths: 4 };
+      const locked = { ...SECOND, savedAtSec: SECOND.savedAtSec - 60, playtimeSec: SECOND.playtimeSec + 360 };
+      const givenUp = { ...SECOND, playtimeSec: NEW_GAME_PLUS.playtimeSec + HOUR };
+      for (const save of [older, locked, givenUp]) io.files.set(copyOf(save), saveFile(save));
+      const readBytes = io.readBytes;
+      io.readBytes = async (path, ...range) => {
+        if (path === copyOf(locked)) throw new Error("locked");
+        return readBytes(path, ...range);
+      };
+      expect(buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable)).toEqual([true]);
+      io.readBytes = readBytes;
+      const [episode] = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+      expect([episode.isUnreadable, episodePlaytimeSec(episode)]).toEqual([undefined, NEW_GAME_PLUS.playtimeSec - locked.playtimeSec]);
     });
   });
 

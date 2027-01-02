@@ -134,10 +134,18 @@ function withWaitingSessions(infos: SaveInfo[], waiting: Set<string>): SaveInfo[
 export function readRun(parties: Partie[], partie: Partie): Run {
   const read = partie.saves.filter(isRead);
   const before = runBefore(parties, partie);
-  // Of the least playtime: a state the player came back from, by loading an older one, leads to none of the others.
-  const atStart = [...read].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0]?.save;
+  // A New Game+ given up to go on with the run before leads to none of the later states, nor does one
+  // the player came back from, by loading an older one: the start is, since then, of the least playtime.
+  const lastBeforeMs = before?.saves[before.saves.length - 1].savedAtMs ?? 0;
+  const sinceThen = read.filter((s) => s.savedAtMs > lastBeforeMs);
+  const start = [...(sinceThen.length > 0 ? sinceThen : read)].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0];
+  const atStart = start?.save;
   const startSec = atStart?.playtimeSec ?? 0;
-  const atEnd = before?.saves.filter(isRead).filter((s) => s.save.playtimeSec <= startSec).pop()?.save;
+  const end = before?.saves
+    .filter(isRead)
+    .filter((s) => start !== undefined && s.savedAtMs < start.savedAtMs && s.save.playtimeSec <= startSec)
+    .pop();
+  const atEnd = end?.save;
   const carried: Carried =
     atEnd && atStart
       ? {
@@ -150,8 +158,10 @@ export function readRun(parties: Partie[], partie: Partie): Run {
         }
       : NOTHING_CARRIED;
 
-  // What was kept is told by the end of the run before and the start of this one: both must be read.
-  const isStartWaiting = partie.saves[0].isWaiting || before?.saves[before.saves.length - 1].isWaiting;
+  // What was kept is told by the end of the run before and the start of this one: both must be read,
+  // and a later state of that run may be its end.
+  const mayBeEnd = before?.saves.slice(end ? before.saves.indexOf(end) : 0) ?? [];
+  const isStartWaiting = partie.saves[0].isWaiting || mayBeEnd.some((s) => s.isWaiting);
   const playedBefore = atEnd?.playtimeSec ?? 0;
   const infos = partie.saves.map((found): SaveInfo => {
     const playtimeSec = found.save?.playtimeSec ?? estimatedPlaytime(found, read);
