@@ -121,9 +121,28 @@ export interface BackupReport {
   backupDir: string;
 }
 
-/** A path or option of a game, editable in the settings screen; empty means default. */
+/** What `unneededCopies` finds for one character. */
+export interface UnneededCopies {
+  /** Files inside the folders of `backupFolders`; each may go without the others. */
+  files: string[];
+  /**
+   * The folder where the game keeps its own saves, in one of `resolveFolders`: the story is
+   * compared without them too, and none of `files` may be in it.
+   */
+  liveSavesDir: string;
+}
+
+/** Setting key every game module uses for its backup folder; its other folders are the game's own. */
+export const BACKUP_SETTING = "backupRoot";
+
+/** A folder or an option of a game, editable in the settings screen; empty means default. */
 export interface SettingField {
   key: string;
+  /**
+   * An option turned on or off, shown as a checkbox: its value is `SWITCH_ON` or `SWITCH_OFF`
+   * (gameSettings.ts). Absent: a folder, typed as text.
+   */
+  kind?: "switch";
   label: Localized;
   help: Localized;
   defaultValue: string;
@@ -143,8 +162,8 @@ export interface GameModule {
   coverage?: Coverage;
   settingFields: SettingField[];
   /**
-   * The folder in effect for each of `settingFields` (its key): the user's, the default or
-   * the one found automatically; null when that search found none. It may not exist.
+   * The folder in effect for each of `settingFields` (its key), switches aside: the user's, the
+   * default or the one found automatically; null when that search found none. It may not exist.
    */
   resolveFolders(io: Io): Promise<Record<string, string | null>>;
   /**
@@ -174,6 +193,16 @@ export interface GameModule {
    * nothing else in it. Offered for deletion with the game.
    */
   backupFolders(io: Io): Promise<string[]>;
+  /**
+   * The copies this character's story does without, for good: `backup` never makes them again,
+   * and no episode, quest, death nor place depends on them, whether the game still has its own
+   * saves or not. The core checks it before offering to remove them (cleanup.ts). Throws when
+   * the story cannot be compared. A save it cannot read, the game's own above all, is never one
+   * the game no longer has: it throws, or calls `warn()`, and all the copies then stay. The names
+   * of the copies must be known to `src-tauri/src/copies.rs`. Optional: without it, every copy
+   * is needed. `language`: as in `loadCharacter`, for games whose texts are needed to tell.
+   */
+  unneededCopies?(io: Io, characterId: string, language: Language): Promise<UnneededCopies>;
   /**
    * `language`: of the dialogue, for games whose texts come from the game in every
    * language rather than from the saves; the others ignore it.

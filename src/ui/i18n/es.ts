@@ -23,6 +23,7 @@ export const es: Messages = {
     confirm: "Detener y salir",
     stopping: "Deteniendo la actualización antes de salir…",
     afterImport: "Terminando la importación antes de salir…",
+    afterCleanUp: "Terminando la limpieza de las copias antes de salir…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -567,6 +568,30 @@ export const es: Messages = {
     autoUpdate: "Actualizar la crónica automáticamente",
     autoUpdateHelp:
       "El relato se escribe al abrir una crónica y al cerrar el juego. Si no, solo se escribe cuando pulsas «Actualizar». Las partidas guardadas se copian en ambos casos.",
+    held: "Hay una importación o una limpieza de las copias en curso: espera a que termine.",
+  },
+  backups: {
+    title: "Copias de las partidas guardadas",
+    size: (size) => `Las copias de las partidas guardadas de este juego ocupan ${size}.`,
+    none: "Ninguna copia por ahora: la primera se hace al abrir una crónica.",
+    help: "El relato se escribe a partir de estas copias. La limpieza busca las que ya no necesita y te pide tu acuerdo antes de retirarlas.",
+    clean: "Limpiar las copias",
+    checking: "Comprobando las copias… Puede tardar un minuto.",
+    allNeeded: "Nada que retirar: el relato de este juego necesita todas sus copias.",
+    nothing: "Nada que retirar: el relato necesita estas copias, o el juego aún conserva las partidas y se volverían a copiar.",
+    unchecked:
+      "No se retira nada: la aplicación no ha podido comprobar que el relato seguiría igual. El juego debe estar instalado y todas sus partidas guardadas deben poder leerse.",
+    someUnchecked: "Las copias de otras partidas no se han podido comprobar: se quedan donde están.",
+    confirmTitle: (game) => `¿Limpiar las copias de ${game}?`,
+    summary: (n, size) =>
+      `${count(n, `${n} archivo (${size}) que el relato no necesita irá`, `${n} archivos (${size}) que el relato no necesita irán`)} a la papelera. Los episodios, las misiones y los lugares siguen igual: la aplicación acaba de comprobarlo.`,
+    lost: "Estas partidas guardadas ya no se podrán devolver al juego.",
+    recycleBin: "El espacio solo se libera al vaciar la papelera de Windows.",
+    changed: "Las copias han cambiado mientras tanto y no se ha retirado nada: esto es lo que se puede retirar ahora.",
+    confirm: "Mover a la papelera",
+    working: "Comprobando de nuevo y moviendo a la papelera…",
+    done: (n, size) =>
+      `${count(n, `${n} archivo (${size}) movido`, `${n} archivos (${size}) movidos`)} a la papelera. Vacíala para liberar el espacio.`,
   },
   transfer: {
     title: "Copia de los datos",

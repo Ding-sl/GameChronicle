@@ -23,6 +23,7 @@ export const ptBR: Messages = {
     confirm: "Interromper e sair",
     stopping: "Interrompendo a atualização antes de sair…",
     afterImport: "Concluindo a importação antes de sair…",
+    afterCleanUp: "Concluindo a limpeza das cópias antes de sair…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -566,6 +567,30 @@ export const ptBR: Messages = {
     autoUpdate: "Atualizar a crônica automaticamente",
     autoUpdateHelp:
       "O relato é escrito ao abrir uma crônica e ao fechar o jogo. Caso contrário, só é escrito quando você clica em “Atualizar”. Os jogos salvos são copiados nos dois casos.",
+    held: "Há uma importação ou uma limpeza das cópias em andamento: espere que termine.",
+  },
+  backups: {
+    title: "Cópias dos jogos salvos",
+    size: (size) => `As cópias dos jogos salvos deste jogo ocupam ${size}.`,
+    none: "Nenhuma cópia por enquanto: a primeira é feita ao abrir uma crônica.",
+    help: "O relato é escrito a partir destas cópias. A limpeza procura as que ele não precisa mais e pede sua confirmação antes de removê-las.",
+    clean: "Limpar as cópias",
+    checking: "Verificando as cópias… Isso pode levar um minuto.",
+    allNeeded: "Nada a remover: o relato deste jogo precisa de todas as suas cópias.",
+    nothing: "Nada a remover: o relato precisa destas cópias, ou o jogo ainda tem os jogos salvos e eles seriam copiados de novo.",
+    unchecked:
+      "Nada é removido: o aplicativo não conseguiu verificar se o relato continuaria igual. O jogo precisa estar instalado e todos os seus jogos salvos precisam ser legíveis.",
+    someUnchecked: "As cópias de outras partidas não puderam ser verificadas: elas ficam onde estão.",
+    confirmTitle: (game) => `Limpar as cópias de ${game}?`,
+    summary: (n, size) =>
+      `${count(n, `${n} arquivo (${size}) de que o relato não precisa irá`, `${n} arquivos (${size}) de que o relato não precisa irão`)} para a lixeira. Os episódios, as missões e os lugares continuam iguais: o aplicativo acabou de verificar.`,
+    lost: "Estes jogos salvos não poderão mais ser devolvidos ao jogo.",
+    recycleBin: "O espaço só é liberado depois que a lixeira do Windows for esvaziada.",
+    changed: "As cópias mudaram nesse meio-tempo e nada foi removido: isto é o que pode ser removido agora.",
+    confirm: "Mover para a lixeira",
+    working: "Verificando de novo e movendo para a lixeira…",
+    done: (n, size) =>
+      `${count(n, `${n} arquivo (${size}) movido`, `${n} arquivos (${size}) movidos`)} para a lixeira. Esvazie-a para liberar o espaço.`,
   },
   transfer: {
     title: "Backup dos dados",

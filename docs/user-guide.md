@@ -26,7 +26,8 @@ by name or by last played. Choosing a game opens its page beside the list of the
 of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
-Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade),
+Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade,
+a survival or a story in The Long Dark),
 the last one chosen being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -65,7 +66,7 @@ its own screen, but its saves are copied all the same. A line above every screen
 | Ctrl+F | In a chronicle or the settings: goes to its search. |
 | Settings (menu) | App settings: languages, theme (Windows, light, dark), colours (gold, frost, forest, blood and ash), text size (50 to 150 %), games view (wide banners or table), icon size (32, 48 or 64 px), what the window's close button does (see below), writing service and its model (with "Test the connection"), and the diagnostics: "Run diagnostics" checks that the service answers, that the app's files can be read and that the latest playthrough of each enabled game is read in full. "Quick access", beside the settings (above them in a narrow window), leads to each section; Save and Cancel stay at the bottom of the window. "Search the settings", at the top, keeps only the settings whose title, explanation or choices have a word starting with each word typed, case and accents aside ("notif" finds "notification"); a section whose title matches stays whole, and the notifications, the writing service, the diagnostics and "About" count as one block each. A change made to a setting the search hides is kept and saved; when a field must be corrected before saving, the search is cleared so that it shows. |
 | About | At the bottom of the settings: the app's version, its licence, and links to the project's pages (new versions, reporting a problem, contributing). |
-| Game settings (icon) | On a game's hub tile, its page or its chronicle: whether that game's chronicles update automatically (off by default, see above), its folders (saves, backups), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). Save and Cancel stay at the bottom of the window. |
+| Game settings (icon) | On a game's hub tile, its page or its chronicle: whether that game's chronicles update automatically (off by default, see above), its folders (saves, backups), "Save copies": the space the copies of its saves take, and a button that removes those the story no longer needs (see [below](#cleaning-the-save-copies)), and "Data backup": export of the game's chronicles, notes and tasks to a JSON file, and import of such a file (replace, merge or skip the playthroughs already here; a safety copy of the current data is kept first). Save and Cancel stay at the bottom of the window. |
 | Open in File Explorer (icon) | On the hub: opens the game's install folder, when it exists on the PC. |
 | Enable / Disable (icons) | On the hub: move a game between Enabled and Available. A disabled game keeps all its data. |
 | Delete (icon) | On the hub: sends a game's chronicles, notes, tasks and caches (and, if ticked, its save copies) to the recycle bin after a confirmation that offers an export first. The game then waits in the "Removed" tab, where "Put back" makes it available again. |
@@ -93,6 +94,27 @@ from before your correction cancels it.
 To have the writing service correct the episode instead, add a note that says what is wrong:
 the next update rewrites the episode with it.
 
+### Cleaning the save copies
+
+The app writes the story from its own copies of your saves, which add up over the months. In a
+game's settings, "Save copies" says how much space they take. "Clean up the copies" looks for
+those the story no longer needs; this may take a minute. Nothing is removed on its own, nor
+without your agreement:
+
+- the app reads each playthrough with and without these copies, and proposes them only when no
+  episode, quest, death or place changes. The game must be installed and its saves readable,
+  otherwise the app says that it could not check and leaves everything in place;
+- a copy whose save is still in the game stays, since the app would copy it again;
+- the backup folder must be apart from the game's own folders, neither inside them nor around them:
+  otherwise nothing is removed;
+- a dialog says how many files would go and their size, then asks. The files go to the Windows
+  recycle bin: the space is freed once you empty it. Until then, they can be restored from there;
+- these copies can no longer be put back in the game: a save you want to keep to play from it
+  should be copied elsewhere first.
+
+Skyrim has the most to remove. Crimson Desert, Kingdom Come: Deliverance II and Star Wars Galactic
+Racer may have a little; the story of the other games needs all their copies.
+
 ### Keeping the app next to the clock
 
 The minimize button sends the app to the taskbar, as usual. To keep it out of the way while
@@ -106,7 +128,7 @@ under "Show hidden icons", the arrow next to the clock; it can be dragged out of
 | Click | Shows the window again. |
 | Open (menu) | Same. |
 | Update (menu) | Writes the chronicle of the game played last, as its own "Update" button does, once it has its first episode. |
-| Quit (menu) | Quits the app. During an update, the window comes back and asks first: quitting stops the update and restores the chronicle. During an import, the app quits once the import has ended. |
+| Quit (menu) | Quits the app. During an update, the window comes back and asks first: quitting stops the update and restores the chronicle. During an import, the app quits once the import has ended; the same goes for a clean-up of the save copies. |
 | Tooltip | What the app is writing, or what it last wrote. |
 
 Launching the app again while it runs only brings its window back.
@@ -160,6 +182,7 @@ never in the files below.
 | Kingdom Come backups | `%APPDATA%\dev.local.gamechronicle\backups\kingdom-come-2\playline<n>\` (default; see `backupRoot`) |
 | Mortal Shell II backups | `%APPDATA%\dev.local.gamechronicle\backups\mortal-shell-2\slot-<n>\` (default; see `backupRoot`) |
 | Stellar Blade backups | `%APPDATA%\dev.local.gamechronicle\backups\stellar-blade\run-<n>\` (default; see `backupRoot`) |
+| The Long Dark backups | `%APPDATA%\dev.local.gamechronicle\backups\the-long-dark\survival-<n>\` and `story-<n>\` (default; see `backupRoot`) |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -206,6 +229,12 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\AppData\\Local\\SB\\Saved\\SaveGames",
       "gameDir": "D:\\Games\\StellarBlade",
       "backupRoot": "D:\\Backups\\Stellar Blade"
+    },
+    "the-long-dark": {
+      "sendNotes": "on",
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\Hinterland\\TheLongDark",
+      "gameDir": "D:\\Games\\TheLongDark",
+      "backupRoot": "D:\\Backups\\The Long Dark"
     }
   }
 }
@@ -228,4 +257,7 @@ found through Steam or Windows. For Kingdom Come: Deliverance II, `saveDir` defa
 `%LOCALAPPDATA%\MortalShell2\Saved\SaveGames` and `gameDir` (the folder holding
 `MortalShell2.exe`) is found through Steam or Windows. For Stellar Blade, `saveDir` defaults to
 `%LOCALAPPDATA%\SB\Saved\SaveGames` and `gameDir` (the folder holding `SB.exe`) is found
-through Steam or Windows.
+through Steam or Windows. For The Long Dark, `saveDir` defaults to
+`%LOCALAPPDATA%\Hinterland\TheLongDark` and `gameDir` (the folder holding `tld.exe`) is found
+through Steam or Windows; `sendNotes`, `on` by default, sends the notes you type in the game's
+journal to the writing service with the rest of the request, and `off` keeps them on the PC.

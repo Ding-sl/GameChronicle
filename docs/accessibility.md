@@ -43,7 +43,9 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
 - **A link that leaves the app** ("À propos", the game request) is a button: the browser
   opens beside the app, which keeps its focus; a text says so beforehand.
 - **A button that works in place keeps focus** while it runs: `aria-disabled`, never
-  `disabled` ("Lancer le diagnostic", "Tester la connexion").
+  `disabled` ("Lancer le diagnostic", "Tester la connexion", "Nettoyer les copies", the import and
+  export of a game's data). So do "Enregistrer" and "Annuler" in a game's settings while an import
+  or a clean-up runs: a line above them gives the reason and describes both buttons.
 - **Reading order**: the sidebar (search, "Sommaire", "Quêtes en cours") comes right
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents
@@ -214,6 +216,9 @@ Done:
   count is also shown, `aria-hidden`, above the sections. A save refused for a field to
   correct clears the search, so that the field the error names can be reached. Checked by
   `npm run smoke -- settingssearch`.
+- Save copies, in a game's settings: the check and its result are announced (`role="status"`);
+  the confirmation is an alert dialog described by what goes and what is lost, focus on
+  "Annuler", then back to "Nettoyer les copies". Checked by `npm run smoke -- gamesettings`.
 - Character list: each button is named by the character alone (`aria-labelledby`), the
   level, place and last session are its description.
 

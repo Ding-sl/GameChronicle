@@ -9,7 +9,7 @@ import type { Language, Localized } from "./language";
 import { isServer, writerName, type Writer } from "./services";
 import { loadChronicle, loadConfig, loadDismissed, loadNotes, loadTodos } from "./store";
 import { storedCharacterIds } from "./transfer";
-import type { CharacterSummary, GameModule } from "./types";
+import { BACKUP_SETTING, type CharacterSummary, type GameModule } from "./types";
 import { withWarnings, type Warning, type WarningArea } from "./warnings";
 import { write } from "./writer";
 
@@ -60,9 +60,6 @@ export interface Section {
 const ok = (info: CheckInfo): Check => ({ status: "ok", info });
 const warning = (info: CheckInfo): Check => ({ status: "warning", info });
 const problem = (info: CheckInfo): Check => ({ status: "problem", info });
-
-/** Setting key every game module uses for its backup folder. */
-const BACKUP_SETTING = "backupRoot";
 
 /** The same access with every write left out, caches included. */
 export function readOnlyIo(io: Io): Io {
@@ -186,8 +183,8 @@ async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
 async function checkFolders(io: Io, game: GameModule): Promise<Check[]> {
   const folders = await game.resolveFolders(io);
   const checks: Check[] = [];
-  for (const { key, label } of game.settingFields) {
-    if (key === BACKUP_SETTING) continue;
+  for (const { key, label, kind } of game.settingFields) {
+    if (key === BACKUP_SETTING || kind === "switch") continue;
     const path = folders[key] ?? null;
     if (path && (await io.exists(path))) checks.push(ok({ code: "folderFound", key, label, path }));
     else checks.push(warning({ code: "folderMissing", key, label, path }));
