@@ -573,7 +573,7 @@ export const es: Messages = {
   backups: {
     title: "Copias de las partidas guardadas",
     size: (size) => `Las copias de las partidas guardadas de este juego ocupan ${size}.`,
-    none: "Ninguna copia por ahora: la primera se hace al abrir una crónica.",
+    none: "Ninguna copia por ahora: la primera se hace al abrir una crónica o al cerrar el juego.",
     help: "El relato se escribe a partir de estas copias. La limpieza busca las que ya no necesita y te pide tu acuerdo antes de retirarlas.",
     clean: "Limpiar las copias",
     checking: "Comprobando las copias… Puede tardar un minuto.",

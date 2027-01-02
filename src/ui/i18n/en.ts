@@ -567,7 +567,7 @@ export const en: Messages = {
   backups: {
     title: "Save copies",
     size: (size) => `The copies of this game's saves take up ${size}.`,
-    none: "No copy yet: the first one is made when a chronicle opens.",
+    none: "No copy yet: the first one is made when a chronicle opens, or when the game closes.",
     help: "The story is written from these copies. The clean-up looks for those it no longer needs, then asks you before removing them.",
     clean: "Clean up the copies",
     checking: "Checking the copies… This may take a minute.",

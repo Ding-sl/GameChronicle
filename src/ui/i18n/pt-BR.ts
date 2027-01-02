@@ -572,8 +572,8 @@ export const ptBR: Messages = {
   backups: {
     title: "Cópias dos jogos salvos",
     size: (size) => `As cópias dos jogos salvos deste jogo ocupam ${size}.`,
-    none: "Nenhuma cópia por enquanto: a primeira é feita ao abrir uma crônica.",
-    help: "O relato é escrito a partir destas cópias. A limpeza procura as que ele não precisa mais e pede sua confirmação antes de removê-las.",
+    none: "Nenhuma cópia por enquanto: a primeira é feita ao abrir uma crônica ou ao fechar o jogo.",
+    help: "O relato é escrito a partir destas cópias. A limpeza procura aquelas de que ele não precisa mais e pede sua confirmação antes de removê-las.",
     clean: "Limpar as cópias",
     checking: "Verificando as cópias… Isso pode levar um minuto.",
     allNeeded: "Nada a remover: o relato deste jogo precisa de todas as suas cópias.",
