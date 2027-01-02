@@ -54,6 +54,15 @@ describe("chronicleMarkdown", () => {
     expect(md.endsWith("\n")).toBe(true);
   });
 
+  it("gives the level at the end of an episode when the one at its start is not known", () => {
+    const { levelStart, ...unknownStart } = { ...episode(1, "Le début"), levelEnd: 12 };
+    const { levelEnd, ...unknown } = unknownStart;
+    const levelLine = (ep: EpisodeView) => /niveau.*?(?=[·_])/.exec(chronicleMarkdown(view([ep]), "Skyrim", MESSAGES.fr, "fr"))?.[0].trim();
+    expect(levelLine({ ...unknownStart, levelStart })).toBe("niveau 1 → 12");
+    expect(levelLine(unknownStart)).toBe(`niveau ${levelEnd}`);
+    expect(levelLine(unknown)).toBeUndefined();
+  });
+
   it("puts the episodes under their chapters once there are two", () => {
     const episodes = Array.from({ length: 11 }, (_, i) => episode(i + 1, `E${i + 1}`));
     const chronicle = {

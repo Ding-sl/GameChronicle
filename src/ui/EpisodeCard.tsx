@@ -148,7 +148,7 @@ export function EpisodeCard({
       <p className="muted meta">
         {formatDate(ep.endRealMs, language)}
         {playtimeSec !== undefined && ` · ${t.episode.playtime(formatDuration(playtimeSec, t))}`}
-        {ep.levelStart !== undefined && ep.levelEnd !== undefined && ` · ${t.episode.levels(ep.levelStart, ep.levelEnd)}`}
+        {ep.levelEnd !== undefined && ` · ${t.episode.levels(ep.levelStart ?? ep.levelEnd, ep.levelEnd)}`}
         {/* Places without a name are left out; an episode may have none. */}
         {ep.locations.length > 0 && (
           <>
