@@ -566,8 +566,8 @@ describe("timeline", () => {
   });
 
   it("tells apart the underground areas that share a map, without giving away the one that opens later", async () => {
-    const wells = [1207031, 1202032, 1202033, 1202034, 1202001, 1202011, 1202012, 1202013, 1208000, 1201001, 1201000];
-    const city = [1207021, 1202000, 1209000];
+    const wells = [1207031, 1202032, 1202033, 1202034, 1202001, 1202011, 1202012, 1202013, 1201001, 1201000];
+    const city = [1207021, 1202000];
     const { ids, episodes } = await played([
       // Nobody knows where 1202005 is.
       [T0, { ...NEW_HERO, regions: [...wells, 1202005], map: [12, 2, 0] }],

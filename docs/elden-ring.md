@@ -171,7 +171,8 @@ the game may still be writing it.
 - each boss beaten, with its place, and how many there were at once;
 - each area entered, with its rank in the journey: several regions of the save make one area. Three
   underground maps cover two areas, one open much later than the other: there, the number of the region
-  tells which one it is, as compared with the Sites of Grace and the bosses of the same characters;
+  tells which one it is, checked against the Sites of Grace and the bosses the game's parameters give
+  each region, and against real saves;
 - each Site of Grace found;
 - each weapon, shield, talisman, spirit ashes, map, Great Rune and key item, in the order obtained.
   Affinities of weapons, and upgrades of weapons and spirit ashes, are left out: an upgraded one is
