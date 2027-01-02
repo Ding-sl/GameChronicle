@@ -89,6 +89,14 @@ export const BALDURS_GATE_3_COVERAGE: Coverage = {
       "pt-BR": "Os textos do jogo são lidos em inglês ou no idioma instalado com o jogo",
     },
     {
+      fr: "Le jeu en coopération n'a pas été essayé : les réponses des autres joueurs peuvent être attribuées à un personnage sans nom, et leur héros pris pour le tien",
+      en: "Co-op was not tried: the other players' answers may be given to a character without a name, and their hero taken for yours",
+      "zh-CN": "未测试合作模式：其他玩家的回答可能会归于一个无名人物，他们的主角也可能被当成你的主角",
+      ru: "Совместная игра не проверялась: ответы других игроков могут быть приписаны персонажу без имени, а их герой — принят за твоего",
+      es: "El modo cooperativo no se ha probado: las respuestas de los demás jugadores pueden atribuirse a un personaje sin nombre, y su héroe tomarse por el tuyo",
+      "pt-BR": "O modo cooperativo não foi testado: as respostas dos outros jogadores podem ser atribuídas a um personagem sem nome, e o herói deles ser tomado pelo seu",
+    },
+    {
       fr: "Seule la version Steam a été essayée, avec des sauvegardes des premières versions du jeu : celles des versions récentes et du mode Honneur restent à vérifier. L'accès anticipé n'est pas pris en charge",
       en: "Only the Steam version was tried, with saves of the game's first versions: those of recent versions and of Honour mode are still to be checked. Early access is not supported",
       "zh-CN": "仅测试过 Steam 版本，使用的是游戏最初几个版本的存档：近期版本和荣誉模式的存档尚待验证。不支持抢先体验版",

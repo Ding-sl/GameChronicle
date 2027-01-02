@@ -22,4 +22,5 @@
 - Une partie par campagne commencée dans le jeu, mode Honneur compris
 - Seules les sauvegardes utiles au récit sont copiées ; ce qui précède la plus ancienne qui reste tient dans le premier épisode, d'après le journal et les cent dernières conversations
 - Les textes du jeu sont lus en anglais ou dans la langue installée avec le jeu
+- Le jeu en coopération n'a pas été essayé : les réponses des autres joueurs peuvent être attribuées à un personnage sans nom, et leur héros pris pour le tien
 - Seule la version Steam a été essayée, avec des sauvegardes des premières versions du jeu : celles des versions récentes et du mode Honneur restent à vérifier. L'accès anticipé n'est pas pris en charge
