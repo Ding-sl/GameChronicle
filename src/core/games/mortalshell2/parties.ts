@@ -11,6 +11,11 @@ import type { MortalShellSave } from "./saveFile";
 const MIN_LOST_PLAYTIME_SEC = 3600;
 /** Longer than this after the last state read, the next one is taken for another session. */
 const MAX_SAVE_GAP_SEC = 2 * 3600;
+/**
+ * The ending and the first steps of a New Game+ take less. Above it, the run before may have gone on
+ * after its last state read, and what it did then cannot be told from what the New Game+ did.
+ */
+const MAX_UNSEEN_END_SEC = 15 * 60;
 
 /** A state of a slot, live or backed up. */
 export interface FoundSave {
@@ -91,7 +96,7 @@ export interface Run {
    */
   storyTags: Map<string, string[]>;
   carried: Carried;
-  /** A New Game+ of which the run just before is not known: what it kept cannot be told apart. */
+  /** A New Game+ of which the end of the run just before is not known: what it kept cannot be told apart. */
   isStartUnknown: boolean;
   /** A New Game+ whose playtime also has that of the runs before, when their end cannot be read. */
   isPlaytimeStartUnknown: boolean;
@@ -129,8 +134,21 @@ function withWaitingSessions(infos: SaveInfo[], waiting: Set<string>): SaveInfo[
 export function readRun(parties: Partie[], partie: Partie): Run {
   const read = partie.saves.filter(isRead);
   const before = runBefore(parties, partie);
-  const atEnd = before?.saves.filter(isRead).pop()?.save;
-  const atStart = read[0]?.save;
+  /** The newest state, but for those that will never be read. */
+  const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
+  // A New Game+ given up to go on with the run before leads to none of the later states, nor does one
+  // the player came back from, by loading an older one: the start is, since then, of the least playtime.
+  const lastMs = (last ?? partie.saves[0]).savedAtMs;
+  const lastBeforeMs = before?.saves.filter((s) => s.savedAtMs < lastMs).pop()?.savedAtMs ?? 0;
+  const sinceThen = read.filter((s) => s.savedAtMs > lastBeforeMs);
+  const start = [...(sinceThen.length > 0 ? sinceThen : read)].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0];
+  const atStart = start?.save;
+  const startSec = atStart?.playtimeSec ?? 0;
+  const end = before?.saves
+    .filter(isRead)
+    .filter((s) => start !== undefined && s.savedAtMs < start.savedAtMs && s.save.playtimeSec <= startSec)
+    .pop();
+  const atEnd = end?.save;
   const carried: Carried =
     atEnd && atStart
       ? {
@@ -143,8 +161,14 @@ export function readRun(parties: Partie[], partie: Partie): Run {
         }
       : NOTHING_CARRIED;
 
-  // What was kept is told by the end of the run before and the start of this one: both must be read.
-  const isStartWaiting = partie.saves[0].isWaiting || before?.saves[before.saves.length - 1].isWaiting;
+  // What was kept is told by the end of the run before and the start of this one: both must be read,
+  // and a later state of that run may be its end, unless it is from after that start.
+  const mayBeEnd = (before?.saves.slice(end ? before.saves.indexOf(end) : 0) ?? []).filter(
+    (s) => start !== undefined && s.savedAtMs < start.savedAtMs,
+  );
+  // The first state since then, read or not: without it, a later one is taken for the start.
+  const firstSince = partie.saves.find((s) => s.savedAtMs > lastBeforeMs) ?? partie.saves[0];
+  const isStartWaiting = firstSince.isWaiting || mayBeEnd.some((s) => s.isWaiting);
   const playedBefore = atEnd?.playtimeSec ?? 0;
   const infos = partie.saves.map((found): SaveInfo => {
     const playtimeSec = found.save?.playtimeSec ?? estimatedPlaytime(found, read);
@@ -167,8 +191,8 @@ export function readRun(parties: Partie[], partie: Partie): Run {
     storyTags.set(file, known);
   }
 
-  const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
-  const isStartUnknown = partie.cycle > 0 && before?.cycle !== partie.cycle - 1;
+  const isEndUnseen = atEnd === undefined || startSec - atEnd.playtimeSec > MAX_UNSEEN_END_SEC;
+  const isStartUnknown = partie.cycle > 0 && (before?.cycle !== partie.cycle - 1 || isEndUnseen);
   const isFinished = parties.some((p) => isSameGame(p, partie) && p.cycle > partie.cycle);
   return {
     infos: withWaitingSessions(infos, new Set(partie.saves.filter((s) => s.isWaiting).map(saveId))),
@@ -176,7 +200,7 @@ export function readRun(parties: Partie[], partie: Partie): Run {
     storyTags,
     carried,
     isStartUnknown,
-    isPlaytimeStartUnknown: isStartUnknown || (before !== undefined && !before.saves[before.saves.length - 1].save),
+    isPlaytimeStartUnknown: isStartUnknown || mayBeEnd.some((s) => !s.save),
     ...(isFinished && last?.save ? { finishedAt: saveId(last) } : {}),
   };
 }
