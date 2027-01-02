@@ -435,6 +435,46 @@ fn is_on_a_share(target: &Path) -> bool {
         if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
 }
 
+/// As many links as Windows follows in one path.
+const MAX_LINKS: usize = 63;
+
+/// A path without its `.` and `..`, taken from its text alone, as Windows does before it opens one.
+fn without_dots(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut plain, part| {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                plain.pop();
+            }
+            _ => plain.push(part),
+        }
+        plain
+    })
+}
+
+/// Whether following `path` leads to a share: each link, from the drive on, is read before it is
+/// followed, as `is_network_path` explains. `read_link`: the target of a link, none for the rest.
+fn leads_to_a_share(path: &Path, read_link: impl Fn(&Path) -> Option<PathBuf>) -> bool {
+    let mut path = without_dots(path);
+    for _ in 0..MAX_LINKS {
+        if is_on_a_share(&path) {
+            return true;
+        }
+        let mut from_drive: Vec<&Path> = path.ancestors().collect();
+        from_drive.reverse();
+        let Some((link, target)) = from_drive.into_iter().find_map(|part| Some((part, read_link(part)?))) else {
+            return false;
+        };
+        let rest = path.strip_prefix(link).unwrap_or(Path::new(""));
+        path = without_dots(&link.parent().unwrap_or(link).join(target).join(rest));
+    }
+    false // a loop: Windows fails to follow it
+}
+
+fn is_share_behind_links(path: &Path) -> bool {
+    leads_to_a_share(path, |part| fs::read_link(part).ok())
+}
+
 /// A canonical path without the `\\?\` prefix the shell does not take; none on another machine.
 fn without_prefix(canonical: PathBuf) -> Option<PathBuf> {
     let text = canonical.to_string_lossy();
@@ -448,7 +488,7 @@ fn without_prefix(canonical: PathBuf) -> Option<PathBuf> {
 /// Canonical form of an existing path, as `without_prefix` gives it.
 fn plain_canonical(path: &Path) -> Result<PathBuf, String> {
     let refused = || "network paths are refused".to_string();
-    if is_network_path(path) {
+    if is_network_path(path) || is_share_behind_links(path) {
         return Err(refused());
     }
     without_prefix(fs::canonicalize(path).map_err(err)?).ok_or_else(refused)
@@ -563,6 +603,9 @@ fn not_located(e: std::io::Error) -> String {
 
 /// Where a folder or file of a game really is; none when it is not there, or on another machine.
 fn place_of(path: &Path) -> Result<Option<PathBuf>, String> {
+    if is_share_behind_links(path) {
+        return Ok(None);
+    }
     match fs::canonicalize(path) {
         Ok(canonical) => Ok(without_prefix(canonical)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -585,9 +628,6 @@ fn add_linked_places(folder: &Path, places: &mut Vec<PathBuf>) -> Result<(), Str
             let kind = entry.file_type().map_err(not_located)?;
             // Junctions included.
             if kind.is_symlink() {
-                if fs::read_link(entry.path()).is_ok_and(|target| is_on_a_share(&target)) {
-                    continue;
-                }
                 if let Some(real) = place_of(&entry.path())?.filter(|real| !places.contains(real)) {
                     pending.push(real.clone());
                     places.push(real);
@@ -806,6 +846,35 @@ mod trash_tests {
         // Not there, on another machine, or not a folder: nothing of this PC is in it.
         let elsewhere = with(serde_json::json!({ "documentsDir": base.join("gone").to_string_lossy(), "gameDir": r"\\server\share", "option": "yes" }), &[]);
         assert!(elsewhere.may_trash(&copy));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sees_a_share_behind_links_without_looking_at_it() {
+        let links = HashMap::from([
+            (r"C:\Games\far", r"\\server\share"),
+            (r"C:\Games\verbatim", r"\\?\UNC\server\share"),
+            (r"C:\Games\chain", r"D:\near"),
+            (r"D:\near", r"..\Games\far"),
+            (r"D:\Games", r"C:\Games"),
+            (r"C:\Games\local", r"D:\Saves"),
+            (r"C:\Games\volume", r"\\?\Volume{0a1b2c3d-0000-0000-0000-000000000000}\"),
+            (r"C:\Games\loop", r"C:\Games\loop"),
+        ]);
+        let leads = |path: &str| {
+            leads_to_a_share(Path::new(path), |part| {
+                assert!(!is_on_a_share(part), "looked at {}", part.display());
+                let is_past_a_share = part.parent().is_some_and(|dir| dir.ancestors().any(|dir| dir.ends_with("far") || dir.ends_with("verbatim")));
+                assert!(!is_past_a_share, "followed {}", part.display());
+                links.get(part.to_str().unwrap()).map(PathBuf::from)
+            })
+        };
+        for path in [r"C:\Games\far", r"C:\Games\far\Saves\slot1", r"C:\Games\verbatim\Saves", r"C:\Games\chain\Saves", r"D:\Games\far", r"\\server\share\Saves"] {
+            assert!(leads(path), "{path}");
+        }
+        for path in [r"C:\Games", r"C:\Games\local\slot1", r"C:\Games\volume\Saves", r"C:\Games\loop\Saves", r"C:\Games\far\..\Saves", r"C:\"] {
+            assert!(!leads(path), "{path}");
+        }
     }
 
     #[cfg(windows)]

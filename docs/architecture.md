@@ -339,6 +339,8 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
    and hold no save, are not searched. When one of these places cannot be located, unless it is
    simply not there, nothing goes. All this also holds for the folders of copies that go with a
    deleted game.
+   Each link is read before it is followed: one that leads to a share of another machine, by
+   itself or through others, is left alone without contacting that machine.
 
 Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
 
