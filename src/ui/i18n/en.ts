@@ -23,6 +23,7 @@ export const en: Messages = {
     confirm: "Stop and quit",
     stopping: "Stopping the update before quitting…",
     afterImport: "Finishing the import before quitting…",
+    afterCleanUp: "Finishing the clean-up of the copies before quitting…",
   },
   background: {
     about: (game, text) => `${game}: ${text}`,
@@ -545,6 +546,30 @@ export const en: Messages = {
     autoUpdate: "Update the chronicle automatically",
     autoUpdateHelp:
       "The story is written when a chronicle opens and when the game closes. Otherwise it is written only when you press “Update”. The saves are backed up either way.",
+    held: "An import or a clean-up of the copies is in progress: wait for it to finish.",
+  },
+  backups: {
+    title: "Save copies",
+    size: (size) => `The copies of this game's saves take up ${size}.`,
+    none: "No copy yet: the first one is made when a chronicle opens.",
+    help: "The story is written from these copies. The clean-up looks for those it no longer needs, then asks you before removing them.",
+    clean: "Clean up the copies",
+    checking: "Checking the copies… This may take a minute.",
+    allNeeded: "Nothing to remove: this game's story needs all its copies.",
+    nothing: "Nothing to remove: the story needs these copies, or the game still has the saves and they would be copied again.",
+    unchecked:
+      "Nothing is removed: the app could not check that the story would stay the same. The game must be installed and all its saves readable.",
+    someUnchecked: "The copies of other playthroughs could not be checked: they stay in place.",
+    confirmTitle: (game) => `Clean up the copies of ${game}?`,
+    summary: (n, size) =>
+      `${count(n, `${n} file (${size}) the story does not need will go`, `${n} files (${size}) the story does not need will go`)} to the recycle bin. The episodes, quests and places stay the same: the app has just checked it.`,
+    lost: "These saves can no longer be put back in the game.",
+    recycleBin: "The space is only freed once the Windows recycle bin is emptied.",
+    changed: "The copies changed in the meantime and nothing was removed: here is what can be removed now.",
+    confirm: "Move to the recycle bin",
+    working: "Checking again, then moving to the recycle bin…",
+    done: (n, size) =>
+      `${count(n, `${n} file (${size}) moved`, `${n} files (${size}) moved`)} to the recycle bin. Empty it to free the space.`,
   },
   transfer: {
     title: "Data backup",

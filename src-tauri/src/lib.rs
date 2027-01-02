@@ -2,6 +2,7 @@
 
 mod calls;
 mod claude;
+mod copies;
 mod links;
 mod notifications;
 mod server;
@@ -9,6 +10,7 @@ mod tray;
 mod vault;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -426,18 +428,70 @@ fn is_network_path(path: &Path) -> bool {
         if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
 }
 
-/// Canonical form of an existing path, without the `\\?\` prefix the shell does not take.
-fn plain_canonical(path: &Path) -> Result<PathBuf, String> {
-    if is_network_path(path) {
-        return Err("network paths are refused".into());
+/// Whether a link's target is a share of another machine. A volume without a letter, which
+/// `is_network_path` would refuse too, is on this one.
+fn is_on_a_share(target: &Path) -> bool {
+    matches!(target.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+}
+
+/// As many links as Windows follows in one path.
+const MAX_LINKS: usize = 63;
+
+/// A path without its `.` and `..`, taken from its text alone, as Windows does before it opens one.
+fn without_dots(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut plain, part| {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                plain.pop();
+            }
+            _ => plain.push(part),
+        }
+        plain
+    })
+}
+
+/// Whether following `path` leads to a share: each link, from the drive on, is read before it is
+/// followed, as `is_network_path` explains. `read_link`: the target of a link, none for the rest.
+fn leads_to_a_share(path: &Path, read_link: impl Fn(&Path) -> Option<PathBuf>) -> bool {
+    let mut path = without_dots(path);
+    for _ in 0..MAX_LINKS {
+        if is_on_a_share(&path) {
+            return true;
+        }
+        let mut from_drive: Vec<&Path> = path.ancestors().collect();
+        from_drive.reverse();
+        let Some((link, target)) = from_drive.into_iter().find_map(|part| Some((part, read_link(part)?))) else {
+            return false;
+        };
+        let rest = path.strip_prefix(link).unwrap_or(Path::new(""));
+        path = without_dots(&link.parent().unwrap_or(link).join(target).join(rest));
     }
-    let canonical = fs::canonicalize(path).map_err(err)?;
+    false // a loop: Windows fails to follow it
+}
+
+fn is_share_behind_links(path: &Path) -> bool {
+    leads_to_a_share(path, |part| fs::read_link(part).ok())
+}
+
+/// A canonical path without the `\\?\` prefix the shell does not take; none on another machine.
+fn without_prefix(canonical: PathBuf) -> Option<PathBuf> {
     let text = canonical.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.starts_with(r"UNC\") => Err("network paths are refused".into()),
-        Some(rest) => Ok(PathBuf::from(rest)),
-        None => Ok(canonical),
+        Some(rest) if rest.starts_with(r"UNC\") => None,
+        Some(rest) => Some(PathBuf::from(rest)),
+        None => Some(canonical),
     }
+}
+
+/// Canonical form of an existing path, as `without_prefix` gives it.
+fn plain_canonical(path: &Path) -> Result<PathBuf, String> {
+    let refused = || "network paths are refused".to_string();
+    if is_network_path(path) || is_share_behind_links(path) {
+        return Err(refused());
+    }
+    without_prefix(fs::canonicalize(path).map_err(err)?).ok_or_else(refused)
 }
 
 /// Where a path that may not exist yet really is: the canonical form of its closest
@@ -464,7 +518,7 @@ fn real_location(path: &Path) -> Result<PathBuf, String> {
 /// machine maybe, is not even looked at; then as they really are, against `..` and links.
 /// A backup folder that is a whole drive is ignored: games would be in it.
 fn check_writable(path: &Path, app_data: &Path) -> Result<(), String> {
-    let mut roots = backup_roots(app_data);
+    let mut roots: Vec<PathBuf> = backup_roots(app_data).into_iter().map(|(_, root)| root).collect();
     roots.push(app_data.to_path_buf());
     let is_inside = |root: &PathBuf| {
         path.is_absolute()
@@ -483,8 +537,11 @@ fn check_writable(path: &Path, app_data: &Path) -> Result<(), String> {
     ))
 }
 
-/// The backup folders the user set for each game in config.json (`backupRoot`).
-fn backup_roots(app_data: &Path) -> Vec<PathBuf> {
+/// Setting of every game for the folder of its save copies; its others name folders of the game.
+const BACKUP_SETTING: &str = "backupRoot";
+
+/// The games' settings the user filled in, from config.json: game's id, key, value.
+fn game_settings(app_data: &Path) -> Vec<(String, String, String)> {
     let Ok(text) = fs::read_to_string(app_data.join("config.json")) else {
         return Vec::new();
     };
@@ -495,28 +552,184 @@ fn backup_roots(app_data: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     games
-        .values()
-        .filter_map(|settings| settings.get("backupRoot")?.as_str())
-        .map(str::trim)
-        .filter(|root| !root.is_empty())
-        .map(PathBuf::from)
+        .iter()
+        .filter_map(|(game, settings)| Some((game, settings.as_object()?)))
+        .flat_map(|(game, settings)| {
+            settings.iter().filter_map(move |(key, value)| Some((game.clone(), key.clone(), value.as_str()?.trim().to_string())))
+        })
+        .filter(|(_, _, value)| !value.is_empty())
         .collect()
 }
 
-/// What may go to the recycle bin: inside the app's data folder (a folder, or a file in a
-/// subfolder, never config.json and its neighbours), or a folder directly inside a backup
-/// folder the user set in config.json. A backup folder that is a drive root or holds the
-/// app's data folder is ignored. Paths are canonical.
-fn may_trash(path: &Path, app_data: &Path, backup_roots: &[PathBuf]) -> bool {
-    let in_app_data = path.starts_with(app_data)
-        && path != app_data
-        && (path.is_dir() || path.parent() != Some(app_data));
-    let is_usable_root = |root: &PathBuf| root.parent().is_some() && !app_data.starts_with(root);
-    let in_backup_root = path.is_dir()
-        && path
-            .parent()
-            .is_some_and(|parent| backup_roots.iter().any(|root| root == parent && is_usable_root(root)));
-    in_app_data || in_backup_root
+/// The backup folders the user set in config.json, each with its game's id.
+fn backup_roots(app_data: &Path) -> Vec<(String, PathBuf)> {
+    game_settings(app_data)
+        .into_iter()
+        .filter(|(_, key, _)| key == BACKUP_SETTING)
+        .map(|(game, _, root)| (game, PathBuf::from(root)))
+        .collect()
+}
+
+/// Settings of the games' install folders. They may hold hundreds of thousands of files, and none
+/// of the saves: links are not looked for in them. Those of a setting unknown here are.
+const INSTALL_SETTINGS: [&str; 2] = ["gameDir", "gameDataDir"];
+
+/// Where the games' own files really are, links followed: the folders of config.json and
+/// `resolved`, which the page gives for the default ones, by setting; then all that a link inside
+/// them leads to, as a profile's or an account's folder may be one. What is not there, or on another
+/// machine, holds none of this PC's files; fails when it cannot be told where something is.
+fn game_folders(app_data: &Path, resolved: &HashMap<String, String>) -> Result<Vec<PathBuf>, String> {
+    let set = game_settings(app_data).into_iter().map(|(_, key, folder)| (key, folder));
+    let mut places = Vec::new();
+    for (key, folder) in set.chain(resolved.clone()) {
+        let folder = PathBuf::from(folder);
+        if key == BACKUP_SETTING || !folder.is_absolute() || is_network_path(&folder) {
+            continue;
+        }
+        let Some(real) = place_of(&folder)? else {
+            continue;
+        };
+        if !INSTALL_SETTINGS.contains(&key.as_str()) {
+            add_linked_places(&real, &mut places)?;
+        }
+        places.push(real);
+    }
+    Ok(places)
+}
+
+fn not_located(e: std::io::Error) -> String {
+    format!("a folder of the game cannot be located: {e}")
+}
+
+/// Where a folder or file of a game really is; none when it is not there, or on another machine.
+fn place_of(path: &Path) -> Result<Option<PathBuf>, String> {
+    if is_share_behind_links(path) {
+        return Ok(None);
+    }
+    match fs::canonicalize(path) {
+        Ok(canonical) => Ok(without_prefix(canonical)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(not_located(e)),
+    }
+}
+
+/// Adds what the links at any depth of `folder` lead to, and those found there in turn.
+fn add_linked_places(folder: &Path, places: &mut Vec<PathBuf>) -> Result<(), String> {
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            // Gone since it was listed, or the target of a link to a file.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+            Err(e) => return Err(not_located(e)),
+        };
+        for entry in entries {
+            let entry = entry.map_err(not_located)?;
+            let kind = entry.file_type().map_err(not_located)?;
+            // Junctions included.
+            if kind.is_symlink() {
+                if let Some(real) = place_of(&entry.path())?.filter(|real| !places.contains(real)) {
+                    pending.push(real.clone());
+                    places.push(real);
+                }
+            } else if kind.is_dir() {
+                pending.push(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A copy of a save of `game` below its backup folder `root`, or what is left of one cut short.
+fn is_copy_of(path: &Path, game: &str, root: &Path) -> bool {
+    let Ok(below) = path.strip_prefix(root) else {
+        return false;
+    };
+    let Some(parts) = below.iter().map(|part| part.to_str()).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    copies::may_go(game, &parts.join("/")) && path.is_file()
+}
+
+/// The default backup folders are inside it, each named after its game's id (`<app data>/backups/<id>`).
+const DEFAULT_BACKUPS: &str = "backups";
+
+/// What the recycle bin's guard compares a path with. All of it is canonical, but for `as_named`.
+struct Places {
+    /// The app's data folder and the backup folders: as the page names them, then canonical.
+    as_named: Vec<(PathBuf, PathBuf)>,
+    app_data: PathBuf,
+    /// Those the user set, each with its game's id.
+    backup_roots: Vec<(String, PathBuf)>,
+    /// Where the games keep their own files: folders, or files a link leads to.
+    game_folders: Vec<PathBuf>,
+}
+
+impl Places {
+    fn read(app: &tauri::AppHandle, resolved: &HashMap<String, String>) -> Result<Self, String> {
+        Self::below(app_data_dir(app)?, resolved)
+    }
+
+    /// `named`: the app's data folder, as the page names it.
+    fn below(named: PathBuf, resolved: &HashMap<String, String>) -> Result<Self, String> {
+        let app_data = plain_canonical(&named)?;
+        let mut as_named = vec![(named, app_data.clone())];
+        let mut roots = Vec::new();
+        for (game, named) in backup_roots(&app_data) {
+            let Ok(root) = plain_canonical(&named) else {
+                continue;
+            };
+            as_named.push((named, root.clone()));
+            roots.push((game, root));
+        }
+        let game_folders = game_folders(&app_data, resolved)?;
+        Ok(Places { as_named, app_data, backup_roots: roots, game_folders })
+    }
+
+    /// The canonical form of a path in one of these folders. Fails when a link inside them leads to
+    /// it: what would go is the file or folder at its end, which nobody asked about.
+    fn locate(&self, path: &Path) -> Result<PathBuf, String> {
+        let target = plain_canonical(path)?;
+        let is_itself = self.as_named.iter().any(|(named, real)| {
+            matches!((path.strip_prefix(named), target.strip_prefix(real)), (Ok(asked), Ok(found)) if asked == found)
+        });
+        is_itself.then_some(target).ok_or_else(|| "not in the app's folders, or reached through a link".into())
+    }
+
+    /// A backup folder that is a drive root or holds the app's data folder is ignored.
+    fn usable_roots(&self) -> impl Iterator<Item = &(String, PathBuf)> {
+        self.backup_roots.iter().filter(|(_, root)| root.parent().is_some() && !self.app_data.starts_with(root))
+    }
+
+    /// In a folder of a game, or holding one: a backup folder may overlap them, and the game's own
+    /// saves then have the names of copies.
+    fn is_of_a_game(&self, path: &Path) -> bool {
+        self.game_folders.iter().any(|folder| path.starts_with(folder) || folder.starts_with(path))
+    }
+
+    /// The copy of a save, in the backup folder of its game.
+    fn is_save_copy(&self, path: &Path) -> bool {
+        let defaults = self.app_data.join(DEFAULT_BACKUPS);
+        let default_game = path.strip_prefix(&defaults).ok().and_then(|below| below.iter().next()?.to_str());
+        let is_copy = default_game.is_some_and(|game| is_copy_of(path, game, &defaults.join(game)))
+            || self.usable_roots().any(|(game, root)| is_copy_of(path, game, root));
+        is_copy && !self.is_of_a_game(path)
+    }
+
+    /// What may go to the recycle bin: the copy of a save; a folder of the app's data or directly
+    /// inside a backup folder; a file in a subfolder of the app's data (never config.json and its
+    /// neighbours), but for its default backup folders, where only copies may.
+    fn may_trash(&self, path: &Path) -> bool {
+        if !path.is_dir() {
+            let is_app_file = path.starts_with(&self.app_data)
+                && path.parent() != Some(&self.app_data)
+                && !path.starts_with(self.app_data.join(DEFAULT_BACKUPS));
+            return (is_app_file && !self.is_of_a_game(path)) || self.is_save_copy(path);
+        }
+        let is_app_folder = path.starts_with(&self.app_data) && path != self.app_data;
+        let is_backup_folder = self.usable_roots().any(|(_, root)| path.parent() == Some(root));
+        (is_app_folder || is_backup_folder) && !self.is_of_a_game(path)
+    }
 }
 
 #[cfg(test)]
@@ -539,8 +752,8 @@ mod trash_tests {
     #[test]
     fn allows_only_app_data_and_backup_subfolders() {
         let (app, backups, base) = tree("allow");
-        let roots = vec![backups.clone()];
-        let ok = |p: &Path| may_trash(&plain_canonical(p).unwrap(), &app, &roots);
+        let places = places(&app, "skyrim-se", &backups);
+        let ok = |p: &Path| places.may_trash(&plain_canonical(p).unwrap());
         assert!(ok(&app.join("skyrim-se")));
         assert!(ok(&app.join("cache").join("skyrim-se-names.json")));
         assert!(ok(&backups.join("Brynja_0A1B2C3D")));
@@ -551,11 +764,253 @@ mod trash_tests {
         assert!(!ok(&app.join("skyrim-se").join("..").join("..").join("elsewhere")));
     }
 
+    const COPY: &str = "shade/1790000000-GriffinRun.0.6.sav";
+    const RACER: &str = "star-wars-galactic-racer";
+
+    fn places(app: &Path, game: &str, root: &Path) -> Places {
+        let as_named = [app, root].map(|folder| (folder.to_path_buf(), folder.to_path_buf())).into();
+        Places { as_named, app_data: app.to_path_buf(), backup_roots: vec![(game.into(), root.to_path_buf())], game_folders: vec![] }
+    }
+
+    fn by_setting(folders: &[(&str, &str)]) -> HashMap<String, String> {
+        folders.iter().map(|(key, folder)| (key.to_string(), folder.to_string())).collect()
+    }
+
+    /// A file at that place, with the folders it needs; its canonical path.
+    fn write(path: PathBuf) -> PathBuf {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "save").unwrap();
+        plain_canonical(&path).unwrap()
+    }
+
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        // Symbolic links need a privilege. A slash would pass for an option of the command.
+        let paths = [link, target].map(|path| path.to_string_lossy().replace('/', "\\"));
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args(paths).output().unwrap();
+        assert!(made.status.success());
+    }
+
+    /// The names are tested in `copies.rs`.
+    #[test]
+    fn allows_the_copy_of_a_save_in_its_games_backup_folder() {
+        let (app, backups, base) = tree("copies");
+        let copy = write(backups.join(COPY));
+        assert!(places(&app, RACER, &backups).may_trash(&copy));
+        assert!(!places(&app, "skyrim-se", &backups).may_trash(&copy));
+        assert!(!places(&app, RACER, &base).may_trash(&copy)); // the folder holds the app's data
+        assert!(!places(&app, RACER, &backups).may_trash(&write(base.join("elsewhere").join(COPY))));
+        assert!(!places(&app, RACER, &backups).may_trash(&write(backups.join("unrelated/report_1790000000.save"))));
+    }
+
+    #[test]
+    fn allows_only_copies_in_the_default_backup_folders() {
+        let (app, _, _) = tree("defaults");
+        let places = Places { backup_roots: vec![], ..places(&app, RACER, &app) };
+        let folder = app.join("backups").join(RACER);
+        assert!(places.may_trash(&write(folder.join(COPY))));
+        assert!(!places.may_trash(&write(folder.join("shade/report.txt.1234-1790000000000000000.tmp"))));
+        assert!(!places.may_trash(&write(app.join("backups/skyrim-se").join(COPY))));
+        assert!(places.may_trash(&folder.join("shade"))); // a deleted game's
+    }
+
+    /// A live folder of the game inside a backup folder, or around it: its saves are named like copies.
+    #[test]
+    fn refuses_the_games_own_saves_whatever_their_names() {
+        let (app, backups, base) = tree("live");
+        let save = |id: &str| format!("Brynja_{id}/Saves/Save1_{id}_0_4272796E6A61_Inn_Cell_000101_20261201100000_3_1.ess");
+        let (live, copy) = (write(backups.join(save("0A1B2C3D"))), write(backups.join(save("0A1B2C3E"))));
+        // The app's data comes with the default folders, canonical or not.
+        let with = |config: serde_json::Value, resolved: &[(&str, &str)]| {
+            fs::write(app.join("config.json"), serde_json::json!({ "gameSettings": { "skyrim-se": config } }).to_string()).unwrap();
+            Places { game_folders: game_folders(&app, &by_setting(resolved)).unwrap(), ..places(&app, "skyrim-se", &backups) }
+        };
+        let documents = backups.join("Brynja_0A1B2C3D").to_string_lossy().into_owned();
+        let no_folder = with(serde_json::json!({ "backupRoot": "unused" }), &[]);
+        assert!(no_folder.may_trash(&live)); // by its name alone
+        for inside in [
+            with(serde_json::json!({ "documentsDir": documents }), &[]),
+            with(serde_json::json!({ "anyKey": documents.replace('\\', "/").to_uppercase() }), &[]),
+            with(serde_json::json!({}), &[("documentsDir", &documents)]),
+            with(serde_json::json!({}), &[("gameDir", &documents)]),
+        ] {
+            assert!(!inside.may_trash(&live));
+            assert!(!inside.may_trash(live.parent().unwrap().parent().unwrap())); // the whole folder, with a deleted game
+            assert!(inside.may_trash(&copy));
+        }
+        for around in [&base, &backups] {
+            let around = with(serde_json::json!({ "documentsDir": around.to_string_lossy() }), &[]);
+            assert!(!around.may_trash(&live) && !around.may_trash(&copy));
+            assert!(!around.may_trash(&backups.join("Brynja_0A1B2C3E")));
+        }
+        // Not there, on another machine, or not a folder: nothing of this PC is in it.
+        let elsewhere = with(serde_json::json!({ "documentsDir": base.join("gone").to_string_lossy(), "gameDir": r"\\server\share", "option": "yes" }), &[]);
+        assert!(elsewhere.may_trash(&copy));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sees_a_share_behind_links_without_looking_at_it() {
+        let links = HashMap::from([
+            (r"C:\Games\far", r"\\server\share"),
+            (r"C:\Games\verbatim", r"\\?\UNC\server\share"),
+            (r"C:\Games\chain", r"D:\near"),
+            (r"D:\near", r"..\Games\far"),
+            (r"D:\Games", r"C:\Games"),
+            (r"C:\Games\local", r"D:\Saves"),
+            (r"C:\Games\volume", r"\\?\Volume{0a1b2c3d-0000-0000-0000-000000000000}\"),
+            (r"C:\Games\loop", r"C:\Games\loop"),
+        ]);
+        let leads = |path: &str| {
+            leads_to_a_share(Path::new(path), |part| {
+                assert!(!is_on_a_share(part), "looked at {}", part.display());
+                let is_past_a_share = part.parent().is_some_and(|dir| dir.ancestors().any(|dir| dir.ends_with("far") || dir.ends_with("verbatim")));
+                assert!(!is_past_a_share, "followed {}", part.display());
+                links.get(part.to_str().unwrap()).map(PathBuf::from)
+            })
+        };
+        for path in [r"C:\Games\far", r"C:\Games\far\Saves\slot1", r"C:\Games\verbatim\Saves", r"C:\Games\chain\Saves", r"D:\Games\far", r"\\server\share\Saves"] {
+            assert!(leads(path), "{path}");
+        }
+        for path in [r"C:\Games", r"C:\Games\local\slot1", r"C:\Games\volume\Saves", r"C:\Games\loop\Saves", r"C:\Games\far\..\Saves", r"C:\"] {
+            assert!(!leads(path), "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn finds_the_games_folders_through_links() {
+        let (app, backups, base) = tree("live-link");
+        let copy = write(backups.join(COPY));
+        let link = base.join("documents");
+        junction(&link, &backups);
+        let folders = game_folders(&app, &by_setting(&[("saveDir", &link.join("shade").to_string_lossy())])).unwrap();
+        assert!(!Places { game_folders: folders, ..places(&app, RACER, &backups) }.may_trash(&copy));
+    }
+
+    /// The folder of the setting is an ordinary one; that of the saves, a profile or an account is not.
+    #[cfg(windows)]
+    #[test]
+    fn finds_the_saves_through_links_inside_the_games_folders() {
+        for (i, (place, target)) in [
+            ("Saves", "Brynja_0A1B2C3D/saves"),       // the live saves are the copies
+            ("Saves/Profile", "Brynja_0A1B2C3D/saves"),
+            ("account/slot0", "Brynja_0A1B2C3D"),     // around the copies
+            ("account", ""),                          // around every copy
+            ("Saves/linked", "../elsewhere/middle"),  // a link that leads to another one
+        ].into_iter().enumerate() {
+            let (app, backups, base) = tree(&format!("live-inside-{i}"));
+            let copy = |id: &str| write(backups.join(format!("Brynja_{id}/saves/Save1_{id}_0_4272796E6A61_Inn_000101_20261201100000_3_1.ess")));
+            let (live, other) = (copy("0A1B2C3D"), copy("0A1B2C3E"));
+            let documents = base.join("documents");
+            fs::create_dir_all(base.join("elsewhere/middle")).unwrap();
+            junction(&base.join("elsewhere/middle/again"), &backups.join("Brynja_0A1B2C3D"));
+            let link = documents.join(place);
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            junction(&link, &plain_canonical(&backups.join(target)).unwrap());
+            let folder = documents.to_string_lossy();
+            for (config, resolved) in [
+                (serde_json::json!({ "documentsDir": folder }), vec![]),
+                (serde_json::json!({}), vec![("saveDir", &*folder)]),
+            ] {
+                fs::write(app.join("config.json"), serde_json::json!({ "gameSettings": { "skyrim-se": config } }).to_string()).unwrap();
+                let game_folders = game_folders(&app, &by_setting(&resolved)).unwrap();
+                let places = Places { game_folders, ..places(&app, "skyrim-se", &backups) };
+                assert!(!places.may_trash(&live), "{place}");
+                assert!(!places.may_trash(&backups.join("Brynja_0A1B2C3D")), "{place}"); // with a deleted game
+                assert_eq!(places.may_trash(&other), !target.is_empty(), "{place}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_everything_when_a_folder_of_the_saves_cannot_be_located() {
+        let (app, _, base) = tree("live-lost");
+        let documents = base.join("documents");
+        let folders = || game_folders(&app, &by_setting(&[("documentsDir", &documents.to_string_lossy())]));
+        fs::create_dir_all(documents.join("Saves")).unwrap();
+        // To nowhere: no save is there. Round and round: where it leads cannot be told.
+        junction(&documents.join("Saves/gone"), &base.join("gone"));
+        assert_eq!(folders().unwrap(), vec![plain_canonical(&documents).unwrap()]);
+        for (link, target) in [("documents/Saves/round", "one"), ("one", "two"), ("two", "one")] {
+            junction(&base.join(link), &base.join(target));
+        }
+        assert!(folders().is_err());
+        fs::remove_dir(documents.join("Saves/round")).unwrap();
+        assert!(folders().is_ok());
+
+        // A folder this user may not look into.
+        let closed = documents.join("Saves/closed");
+        fs::create_dir(&closed).unwrap();
+        let rights = |change: &[&str]| {
+            assert!(std::process::Command::new("icacls").arg(&closed).args(change).output().unwrap().status.success());
+        };
+        rights(&["/deny", "*S-1-1-0:(RD)"]);
+        let refused = folders();
+        rights(&["/reset"]);
+        assert!(refused.is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_is_known_from_a_links_target() {
+        for (target, expected) in [(r"\\server\share\Saves", true), (r"\\?\UNC\server\share", true), (r"D:\Saves", false), (r"..\Saves", false), (r"\\?\Volume{0a1b2c3d}\Saves", false)] {
+            assert_eq!(is_on_a_share(Path::new(target)), expected, "{target}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_folder_named_like_a_copy() {
+        let (app, backups, _) = tree("folder");
+        let folder = backups.join(COPY);
+        fs::create_dir_all(&folder).unwrap();
+        assert!(!places(&app, RACER, &backups).may_trash(&plain_canonical(&folder).unwrap()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_copy_reached_through_a_link() {
+        let (app, backups, base) = tree("link");
+        let own = base.join("elsewhere");
+        let name = COPY.strip_prefix("shade/").unwrap();
+        fs::write(own.join(name), "save").unwrap();
+        let link = backups.join("shade");
+        junction(&link, &own);
+        let target = plain_canonical(&link.join(name)).unwrap();
+        assert!(!places(&app, RACER, &backups).may_trash(&target));
+    }
+
+    /// A copy that is really there goes by its own name only: the check of the story was made with it.
+    #[cfg(windows)]
+    #[test]
+    fn refuses_what_a_link_inside_its_folders_leads_to() {
+        let (app, backups, base) = tree("alias");
+        let copy = write(backups.join(COPY));
+        let named = base.join("my backups");
+        junction(&named, &backups);
+        junction(&backups.join("alias"), &backups.join("shade"));
+        junction(&backups.join("round"), &backups);
+        junction(&app.join("other-game"), &app.join("skyrim-se"));
+        let config = serde_json::json!({ "gameSettings": { RACER: { "backupRoot": named.to_string_lossy() } } });
+        fs::write(app.join("config.json"), config.to_string()).unwrap();
+        let places = Places::below(app.clone(), &HashMap::new()).unwrap();
+        // The backup folder itself may be a link: the user named it.
+        assert_eq!(places.locate(&named.join(COPY)).unwrap(), copy);
+        assert!(places.is_save_copy(&copy));
+        assert_eq!(places.locate(&app.join("skyrim-se")).unwrap(), app.join("skyrim-se"));
+        for alias in [named.join("alias/1790000000-GriffinRun.0.6.sav"), named.join("round").join(COPY), named.join("alias"), app.join("other-game")] {
+            assert!(alias.exists());
+            assert!(places.locate(&alias).is_err(), "{}", alias.display());
+        }
+        assert!(places.locate(&named.join("shade/../alias")).is_err());
+        assert!(places.locate(&base.join("elsewhere")).is_err());
+    }
+
     #[test]
     fn ignores_backup_roots_that_hold_the_app_data() {
         let (app, _, base) = tree("roots");
-        let roots = vec![base.clone()];
-        assert!(!may_trash(&base.join("elsewhere"), &app, &roots));
+        assert!(!places(&app, RACER, &base).may_trash(&base.join("elsewhere")));
     }
 }
 
@@ -745,18 +1200,35 @@ fn send_to_recycle_bin(_paths: &[PathBuf]) -> Result<(), String> {
     Err("the recycle bin is only supported on Windows".into())
 }
 
-/// Moves a deleted game's files to the recycle bin. Refuses the whole list if one path is
-/// missing or outside what `may_trash` allows, so nothing arbitrary can be deleted.
+/// Which of `paths` are save copies `move_to_trash` would take. Only looks. `game_folders`: see
+/// `move_to_trash`.
 #[tauri::command]
-async fn move_to_trash(app: tauri::AppHandle, paths: Vec<String>) -> Result<(), String> {
-    let app_data = plain_canonical(&app_data_dir(&app)?)?;
+async fn removable_copies(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    game_folders: HashMap<String, String>,
+) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let backup_roots: Vec<PathBuf> =
-            backup_roots(&app_data).iter().filter_map(|root| plain_canonical(root).ok()).collect();
+        let places = Places::read(&app, &game_folders)?;
+        let is_removable = |path: &String| places.locate(Path::new(path)).is_ok_and(|target| places.is_save_copy(&target));
+        Ok(paths.into_iter().filter(is_removable).collect())
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Moves a deleted game's files, or save copies, to the recycle bin. Refuses the whole list if one
+/// path is missing, reached through a link or outside what `Places::may_trash` allows, so nothing arbitrary can be deleted.
+/// `game_folders`: the game's own, by setting, as the page found them, on top of those of
+/// config.json, which lacks the default ones. They only add to what is refused.
+#[tauri::command]
+async fn move_to_trash(app: tauri::AppHandle, paths: Vec<String>, game_folders: HashMap<String, String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let places = Places::read(&app, &game_folders)?;
         let mut targets = Vec::new();
         for path in &paths {
-            let target = plain_canonical(Path::new(path))?;
-            if !may_trash(&target, &app_data, &backup_roots) {
+            let target = places.locate(Path::new(path)).map_err(|e| format!("refused to delete {path}: {e}"))?;
+            if !places.may_trash(&target) {
                 return Err(format!("refused to delete {path}"));
             }
             targets.push(target);
@@ -1145,6 +1617,7 @@ pub fn run() {
             open_json_file,
             pick_folder,
             read_game_registry,
+            removable_copies,
             move_to_trash,
             is_process_running,
             exe_icon,

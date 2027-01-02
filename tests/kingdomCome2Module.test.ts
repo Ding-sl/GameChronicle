@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadView } from "../src/core/chronicle";
+import { planCleanUp } from "../src/core/cleanup";
 import type { Io } from "../src/core/io";
 import { createKingdomCome2Module } from "../src/core/games/kingdomcome2";
 import { BACKUPS, GAME, gameFiles, save, SAVES, SCRIPTS, zip, type SaveFixture } from "./kingdomCome2Fixtures";
@@ -68,6 +69,53 @@ describe("Kingdom Come: Deliverance II", () => {
     expect(found.map((s) => s.file)).toEqual([ID1, ID2, `autosave001_${T0 + 7200}`]);
     expect(found.map((s) => s.playtimeSec)).toEqual([3600, 7200, 10_800]);
     expect(found.map((s) => s.location)).toEqual(["Old Mill", undefined, undefined]);
+  });
+
+  it("cleans up the copies of an abandoned branch and of a session that only loaded a save, once the game dropped them", async () => {
+    const DAY = 24 * 3600;
+    const { io, game } = setUp({
+      ...saves(),
+      [path("autosave002")]: save({ ...first, time: T0 + 1800, hours: 3 }), // then the player went back
+      [path("autosave003")]: save({ ...second, time: T0 + DAY, hours: 2.01 }),
+      [path("save004")]: save({ ...second, time: T0 + 2 * DAY, hours: 4 }),
+      [path("autosave005")]: save({ ...second, time: T0 + 2 * DAY + 60, hours: 6 }), // abandoned too, in the last session
+      [path("save006")]: save({ ...second, time: T0 + 2 * DAY + 3600, hours: 5 }),
+      ...gameFiles(),
+    });
+    await game.backup(io, "playline0");
+    expect((await planCleanUp(io, () => game, "en")).files.size).toBe(0);
+    for (const file of [...io.files.keys()].filter((p) => p.startsWith(SAVES) && !p.endsWith("save006.whs"))) {
+      if (!file.endsWith("autosave002.whs")) io.files.delete(file);
+    }
+    // While the game's own cannot be read, it may be the one of the copy.
+    const isLocked = (p: string) => p === path("autosave002");
+    const fresh = createKingdomCome2Module(io, { gameDir: GAME }, "en");
+    expect(await planCleanUp(without(io, isLocked), () => fresh, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    await expect(fresh.unneededCopies!(without(io, isLocked), "playline0", "en")).rejects.toThrow("cannot be identified");
+    io.files.delete(path("autosave002"));
+    const plan = await planCleanUp(io, () => game, "en");
+    expect(plan.isIncomplete).toBe(false);
+    expect([...plan.files.keys()]).toEqual([
+      `${BACKUPS}\\playline0\\autosave002_${T0 + 1800}.whs`,
+      `${BACKUPS}\\playline0\\autosave003_${T0 + DAY}.whs`,
+    ]);
+  });
+
+  it("checks the copies in the language of the chronicles, the only one the game may have", async () => {
+    const DAY = 24 * 3600;
+    const { io, game } = setUp({
+      [path("autosave001")]: save(first),
+      [path("autosave002")]: save({ ...first, time: T0 + 1800, hours: 3 }), // then the player went back
+      [path("save002")]: save(second),
+      [path("save004")]: save({ ...second, time: T0 + DAY, hours: 4 }),
+      ...gameFiles(),
+    }, "fr");
+    await game.backup(io, "playline0");
+    io.files.delete(path("autosave002"));
+    io.files.delete(`${GAME}\\Localization\\English_xml.pak`);
+    const plan = await planCleanUp(io, () => createKingdomCome2Module(io, { gameDir: GAME }, "fr"), "fr");
+    expect(plan.isIncomplete).toBe(false);
+    expect([...plan.files.keys()]).toEqual([`${BACKUPS}\\playline0\\autosave002_${T0 + 1800}.whs`]);
   });
 
   it("tells the conversations with their speakers, not the lines called out nor the generic ones", async () => {

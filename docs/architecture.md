@@ -291,6 +291,59 @@ exists keeps its `episodeId` and shows "épisode introuvable" until the user lin
 again. A malformed `todos.json` or `dismissed.json` stops the screen with an error instead
 of being replaced.
 
+### Clean-up
+
+"Nettoyer les copies", in a game's settings, sends to the recycle bin the save copies the story
+does without (`src/core/cleanup.ts`). It runs on that button only.
+
+1. **Candidates**: the module's `unneededCopies` names them, one playthrough at a time, with the
+   game's own folder of saves. A game without this member needs all its copies. One that is not in
+   the module's backup folders, or that the guard below would refuse, drops the whole playthrough.
+2. **Not copied again**: the next backup is simulated without the candidates, its writes kept in
+   memory and its copies said to be done, for one that stops at the first failure to go through its
+   whole list. If it would copy one again, the playthrough keeps them all.
+3. **Proof**: the playthrough is loaded with and without the candidates, with the game's folder
+   and without it, as when the game is uninstalled. Everything must be the same: the episodes and
+   their order, their hashes, quests, deaths, places and playtime, the journal and the saves
+   before each episode. The window gets its turn before each of these readings. Only the number of
+   saves behind an episode may fall. A difference, an error or an episode that cannot be read
+   drops the whole playthrough, and the app says it could not check it. So does anything that
+   could not be read on the way, a call to `warn()` during these steps, caches aside: optional
+   material such as the quests is otherwise left out in silence, and would look the same. The list
+   of the playthroughs is watched in the same way: one that cannot be listed is said not to be
+   checked. So does a missing save folder of the game: its drive may not be there.
+   Nothing already read counts: each plan, the one made again on confirmation included, makes the
+   module anew (`CreateGame`) and leaves the caches on disk out, and the readings without the
+   game's folder have a module of their own. What was read earlier, or of the game's own save,
+   would otherwise stand in for a copy that can no longer be read. The language is that of the
+   chronicles, for the module's names too.
+4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
+   their name, when the guard knows the name before it as that of a copy.
+5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out
+   again: if its files, their sizes or what could not be checked are no longer those agreed to, the
+   new one is shown and nothing has gone.
+6. **Guard**: `move_to_trash` accepts a file of a backup folder, set by the user or not, only
+   under the names the game's module gives to its copies, part by part. For the other copies of a
+   game, only what an interruption left may go. These names are listed in
+   `src-tauri/src/copies.rs` and nowhere else: `removable_copies` gives the plan the same answer
+   beforehand. A path that goes through a link inside the app's data or a backup folder is refused,
+   whatever goes: the file at its end would, and not the one that was checked. The backup folder
+   itself may be a link.
+7. **The game's own files**: a backup folder may overlap the folders of a game, whose saves then have
+   the names and places of copies. Whatever the names, the guard refuses a path that is in one of
+   these folders or holds one, links followed. It reads those the user set in `config.json`; the
+   default ones, or found automatically, are not there: the page gives them (`resolveFolders`), and
+   the plan leaves out by itself any file inside them. The folder of the saves, of a profile or of an
+   account may itself be a link: the guard looks for links at any depth of these folders and refuses
+   what they lead to as well. Only the install folders (`gameDir`, `gameDataDir`), which can be huge
+   and hold no save, are not searched. When one of these places cannot be located, unless it is
+   simply not there, nothing goes. All this also holds for the folders of copies that go with a
+   deleted game.
+   Each link is read before it is followed: one that leads to a share of another machine, by
+   itself or through others, is left alone without contacting that machine.
+
+Nothing else may update, copy, import or delete meanwhile (`held` in `App.tsx`).
+
 ## To-do list (src/core/todos.ts)
 
 The player's own tasks for a character, optionally linked to an episode. Pure functions
@@ -354,7 +407,8 @@ Portuguese (`LANGUAGES`, BCP 47 tags used as is for `lang` attributes and `Intl`
 | `save_markdown_as` | Windows "Save as" dialog (`rfd`), writes the text where the user chose, returns the path or nothing |
 | `save_json_as` | the same for a game's data export |
 | `open_json_file` | Windows "Open" dialog for a JSON file, returns its text (64 MB at most) or nothing |
-| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours) or a folder directly inside a backup folder set in `config.json`; unit-tested with `cargo test` |
+| `move_to_trash` | recycle bin (`SHFileOperationW` with undo); refuses the whole list unless every path exists and is inside the app data folder (not `config.json` and its neighbours; in its `backups` folder, no file but a save copy) or, in a backup folder set in `config.json`, a folder directly inside it or a save copy under one of that game's names (`copies.rs`), and none overlaps the games' own folders ([Clean-up](#clean-up)); unit-tested with `cargo test` |
+| `removable_copies` | which of the given files `move_to_trash` would take as save copies; only looks |
 | `read_game_registry` | no input; Steam's install folder, GOG's games, the executables Windows recognized as games, the programs of Windows' uninstall list with their install folder, and `%ProgramData%`, from fixed registry keys, read only |
 | `pick_folder` | Windows folder picker (`rfd`), returns the chosen path or nothing; reads nothing |
 | `exe_icon` | main icon of an existing `.exe` on a local drive (never started), as width, height and RGBA pixels in a binary IPC response; refuses any other path; unit-tested with `cargo test` |
@@ -422,6 +476,8 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; �
   action the page follows the game to its new tab.
 - `GameCoverage.tsx`: what a game's story tells and leaves out, from the `coverage` of its module
   (`src/core/coverage.ts`), which also makes the pages of [docs/games/](games/README.md).
+- `BackupSpace.tsx`: in a game's settings, the space its save copies take and the button that cleans
+  them up ([Clean-up](#clean-up)).
 - `IconButton.tsx`: every secondary action is an icon whose accessible name stays on the
   button; its label shows in a tooltip on hover and keyboard focus, Escape hides it.
   Primary actions (Mettre à jour, Tout régénérer, Importer, dialog buttons) keep their

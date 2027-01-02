@@ -12,6 +12,13 @@ What changes for players, version by version. The numbers follow
 - The copies of your saves are safer, for every game: a copy that is interrupted, or made just as
   the game writes a new save, no longer takes the place of a good one. The save is copied the next
   time. A copy cut short earlier is made again if the game still has the save.
+- "Save copies", in each game's settings, shows the space the copies of its saves take, and "Clean
+  up the copies" removes those the story no longer needs. The app first checks that no episode,
+  quest or place changes, then tells you how much would go and asks; the files go to the recycle
+  bin. Only some games have copies to spare: Skyrim above all, and also Crimson Desert, Kingdom
+  Come: Deliverance II and Star Wars Galactic Racer. The game must be installed.
+- The app no longer copies files its story does not use: Skyrim's `.skse` files whose save is gone,
+  and the run in progress of Star Wars Galactic Racer.
 - New game: Kingdom Come: Deliverance II (Steam version). The recap tells the conversations
   held, with the game's own lines, the quests, what Henry wrote in his journal and the places;
   the quests under way show in their panel. One playthrough per folder of saves. The game

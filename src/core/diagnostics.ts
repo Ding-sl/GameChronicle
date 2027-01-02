@@ -9,7 +9,7 @@ import type { Language, Localized } from "./language";
 import { isServer, writerName, type Writer } from "./services";
 import { loadChronicle, loadConfig, loadDismissed, loadNotes, loadTodos } from "./store";
 import { storedCharacterIds } from "./transfer";
-import type { CharacterSummary, GameModule } from "./types";
+import { BACKUP_SETTING, type CharacterSummary, type GameModule } from "./types";
 import { withWarnings, type Warning, type WarningArea } from "./warnings";
 import { write } from "./writer";
 
@@ -60,9 +60,6 @@ export interface Section {
 const ok = (info: CheckInfo): Check => ({ status: "ok", info });
 const warning = (info: CheckInfo): Check => ({ status: "warning", info });
 const problem = (info: CheckInfo): Check => ({ status: "problem", info });
-
-/** Setting key every game module uses for its backup folder. */
-const BACKUP_SETTING = "backupRoot";
 
 /** The same access with every write left out, caches included. */
 export function readOnlyIo(io: Io): Io {

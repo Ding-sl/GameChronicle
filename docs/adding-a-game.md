@@ -73,6 +73,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | `detect` | Whether the game seems to be on this PC. |
 | `listCharacters` | The playthroughs found. |
 | `backup`, `backupFolders` | Copies the new saves, with `copySave`; the folders these copies are in. |
+| `unneededCopies` (optional) | The copies the story does without, for the [clean-up](architecture.md#clean-up). Leave it out when the story needs them all; see [below](#a-game-whose-copies-can-be-cleaned-up). |
 | `loadCharacter` | One playthrough's saves, in the order they were made, with their dialogue if there is any. |
 | `readProgress` (optional) | What each save says the player has done. |
 | `readJournals` (optional) | The quest journal in each save, for the quest panel. |
@@ -106,6 +107,48 @@ Tools shared by the modules are in `src/core/games/`: Steam folders (`steam.ts`)
 decompression (`lz4.ts`, `zlib.ts`), and the saves, archives and texts of Unreal Engine
 games (`unreal/`, see [unreal-engine.md](unreal-engine.md)). `Io` also decompresses Oodle
 blocks.
+
+### A game whose copies can be cleaned up
+
+`unneededCopies` deletes the player's files, so every doubt means keeping them:
+
+- name only copies no episode, quest, death nor place depends on, now or once more is played;
+- a save of the game that cannot be read or identified may be the one of any copy: throw. Never
+  take it for one the game no longer has;
+- every read that fails without stopping calls `warn()`: the core then removes nothing;
+- what the module keeps in memory stays in the module, never in a variable of the file: the check
+  makes the module anew to read the copies again;
+- texts of the game, if it needs any, are read in the `language` it is given;
+- `liveSavesDir` is in one of the folders of `resolveFolders`: nothing inside those is ever removed,
+  nor what a link in them leads to. The setting of the install folder is named `gameDir`: it is the
+  only one where links are not looked for;
+- a playthrough may have thousands of saves: do not compare each one with all the others.
+
+The recycle bin command does not trust the module. In the backup folder, it only
+takes the names listed in `src-tauri/src/copies.rs`, where each game has one entry: its id, the names
+of the copies that may go (`unneeded`) and those of its other copies (`kept`), of which only what an
+interrupted copy left may go. A name is written as its path from the backup folder:
+
+```text
+playline{n}/{w}_{s}.whs
+```
+
+| In a name | Stands for |
+| --- | --- |
+| `{n}` | digits; `{n:14}`, exactly 14 of them (any of these can have a length) |
+| `{s}` | a time in seconds: 10 digits |
+| `{a}` | letters |
+| `{w}` | letters, digits, `_` and `-` |
+| `{hex}`, `{HEX}` | hexadecimal digits, in lower or upper case |
+| `{id}` | 8 hexadecimal digits in upper case, the same each time |
+| `{name}` | anything within one name: only for what the player or the game may name freely |
+| `{HEX?}` | the same, or nothing (any of these can end with `?`) |
+| `{save\|lobby}` | one of these words |
+
+Be as narrow as the regular expression your module knows its copies with, and add to the tests of
+that file each name `backup` gives, and some close to them that it never gives. This entry is a
+change to the core ([below](#when-the-core-has-to-change)). A game without an entry works, but
+what an interrupted copy left stays.
 
 ## Try it
 

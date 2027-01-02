@@ -126,6 +126,11 @@ and the two quests played as him from end to end say it in their journal entries
   the objectives still open. They end when the save lists them as completed or failed.
 - What happened before the oldest save left is told in the first episode.
 
+The [clean-up of the copies](architecture.md#clean-up) removes the copies no episode is made from:
+those of a branch abandoned by loading an older save, and those of a session where nothing was
+played, once the game no longer has them. Every save of an episode stays: a conversation's time is
+the earliest one found among them.
+
 ## Known gaps
 
 - Lines called out in passing, greetings, trade and fights are left out.
