@@ -113,8 +113,14 @@ export function splitSessions(chain: SaveInfo[]): SaveInfo[][] {
  * `isKnown`: whether the episode of this id has a text or a note. One too short without dialogue is
  * left out; when its dialogue cannot be read, that is taken for granted unless it is known, as the
  * later episodes would otherwise get another number until it can. By default, all of these are kept.
+ * `hasText`: whether it has a text. It then waits while its last lines are in doubt, rather than being
+ * written again with them.
  */
-export function buildEpisodes(data: CharacterData, isKnown: (id: string) => boolean = () => true): EpisodeSource[] {
+export function buildEpisodes(
+  data: CharacterData,
+  isKnown: (id: string) => boolean = () => true,
+  hasText: (id: string) => boolean = isKnown,
+): EpisodeSource[] {
   const chain = canonicalChain(data.saves);
   const sessions = splitSessions(chain);
 
@@ -134,6 +140,11 @@ export function buildEpisodes(data: CharacterData, isKnown: (id: string) => bool
   for (const entry of canonicalEntries) {
     entriesBySession[firstSession.get(entry.key) ?? sessions.length - 1].push(entry);
   }
+  // Lines given up by loading an older save are missing from the saves that follow. While those cannot
+  // be read, nothing tells whether the last lines of the save read instead are.
+  const isLatestUnreadable =
+    latestWithHistory !== undefined && chain.slice(chain.indexOf(latestWithHistory) + 1).some((s) => s.isDialogueUnreadable);
+  const sessionInDoubt = isLatestUnreadable ? entriesBySession.map((entries) => entries.length > 0).lastIndexOf(true) : -1;
 
   let previousClock = 0;
   let isPreviousClockKnown = !data.isPlaytimeStartUnknown;
@@ -145,18 +156,20 @@ export function buildEpisodes(data: CharacterData, isKnown: (id: string) => bool
     const first = saves[0];
     const last = saves[saves.length - 1];
     const lastClock = clockOf(last) ?? previousClock;
+    const isInDoubt = i === sessionInDoubt;
     const isOwnUnreadable = isEndUnreadable(last) || saves.some((s) => clockOf(s) === undefined);
     const isClockSure = isPreviousClockKnown && saves.every((s) => clockOf(s) !== undefined && !s.isPlaytimeEstimated);
     const isReloadOnly =
       lastClock - previousClock < MIN_EPISODE_PLAYTIME_SEC &&
-      entriesBySession[i].length === 0 &&
-      (!isOwnUnreadable || (isClockSure && !isKnown(first.file)));
+      (entriesBySession[i].length === 0 || isInDoubt) &&
+      (!(isOwnUnreadable || isInDoubt) || (isClockSure && !isKnown(first.file)));
     if (isReloadOnly) {
-      isGapUnreadable ||= isOwnUnreadable;
+      isGapUnreadable ||= isOwnUnreadable || isInDoubt;
       return;
     }
     // What was not read before the session would look new in it.
-    const isUnreadable = isOwnUnreadable || isGapUnreadable || (previousSave !== undefined && isEndUnreadable(previousSave));
+    const isUnreadable =
+      isOwnUnreadable || (isInDoubt && hasText(first.file)) || isGapUnreadable || (previousSave !== undefined && isEndUnreadable(previousSave));
     isGapUnreadable = false;
     const hasPlaytime = last.playtimeSec !== undefined;
     const isLastClockKnown = clockOf(last) !== undefined && !last.isPlaytimeEstimated;
