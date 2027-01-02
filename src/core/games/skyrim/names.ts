@@ -272,7 +272,7 @@ class NameReader {
   }
 }
 
-/** One damaged mod must not cost the names of the others: undefined, with a warning. */
+/** A file or record that cannot be read must not stop the search: undefined, with a warning. */
 function orWarn<T>(reading: Promise<T>, plugin: string): Promise<T | undefined> {
   return reading.catch((error: unknown) => {
     warn("names", "Unreadable plugin", error, plugin);
@@ -290,6 +290,8 @@ async function listDirIfExists(io: Io, path: string) {
  */
 export class GameNames {
   private isChanged = false;
+  /** Plugins warned about: every save asks for the same names. */
+  private unreadable = new Set<string>();
 
   private constructor(
     private io: Io,
@@ -322,17 +324,18 @@ export class GameNames {
     return new GameNames(io, cachePath, cache, new NameReader(io, sources, dsdFolders));
   }
 
-  name(form: FormKey): Promise<string | null> {
-    return this.cached(keyOf(form), () => this.reader.name(form));
+  /** null for a record without a name, undefined when its plugin cannot be read. */
+  name(form: FormKey): Promise<string | null | undefined> {
+    return this.cached(form, keyOf(form), () => this.reader.name(form));
   }
 
-  /** Name of an actor that is a character's own, shared by no other NPC; else null. */
-  properName(form: FormKey): Promise<string | null> {
-    return this.cached(`proper:${keyOf(form)}`, () => this.reader.properName(form));
+  /** Name of an actor that is a character's own, shared by no other NPC; else as `name`. */
+  properName(form: FormKey): Promise<string | null | undefined> {
+    return this.cached(form, `proper:${keyOf(form)}`, () => this.reader.properName(form));
   }
 
-  objective(form: FormKey, index: number): Promise<string | null> {
-    return this.cached(`${keyOf(form)}#${index}`, () => this.reader.objective(form, index));
+  objective(form: FormKey, index: number): Promise<string | null | undefined> {
+    return this.cached(form, `${keyOf(form)}#${index}`, () => this.reader.objective(form, index));
   }
 
   /**
@@ -349,7 +352,7 @@ export class GameNames {
       for (const editorId of missing) {
         const form = found.get(editorId);
         if (!form && !isWhole) continue;
-        const name = form ? await orWarn(this.name(form), form.plugin) : null;
+        const name = form ? await this.name(form) : null;
         // Not read this time: it is looked for again the next one.
         if (name === undefined) continue;
         this.cache.names[key(editorId)] = name && name !== UNNAMED_PLACE ? name : null;
@@ -364,9 +367,17 @@ export class GameNames {
     this.isChanged = false;
   }
 
-  private async cached(key: string, read: () => Promise<string | null>): Promise<string | null> {
+  /** One damaged mod must not cost the names of the others: undefined, with a warning. */
+  private async cached(form: FormKey, key: string, read: () => Promise<string | null>): Promise<string | null | undefined> {
     if (!(key in this.cache.names)) {
-      this.cache.names[key] = await read();
+      try {
+        this.cache.names[key] = await read();
+      } catch (error) {
+        const plugin = form.plugin.toLowerCase();
+        if (!this.unreadable.has(plugin)) warn("names", "Unreadable plugin", error, form.plugin);
+        this.unreadable.add(plugin);
+        return undefined;
+      }
       this.isChanged = true;
     }
     return this.cache.names[key];
@@ -399,7 +410,7 @@ export async function resolveDialogueNames(io: Io, sources: NameSources, entries
   const nameOfRef = new Map<string, string | null>();
   for (const ref of refs) {
     const form = refIdToForm(ref, tables);
-    if (form) nameOfRef.set(ref, (await orWarn(names.name(form), form.plugin)) ?? null);
+    if (form) nameOfRef.set(ref, (await names.name(form)) ?? null);
   }
   await names.save();
 

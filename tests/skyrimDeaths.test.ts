@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nameDeaths, readDeadActors, withoutKinds, type RawDeath } from "../src/core/games/skyrim/deaths";
 import { createSkyrimModule } from "../src/core/games/skyrim/index";
 import { GameNames } from "../src/core/games/skyrim/names";
+import { withWarnings, type Warning } from "../src/core/warnings";
 import { changeForm, filesIo, plugin, record, save, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const ACTOR = 1;
@@ -138,6 +139,23 @@ describe("nameDeaths", () => {
     expect(await nameDeaths([created], names, new Map([["800ABC", "Courier"]]))).toEqual([]);
     expect(await nameDeaths([created], names, new Map([["800ABC", undefined]]))).toEqual([]);
     expect(await nameDeaths([created], names, new Map())).toEqual([]);
+  });
+
+  it("loses only the deaths of a damaged mod, and keeps the name the player saw", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fjell = plugin(["Skyrim.esm"], 0, npc(0x01000300, "Torvald"));
+    const io = filesIo({ [`${data}\\Skyrim.esm`]: skyrim(), [`${data}\\Fjell.esp`]: fjell.subarray(0, fjell.length - 1) });
+    const names = (await GameNames.open(io, { dataDir: data, language: "english" }))!;
+    const ofMod = (refId: string, isCreated = false): RawDeath => ({
+      refId, form: { plugin: "Fjell.esp", objectId: 0x300 }, isCreated, isByPlayer: true,
+    });
+    const dead = [ofMod("400300"), ofMod("400301"), ofMod("400302"), ofMod("800ABC", true), raw(0x100), raw(0x101)];
+    const speakers = new Map([["400301", "Old Torvald"], ["400302", undefined], ["800ABC", undefined], ["400100", undefined]]);
+    const warnings: Warning[] = [];
+    const deaths = await withWarnings((w) => warnings.push(w), () => nameDeaths(dead, names, speakers));
+    expect(deaths.map((d) => d.name)).toEqual(["Old Torvald", "Sigurd", "Hrefna"]);
+    expect(warnings.map((w) => [w.area, w.subject])).toEqual([["names", "Fjell.esp"]]);
+    vi.restoreAllMocks();
   });
 });
 

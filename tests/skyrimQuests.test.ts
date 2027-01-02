@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GameNames } from "../src/core/games/skyrim/names";
 import { nameQuests, readQuestStates, readRawJournals } from "../src/core/games/skyrim/quests";
 import { formatJournal, formatQuestChanges } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import type { Quest } from "../src/core/types";
+import { withWarnings, type Warning } from "../src/core/warnings";
 import { changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const QUEST = 8;
@@ -85,6 +86,26 @@ describe("nameQuests", () => {
     expect(await nameQuests(raw, names)).toEqual([
       { id: "fjell.esp|802", name: "La chèvre perdue", status: "active", objectives: ["Trouve la chèvre"] },
     ]);
+  });
+
+  const cutShort = (bytes: Uint8Array) => bytes.subarray(0, bytes.length - 1);
+  const localized = plugin(["Skyrim.esm"], FLAG_LOCALIZED, record("QUST", 0x01000802, sub("FULL", u32(1))));
+  it.each([
+    ["a plugin", { [`${data}\\Fjell.esp`]: cutShort(plugin(["Skyrim.esm"], 0, record("QUST", 0x01000802, sub("FULL", zstr("Lost Goat"))))) }],
+    ["a table of texts", {
+      [`${data}\\Fjell.esp`]: localized,
+      [`${data}\\Strings\\Fjell_french.strings`]: cutShort(stringsFile([[1, "La chèvre perdue"]])),
+    }],
+  ])("loses only the quests of a mod when %s of it is damaged, and warns once", async (_what, files) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const names = (await GameNames.open(gameIo(files), { dataDir: data, language: "french" }))!;
+    const raw = await readQuestStates(questSave());
+    const warnings: Warning[] = [];
+    await withWarnings((w) => warnings.push(w), async () => {
+      for (const _save of ["A", "B"]) expect((await nameQuests(raw, names)).map((q) => q.name)).toEqual(["Avant l'aube"]);
+    });
+    expect(warnings.map((w) => [w.area, w.subject])).toEqual([["names", "Fjell.esp"]]);
+    vi.restoreAllMocks();
   });
 });
 
