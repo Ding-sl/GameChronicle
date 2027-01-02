@@ -26,7 +26,7 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
   const [withBackups, setWithBackups] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isWorking, setIsWorking] = useState(false);
+  const [working, setWorking] = useState<"export" | "deletion" | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -45,20 +45,21 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
     };
   }, [io, game, t]);
 
-  const run = async (task: () => Promise<void>) => {
-    setIsWorking(true);
+  const run = async (action: "export" | "deletion", task: () => Promise<void>) => {
+    setWorking(action);
+    setMessage(null);
     setError(null);
     try {
       await task();
     } catch (e) {
       setError(errorText(t, e));
     } finally {
-      setIsWorking(false);
+      setWorking(null);
     }
   };
 
   const exportFirst = () =>
-    run(async () => {
+    run("export", async () => {
       if (!game) return;
       const path = await exportGameData(io, game, t);
       if (path === "empty") setMessage(t.transfer.nothingToExport);
@@ -66,10 +67,11 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
     });
 
   const confirm = () =>
-    run(async () => {
+    run("deletion", async () => {
       if (game) await onConfirm(game, withBackups);
     });
 
+  const isWorking = working !== null;
   const hasData = summary !== null && summary.characters > 0;
   const isConfirmLocked = isWorking || (!summary && !error);
 
@@ -108,7 +110,7 @@ export function DeleteGameDialog({ io, game, onCancel, onConfirm }: Props) {
               <span className="muted" id="delete-game-backups-help">{t.deleteGame.withBackupsHelp}</span>
             </div>
           )}
-          <p role="status" className="status">{isWorking ? t.deleteGame.working : message}</p>
+          <p role="status" className="status">{working === "deletion" ? t.deleteGame.working : message}</p>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">
             {/* aria-disabled rather than disabled: the button just pressed keeps the focus while it works. */}

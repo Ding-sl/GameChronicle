@@ -75,6 +75,7 @@ What changes for players, version by version. The numbers follow
 - Leaving a chronicle while it opens no longer starts an update out of sight, which nothing could stop.
 - "Stop", and the buttons of the windows that delete or add a game, no longer lose the keyboard focus
   once pressed.
+- "Export first", in the window that deletes a game, no longer says that the game is being deleted.
 - New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
   characters, with the game's own lines and your answers, the quests with the entries of your
   journal, the places you set foot in, your skills, traits and background; the quests under way
