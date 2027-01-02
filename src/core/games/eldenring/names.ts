@@ -29,7 +29,7 @@ const OPEN_WORLD_AREAS: ReadonlyMap<number, string> = new Map([
   [6402, "Greyoll's Dragonbarrow"],
   [6500, "Forbidden Lands"],
   [6501, "Mountaintops of the Giants"],
-  [6502, "Consecrated Snowfield"],
+  [6502, "Mountaintops of the Giants"],
   [6503, "Consecrated Snowfield"],
   [6800, "Gravesite Plain"],
   [6810, "Gravesite Plain"],
@@ -46,6 +46,12 @@ const OPEN_WORLD_AREAS: ReadonlyMap<number, string> = new Map([
   [6930, "Scaduview"],
   [6940, "Ancient Ruins of Rauh"],
   [6941, "Ancient Ruins of Rauh"],
+]);
+
+/** Regions outside a castle, numbered as if they were inside. */
+const REGIONS_AT_THE_GATES: ReadonlyMap<number, string> = new Map([
+  [1100011, "Capital Outskirts"],
+  [1400011, "Liurnia of the Lakes"],
 ]);
 
 /**
@@ -68,7 +74,7 @@ const AREA_IN_SHARED_MAP = new Map(
 export function areaOfRegion(region: number): string | undefined {
   const start = Math.floor(region / 1000);
   const map = String(start).padStart(4, "0");
-  const area = OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
+  const area = REGIONS_AT_THE_GATES.get(region) ?? OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
   return area?.includes(SEPARATOR) ? AREA_IN_SHARED_MAP.get(region) : area;
 }
 
