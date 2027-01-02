@@ -1,0 +1,103 @@
+import { DEATHS_NOT_SOUGHT, STEAM_VERSION_TRIED, type Coverage } from "../../coverage";
+
+export const STARFIELD_COVERAGE: Coverage = {
+  topics: { dialogue: "yes", quests: "yes", places: "yes", deaths: "no", level: "yes", playtime: "yes" },
+  told: [
+    {
+      fr: "Les conversations avec les personnages nommés, avec les répliques du jeu et tes réponses ; les passants, la radio et les phrases de combat sont laissés de côté",
+      en: "The conversations with named characters, with the game's own lines and your answers; passers-by, the radio and what is shouted in combat are left out",
+      "zh-CN": "与有名字的角色的对话，使用游戏原本的台词和你的回答；不包括路人、广播和战斗中的喊话",
+      ru: "Разговоры с персонажами, у которых есть имя, с репликами из игры и твоими ответами; прохожие, радио и выкрики в бою не учитываются",
+      es: "Las conversaciones con los personajes que tienen nombre, con las frases del juego y tus respuestas; se dejan de lado los transeúntes, la radio y las frases de combate",
+      "pt-BR": "As conversas com os personagens que têm nome, com as falas do jogo e as suas respostas; ficam de fora os passantes, o rádio e as frases de combate",
+    },
+    {
+      fr: "Les quêtes principales, de faction, secondaires et de compagnon, avec les entrées du journal, dans le récit et dans le panneau « Quêtes en cours »",
+      en: "The main, faction, side and companion quests, with the journal's entries, in the story and in the panel of quests under way",
+      "zh-CN": "主线、阵营、支线和同伴任务，附日志条目，出现在故事和进行中任务面板里",
+      ru: "Основные, фракционные, побочные задания и задания спутников с записями журнала, в рассказе и на панели текущих заданий",
+      es: "Las misiones principales, de facción, secundarias y de compañeros, con las entradas del diario, en el relato y en el panel de misiones en curso",
+      "pt-BR": "As missões principais, de facção, secundárias e dos companheiros, com as entradas do diário, na história e no painel de missões em andamento",
+    },
+    {
+      fr: "Les activités et les contrats répétitifs, en une ligne chacun, et quelques compteurs du jeu (ennemis tués, vaisseaux détruits, planètes visitées)",
+      en: "The activities and the repeatable contracts, in one line each, and a few of the game's counters (enemies killed, ships destroyed, planets visited)",
+      "zh-CN": "活动和可重复的合约，各占一行，以及游戏的几项计数（击杀的敌人、摧毁的飞船、到访的行星）",
+      ru: "Занятия и повторяемые контракты, каждый вид одной строкой, и несколько счётчиков игры (убитые враги, уничтоженные корабли, посещённые планеты)",
+      es: "Las actividades y los contratos repetibles, en una línea cada uno, y algunos contadores del juego (enemigos abatidos, naves destruidas, planetas visitados)",
+      "pt-BR": "As atividades e os contratos repetíveis, em uma linha cada, e alguns contadores do jogo (inimigos mortos, naves destruídas, planetas visitados)",
+    },
+    {
+      fr: "Les lieux où tu mets le pied pour la première fois, les compétences apprises, les traits et l'historique du personnage",
+      en: "The places you set foot in for the first time, the skills learned, the character's traits and background",
+      "zh-CN": "你首次踏足的地点、学会的技能、角色的特质和背景",
+      ru: "Места, куда ты ступаешь впервые, изученные навыки, особенности и предыстория персонажа",
+      es: "Los lugares que pisas por primera vez, las habilidades aprendidas, los rasgos y el trasfondo del personaje",
+      "pt-BR": "Os lugares em que você pisa pela primeira vez, as habilidades aprendidas, as características e o histórico do personagem",
+    },
+  ],
+  notInSaves: [
+    {
+      fr: "L'ordre exact des conversations d'une même session : il suit les sauvegardes faites entre-temps, puis l'ordre des quêtes et de leurs scènes",
+      en: "The exact order of the conversations of a session: it follows the saves made meanwhile, then the order of the quests and of their scenes",
+      "zh-CN": "同一次游玩中对话的确切顺序：先按期间的存档排列，再按任务及其场景的顺序",
+      ru: "Точный порядок разговоров внутри сессии: он следует за сделанными по ходу сохранениями, затем за порядком заданий и их сцен",
+      es: "El orden exacto de las conversaciones de una sesión: sigue las partidas guardadas entretanto, y luego el orden de las misiones y de sus escenas",
+      "pt-BR": "A ordem exata das conversas de uma sessão: ela segue os jogos salvos nesse meio-tempo, depois a ordem das missões e de suas cenas",
+    },
+    {
+      fr: "Les contrats terminés : la sauvegarde ne garde que ceux en cours",
+      en: "The contracts completed: the save only keeps those under way",
+      "zh-CN": "已完成的合约：存档只保留进行中的合约",
+      ru: "Завершённые контракты: в сохранении остаются только текущие",
+      es: "Los contratos terminados: la partida guardada solo conserva los que están en curso",
+      "pt-BR": "Os contratos concluídos: o jogo salvo só guarda os que estão em andamento",
+    },
+  ],
+  notRead: [
+    DEATHS_NOT_SOUGHT,
+    {
+      fr: "L'affinité des compagnons et les pouvoirs : pas encore lus",
+      en: "The companions' affinity and the powers: not read yet",
+      "zh-CN": "同伴的亲密度和能力：尚未读取",
+      ru: "Отношения со спутниками и способности: пока не читаются",
+      es: "La afinidad de los compañeros y los poderes: todavía no se leen",
+      "pt-BR": "A afinidade dos companheiros e os poderes: ainda não são lidos",
+    },
+    {
+      fr: "Le rang des compétences, et les entrées du journal que le jeu choisit selon tes actes",
+      en: "The rank of the skills, and the journal entries the game picks according to what you did",
+      "zh-CN": "技能等级，以及游戏根据你的行为选择的日志条目",
+      ru: "Ранг навыков и записи журнала, которые игра выбирает по твоим поступкам",
+      es: "El rango de las habilidades y las entradas del diario que el juego elige según tus actos",
+      "pt-BR": "O nível das habilidades e as entradas do diário que o jogo escolhe conforme os seus atos",
+    },
+  ],
+  goodToKnow: [
+    {
+      fr: "Passer par l'Unité continue la même partie dans un autre univers, et le récit le dit ; ce passage n'a pas encore été vérifié avec de vraies sauvegardes",
+      en: "Going through the Unity continues the same playthrough in another universe, and the story says so; this has not been checked with real saves yet",
+      "zh-CN": "穿过“归一”后，同一进度会在另一个宇宙中继续，故事也会说明；这一点尚未用真实存档验证",
+      ru: "После прохода через Единство то же прохождение продолжается в другой вселенной, и рассказ об этом говорит; на настоящих сохранениях это ещё не проверено",
+      es: "Pasar por la Unidad continúa la misma partida en otro universo, y el relato lo dice; esto aún no se ha comprobado con partidas guardadas reales",
+      "pt-BR": "Passar pela Concórdia continua o mesmo jogo em outro universo, e a história conta isso; isso ainda não foi verificado com jogos salvos reais",
+    },
+    {
+      fr: "Le jeu réutilise ses sauvegardes automatiques et rapides : une session dont il ne reste aucune sauvegarde est racontée avec la suivante",
+      en: "The game uses its automatic and quick saves again: a session none of whose saves is left is told with the next one",
+      "zh-CN": "游戏会重复使用自动存档和快速存档：没有留下任何存档的游玩会并入下一次讲述",
+      ru: "Игра перезаписывает автосохранения и быстрые сохранения: сессия, от которой не осталось ни одного, рассказывается вместе со следующей",
+      es: "El juego reutiliza sus partidas automáticas y rápidas: una sesión de la que no queda ninguna se cuenta con la siguiente",
+      "pt-BR": "O jogo reutiliza seus salvamentos automáticos e rápidos: uma sessão da qual não resta nenhum é contada com a seguinte",
+    },
+    {
+      fr: "Le jeu n'a pas de textes en russe : les noms et les répliques sont alors ceux de la version anglaise",
+      en: "The game has no Russian texts: the names and lines are then those of the English version",
+      "zh-CN": "游戏没有俄语文本：此时名称和台词使用英文版",
+      ru: "В игре нет русских текстов: имена и реплики берутся из английской версии",
+      es: "El juego no tiene textos en ruso: los nombres y las frases son entonces los de la versión inglesa",
+      "pt-BR": "O jogo não tem textos em russo: os nomes e as falas são então os da versão em inglês",
+    },
+    STEAM_VERSION_TRIED,
+  ],
+};

@@ -39,15 +39,32 @@ export interface Plugin {
 export const typeAt = (bytes: Uint8Array, start: number) =>
   String.fromCharCode(bytes[start], bytes[start + 1], bytes[start + 2], bytes[start + 3]);
 
+/**
+ * Where the record or the group at `p` ends, in a part of a plugin that stops at `end`. An error when
+ * it does not fit: what would be missing must not pass for absent.
+ */
+export function endOfRecord(bytes: Uint8Array, p: number, end: number): number {
+  if (p + RECORD_HEADER_SIZE <= end) {
+    const size = new DataView(bytes.buffer, bytes.byteOffset + p + 4, 4).getUint32(0, true);
+    // A group's size counts its own header; a smaller one would never move on.
+    const next = typeAt(bytes, p) === "GRUP" ? p + size : p + RECORD_HEADER_SIZE + size;
+    if (next >= p + RECORD_HEADER_SIZE && next <= end) return next;
+  }
+  throw new Error(`Malformed group in a plugin, at ${p}`);
+}
+
+/** The fields of a record, which they fill exactly: an error otherwise. */
 export function parseSubrecords(data: Uint8Array): Subrecord[] {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const out: Subrecord[] = [];
   let p = 0;
   let nextSize: number | null = null;
-  while (p + 6 <= data.length) {
+  while (p < data.length) {
+    if (p + 6 > data.length) throw new Error("Malformed record in a plugin");
     const type = typeAt(data, p);
     let size = view.getUint16(p + 4, true);
     if (type === "XXXX") {
+      if (size !== 4 || p + 10 > data.length) throw new Error("Malformed record in a plugin");
       nextSize = view.getUint32(p + 6, true);
       p += 6 + size;
       continue;
@@ -56,6 +73,7 @@ export function parseSubrecords(data: Uint8Array): Subrecord[] {
       size = nextSize;
       nextSize = null;
     }
+    if (p + 6 + size > data.length) throw new Error("Malformed record in a plugin");
     out.push({ type, data: data.subarray(p + 6, p + 6 + size) });
     p += 6 + size;
   }
@@ -76,10 +94,12 @@ export interface PluginHeader {
   size: number;
 }
 
-export function parsePluginHeader(name: string, bytes: Uint8Array): PluginHeader {
+/** Its errors, and those of `parsePlugin`, do not name the plugin: the copied diagnostics would tell which mods are installed. */
+export function parsePluginHeader(bytes: Uint8Array): PluginHeader {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (typeAt(bytes, 0) !== "TES4") throw new Error(`${name} is not a plugin`);
+  if (typeAt(bytes, 0) !== "TES4") throw new Error("Not a plugin");
   const size = RECORD_HEADER_SIZE + view.getUint32(4, true);
+  if (size > bytes.length) throw new Error("Plugin cut short");
   const flags = view.getUint32(8, true);
   const masters = parseSubrecords(bytes.subarray(RECORD_HEADER_SIZE, size))
     .filter((s) => s.type === "MAST")
@@ -89,7 +109,7 @@ export function parsePluginHeader(name: string, bytes: Uint8Array): PluginHeader
 
 export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const { masters, isLocalized, size: headerSize } = parsePluginHeader(name, bytes);
+  const { masters, isLocalized, size: headerSize } = parsePluginHeader(bytes);
 
   // A record is the plugin's own when the index byte of its form id is not one of its
   // masters (the engine maps any higher index to the plugin itself).
@@ -97,18 +117,15 @@ export function parsePlugin(name: string, bytes: Uint8Array): Plugin {
   const stack: [number, number][] = [[headerSize, bytes.length]];
   while (stack.length > 0) {
     let [p, end] = stack.pop()!;
-    while (p + RECORD_HEADER_SIZE <= end) {
-      const size = view.getUint32(p + 4, true);
+    while (p < end) {
+      const next = endOfRecord(bytes, p, end);
       if (typeAt(bytes, p) === "GRUP") {
-        // A group's size counts its own header; a smaller one would never move on.
-        if (size < RECORD_HEADER_SIZE) throw new Error(`${name}: malformed group at ${p}`);
-        stack.push([p + RECORD_HEADER_SIZE, p + size]);
-        p += size;
-        continue;
+        stack.push([p + RECORD_HEADER_SIZE, next]);
+      } else {
+        const formId = view.getUint32(p + 12, true);
+        if (formId >>> 24 >= masters.length) ownRecords.set(formId & OBJECT_MASK, p);
       }
-      const formId = view.getUint32(p + 12, true);
-      if (formId >>> 24 >= masters.length) ownRecords.set(formId & OBJECT_MASK, p);
-      p += RECORD_HEADER_SIZE + size;
+      p = next;
     }
   }
   return { name, masters, isLocalized, bytes, ownRecords };
@@ -128,9 +145,8 @@ export async function readRecord(plugin: Plugin, objectId: number): Promise<Plug
 /** The record that starts at `p`. */
 export async function readRecordAt(bytes: Uint8Array, p: number): Promise<PluginRecord> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const size = view.getUint32(p + 4, true);
   const flags = view.getUint32(p + 8, true);
-  let data = bytes.subarray(p + RECORD_HEADER_SIZE, p + RECORD_HEADER_SIZE + size);
+  let data = bytes.subarray(p + RECORD_HEADER_SIZE, endOfRecord(bytes, p, bytes.length));
   // Compressed records: u32 uncompressed size, then a zlib stream.
   if (flags & FLAG_COMPRESSED) data = await inflate(data.subarray(4));
   return { type: typeAt(bytes, p), subrecords: parseSubrecords(data) };

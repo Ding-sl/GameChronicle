@@ -55,6 +55,7 @@ const LAYOUTS: &[Layout] = &[
             "records/{n:4}-{n:2}-{n:2}_{n:2}-{n:2}-{n:2}_{profile_survival|user001}.{n}",
         ],
     },
+    Layout { game: "starfield", unneeded: &[], kept: &["{name?}_{id}/{a}{n?}_{id}{_|SM|M|S}{HEX}_{n:3}{n?}_{n:14}_{n}_{n}_{n}.sfs"] },
 ];
 
 /// What a token of a pattern stands for: characters of one kind, and how many of them.
@@ -185,6 +186,8 @@ mod tests {
             ("the-long-dark", "story-2/2026-12-01_10-00-00_story2".into()),
             ("the-long-dark", "records/2026-12-01_10-00-00_profile_survival".into()),
             ("the-long-dark", "records/2026-12-01_10-00-00_user001.2".into()),
+            ("starfield", "Brynja_0A1B2C3D/Save3_0A1B2C3D_4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
+            ("starfield", "Brynja_0A1B2C3D/Autosave1_0A1B2C3DM4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
         ] {
             assert!(!may_go(game, &file), "{file}");
             assert!(may_go(game, &format!("{file}{CUT_SHORT}")), "{file}");

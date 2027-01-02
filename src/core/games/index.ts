@@ -10,6 +10,7 @@ import { createLongDarkModule, LONG_DARK_ID } from "./longdark";
 import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
 import { createMortalShell2Module, MORTAL_SHELL_2_ID } from "./mortalshell2";
 import { createSkyrimModule } from "./skyrim";
+import { createStarfieldModule, STARFIELD_ID } from "./starfield";
 import { createStellarBladeModule, STELLAR_BLADE_ID } from "./stellarblade";
 
 /**
@@ -27,5 +28,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createMortalShell2Module(io, config.gameSettings[MORTAL_SHELL_2_ID], uiLanguage),
     createStellarBladeModule(io, config.gameSettings[STELLAR_BLADE_ID]),
     createLongDarkModule(io, config.gameSettings[LONG_DARK_ID], uiLanguage),
+    createStarfieldModule(io, config.gameSettings[STARFIELD_ID]),
   ];
 }

@@ -38,6 +38,7 @@ episode told in a paragraph, with the player's own note below](docs/images/chron
 | [Mortal Shell II](docs/games/mortal-shell-2.md) | conversations, bosses, shells and their memories, places | |
 | [Stellar Blade](docs/games/stellar-blade.md) | scenes and dialogue, quests, bosses, documents, places | |
 | [The Long Dark](docs/games/the-long-dark.md) | journal of each day, places, injuries, missions | |
+| [Starfield](docs/games/starfield.md) | conversations, quests, places, skills | |
 
 Each game's page says what its story tells and what is missing;
 [Supported games](docs/games/README.md) compares them

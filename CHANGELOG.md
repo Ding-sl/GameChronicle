@@ -45,6 +45,12 @@ What changes for players, version by version. The numbers follow
   option in the game's settings keeps them on your PC. Everything played before the first copy of a save
   is one prologue episode. How a survival ended is told from the record the game keeps, which has not
   been tried on a real one yet.
+- The diagnostics you copy no longer name a Skyrim mod whose file cannot be read; the screen still does.
+- New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
+  characters, with the game's own lines and your answers, the quests with the entries of your
+  journal, the places you set foot in, your skills, traits and background; the quests under way
+  show in their panel, contracts and activities in one line each. Going through the Unity goes on
+  with the same playthrough. Deaths, the companions' affinity and the powers are not read yet.
 - What each game's story tells is now written down: what its saves leave out, what the app does
   not read yet, and what it needs. It is on the game's page in the app, under "What the story
   tells", even before the game is enabled, and on GitHub, with a table that compares the games.

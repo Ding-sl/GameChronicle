@@ -67,7 +67,7 @@ describe("plugins and strings", () => {
 
   it("refuses a group too small to hold its own header", () => {
     const bytes = plugin(["Skyrim.esm"], 0, record("GRUP", 0, []));
-    expect(() => parsePlugin("Fjell.esp", bytes)).toThrow(/malformed group/);
+    expect(() => parsePlugin("Fjell.esp", bytes)).toThrow(/^Malformed group in a plugin, at \d+$/);
   });
 
   it("reads a .strings table from a BSA archive", async () => {
@@ -103,6 +103,39 @@ describe("GameNames.placeNames", () => {
     expect(await names!.placeNames(ids)).toEqual(
       new Map([["ValboisHall", "Salle de Valbois"], ["FjellStartCell", null], ["FjellWorld", "Fjell"], ["Nowhere", null]]),
     );
+  });
+
+  it("goes on after a place whose record is damaged", async () => {
+    const io = setup();
+    const damaged = record("CELL", 0x01000902, [...sub("EDID", zstr("Broken")), 1, 2, 3]);
+    const world = record("WRLD", 0x01000901, [...sub("EDID", zstr("FjellWorld")), ...sub("FULL", zstr("Fjell"))]);
+    io.files.set(`${data}\\Fjell.esp`, plugin(["Skyrim.esm"], 0, [...damaged, ...world]));
+    const names = await GameNames.open(io, sources);
+    expect((await names!.placeNames(ids)).get("FjellWorld")).toBe("Fjell");
+  });
+
+  it("looks again for a place while a plugin is held by another program, not for one in a damaged plugin", async () => {
+    const io = setup();
+    const { readBytes } = io;
+    const fjell = `${data}\\Fjell.esp`;
+    let reads = 0;
+    let isLocked = true;
+    io.readBytes = async (path, ...range) => {
+      if (path === fjell) reads++;
+      if (path === fjell && isLocked) throw new Error("locked");
+      return readBytes(path, ...range);
+    };
+    const names = await GameNames.open(io, sources);
+    expect(await names!.placeNames(["ValboisHall", "FjellWorld"])).toEqual(new Map([["ValboisHall", "Salle de Valbois"]]));
+    isLocked = false;
+    expect((await names!.placeNames(["FjellWorld"])).get("FjellWorld")).toBe("Fjell");
+
+    io.files.set(fjell, new Uint8Array(200));
+    const others = await GameNames.open(io, sources);
+    expect((await others!.placeNames(["FjellWorld"])).get("FjellWorld")).toBeNull();
+    reads = 0;
+    await others!.placeNames(["FjellWorld"]);
+    expect(reads).toBe(0);
   });
 
   it("answers from its cache without scanning the plugins again", async () => {
@@ -181,6 +214,22 @@ describe("resolveDialogueNames", () => {
     const list = entries();
     await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, list);
     expect(list[1].speaker).toBe("Captain");
+  });
+
+  it("loses only the names of a mod that cannot be read, and finds them once it can", async () => {
+    const io = setup();
+    const fjell = `${data}\\Fjell.esp`;
+    const good = io.files.get(fjell)!;
+    // Cut inside its last record: an error for the whole plugin.
+    io.files.set(fjell, good.subarray(0, good.length - 2));
+    const list = entries();
+    await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, list);
+    expect(list.map((e) => e.speaker)).toEqual(["Brynja", undefined, "Renamed", undefined]);
+    expect(list[0].location).toBe("Valbois");
+    io.files.set(fjell, good);
+    const again = entries();
+    await resolveDialogueNames(io, { dataDir: data, language: "french", savePath }, again);
+    expect(again[1].speaker).toBe("Garde");
   });
 
   it("does nothing without the game's data", async () => {
