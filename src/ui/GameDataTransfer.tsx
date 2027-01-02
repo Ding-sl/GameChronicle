@@ -18,8 +18,8 @@ import { Modal } from "./Modal";
 interface Props {
   io: Io;
   game: GameModule;
-  /** An update, or another import, is writing the data an import replaces. */
-  isBusy: boolean;
+  /** What is running, an update, a clean-up or another import: it may use the data an import replaces. */
+  busyReason: string | null;
   /** Called as an import starts, then ends: meanwhile nothing else may write the app's data. */
   onImporting: (isRunning: boolean) => void;
 }
@@ -49,7 +49,7 @@ export async function exportGameData(io: Io, game: GameModule, t: Messages): Pro
 }
 
 /** Export and import of the app's data for one game (chronicles, notes, tasks). */
-export function GameDataTransfer({ io, game, isBusy, onImporting }: Props) {
+export function GameDataTransfer({ io, game, busyReason, onImporting }: Props) {
   const { t } = useI18n();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +105,7 @@ export function GameDataTransfer({ io, game, isBusy, onImporting }: Props) {
     });
   };
 
+  const isImportLocked = isWorking || busyReason !== null;
   const nameOf = (id: string) => pending?.names.get(id) ?? id;
 
   return (
@@ -112,10 +113,11 @@ export function GameDataTransfer({ io, game, isBusy, onImporting }: Props) {
       <h2 id="transfer-heading">{t.transfer.title}</h2>
       <p className="muted">{t.transfer.help}</p>
       <div className="actions">
-        <button className="ghost" onClick={exportData} disabled={isWorking}>{t.transfer.export}</button>
-        <button className="ghost" onClick={pickFile} disabled={isWorking || isBusy}>{t.transfer.import}</button>
+        {/* aria-disabled rather than disabled: the button keeps the focus while it works. */}
+        <button className="ghost" aria-disabled={isWorking} onClick={isWorking ? undefined : exportData}>{t.transfer.export}</button>
+        <button className="ghost" aria-disabled={isImportLocked} onClick={isImportLocked ? undefined : pickFile}>{t.transfer.import}</button>
       </div>
-      <p role="status" className="status">{message ?? (isBusy && !isWorking ? t.diagnostics.busy : null)}</p>
+      <p role="status" className="status">{message ?? (isWorking ? null : busyReason)}</p>
       {error && <p className="error" role="alert">{error}</p>}
 
       <Modal
@@ -161,7 +163,7 @@ export function GameDataTransfer({ io, game, isBusy, onImporting }: Props) {
               </>
             )}
             <div className="actions">
-              <button onClick={confirmImport} disabled={isBusy}>{t.transfer.confirm}</button>
+              <button onClick={confirmImport} disabled={busyReason !== null}>{t.transfer.confirm}</button>
               <button className="ghost" onClick={() => setPending(null)}>{t.common.cancel}</button>
             </div>
           </>

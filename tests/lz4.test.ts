@@ -42,12 +42,16 @@ describe("lz4Frame", () => {
     expect(frame(FRAME)).toBe(TEXT);
   });
 
-  it("passes over a content size and checksums", () => {
+  it("passes over checksums, and refuses a content size that is not the one expected", () => {
     const sum = [1, 2, 3, 4];
-    const header = [...u32(0x184d2204), 0x5c, 0x40, ...u32(2), ...u32(0), 0];
+    const sized = (low: number, high: number) => [...u32(0x184d2204), 0x5c, 0x40, ...u32(low), ...u32(high), 0];
+    const header = sized(2, 0);
     expect(frame([...header, ...stored(STORED), ...sum, ...u32(0), ...sum], 2)).toBe("fg");
     for (const last of [[], sum.slice(1)]) {
       expect(() => frame([...header, ...stored(STORED), ...sum, ...u32(0), ...last], 2)).toThrow("LZ4 frame cut short");
+    }
+    for (const other of [sized(3, 0), sized(2, 1)]) {
+      expect(() => frame([...other, ...stored(STORED), ...sum, ...u32(0), ...sum], 2)).toThrow("LZ4 frame of another size");
     }
   });
 

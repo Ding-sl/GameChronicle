@@ -29,6 +29,11 @@ export interface EpisodeSource {
   /** Absent for games without playtime. */
   playtimeStartSec?: number;
   playtimeEndSec?: number;
+  /**
+   * The game's counter is missing or estimated at one end of the episode: the two values above
+   * place it, their difference is not a duration to show.
+   */
+  isPlaytimeUnknown?: boolean;
   /** Absent for games without levels. */
   levelStart?: number;
   levelEnd?: number;
@@ -53,6 +58,12 @@ export interface EpisodeSource {
    * neither written nor rewritten until it can be.
    */
   isUnreadable?: boolean;
+}
+
+/** Time played in an episode by the game's own counter; undefined when it does not tell. */
+export function episodePlaytimeSec({ playtimeStartSec, playtimeEndSec, isPlaytimeUnknown }: EpisodeSource): number | undefined {
+  if (isPlaytimeUnknown || playtimeStartSec === undefined || playtimeEndSec === undefined) return undefined;
+  return playtimeEndSec - playtimeStartSec;
 }
 
 /** Playtime, or the in-game clock that stands in for it; undefined when it could not be read. */
@@ -120,6 +131,7 @@ export function buildEpisodes(data: CharacterData): EpisodeSource[] {
   }
 
   let previousClock = 0;
+  let isPreviousClockKnown = !data.isPlaytimeStartUnknown;
   let previousLevel = sessions[0]?.[0]?.level;
   let previousSave: SaveInfo | undefined;
   const episodes: EpisodeSource[] = [];
@@ -134,6 +146,7 @@ export function buildEpisodes(data: CharacterData): EpisodeSource[] {
     // What was not read before the session would look new in it.
     const isUnreadable = isOwnUnreadable || (previousSave !== undefined && isEndUnreadable(previousSave));
     const hasPlaytime = last.playtimeSec !== undefined;
+    const isLastClockKnown = clockOf(last) !== undefined && !last.isPlaytimeEstimated;
     episodes.push({
       id: first.file,
       number: episodes.length + 1,
@@ -141,6 +154,7 @@ export function buildEpisodes(data: CharacterData): EpisodeSource[] {
       startRealMs: first.realTimeMs - (hasPlaytime ? Math.max(0, (clockOf(first) ?? previousClock) - previousClock) * 1000 : 0),
       endRealMs: last.realTimeMs,
       ...(hasPlaytime ? { playtimeStartSec: previousClock, playtimeEndSec: last.playtimeSec } : {}),
+      ...(hasPlaytime && !(isPreviousClockKnown && isLastClockKnown) ? { isPlaytimeUnknown: true } : {}),
       levelStart: isLevelReset(previousLevel, first.level) ? first.level : previousLevel,
       levelEnd: last.level,
       locations: [...new Set(saves.flatMap((s) => (s.location ? [s.location] : [])))],
@@ -149,6 +163,7 @@ export function buildEpisodes(data: CharacterData): EpisodeSource[] {
       ...(isUnreadable ? { isUnreadable } : {}),
     });
     previousClock = lastClock;
+    isPreviousClockKnown = isLastClockKnown;
     previousLevel = last.level;
     previousSave = last;
   });

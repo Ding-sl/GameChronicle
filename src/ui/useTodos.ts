@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Io } from "../core/io";
+import type { Language } from "../core/language";
 import { saveTodos } from "../core/store";
 import { createTodo, removeTodo, setTodoDone, updateTodo, type Todo } from "../core/todos";
 import { useI18n } from "./i18n/context";
@@ -9,6 +10,8 @@ export interface EpisodeChoice {
   id: string;
   number: number;
   title: string;
+  /** That of a written title; absent for "to be written", in the interface's. */
+  language?: Language;
 }
 
 export interface TodoControls {

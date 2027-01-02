@@ -9,7 +9,7 @@ themselves; no code from other tools was used.
 | Source | Content | Used for |
 | --- | --- | --- |
 | Profile `GriffinSave.<n>.sav` | conversations played, unlocks, act, runs, planets, encounters | dialogue, progress, timeline |
-| Run `GriffinRun.<n>.<n>.sav` | the run in progress | copied with the profile, not read |
+| Run `GriffinRun.<n>.<n>.sav` | the run in progress | not read, not copied |
 | `Game.locres` (archives) | dialogue lines, names of characters, planets, acts, favours | texts, in the writing language |
 
 The saves hold no playtime, no date and no place. There is one profile, overwritten as the
@@ -42,8 +42,9 @@ Read in `MetaProgressionData`:
 | `MysteryInteractionsCompleted` | encounters completed (`MYST_106A_Rager_FavourSequence`) |
 
 The app's backup keeps every state of the profile as
-`<backupRoot>\shade\<seconds>-GriffinSave.6.sav`, with the run beside it
-(`<seconds>-GriffinRun.0.6.sav`), `<seconds>` being the profile's modification time.
+`<backupRoot>\shade\<seconds>-GriffinSave.6.sav`, `<seconds>` being the profile's modification
+time. Run files (`<seconds>-GriffinRun.0.6.sav`) copied by earlier versions of the app are what the
+[clean-up of the copies](architecture.md#clean-up) removes: nothing reads them.
 
 ## Archives
 

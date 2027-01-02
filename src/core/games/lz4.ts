@@ -81,8 +81,11 @@ export function lz4Frame(src: Uint8Array, size: number): Uint8Array {
   if (view.getUint32(take(4), true) !== FRAME_MAGIC) throw new Error("Not an LZ4 frame");
   const flags = src[take(1)];
   if (flags >> 6 !== FRAME_VERSION || flags & FLAG_DICTIONARY) throw new Error("LZ4 frame not read");
-  // Largest block, content size, header checksum.
-  take(1 + (flags & FLAG_CONTENT_SIZE ? 8 : 0) + 1);
+  take(1); // largest block
+  if (flags & FLAG_CONTENT_SIZE && view.getBigUint64(take(8), true) !== BigInt(size)) {
+    throw new Error(`LZ4 frame of another size than the ${size} bytes expected`);
+  }
+  take(1); // header checksum
   let end = 0;
   for (;;) {
     const header = view.getUint32(take(4), true);

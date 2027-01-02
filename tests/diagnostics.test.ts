@@ -12,6 +12,7 @@ import {
 } from "../src/core/diagnostics";
 import { diagnosticsReport, redact } from "../src/core/diagnosticsReport";
 import { AppError, type AppErrorInfo } from "../src/core/errors";
+import { SWITCH_ON } from "../src/core/gameSettings";
 import type { Io } from "../src/core/io";
 import { LANGUAGES, type Localized } from "../src/core/language";
 import type { GameModule } from "../src/core/types";
@@ -178,6 +179,12 @@ describe("game checks", () => {
       "warning backupNone",
       "ok partieRead",
     ]);
+  });
+
+  it("takes no switch for a folder", async () => {
+    const settingFields = [field("saveDir"), { ...field("sendNotes"), kind: "switch" as const, defaultValue: SWITCH_ON }];
+    const { test } = await diagnose(testIo(), testGame({ settingFields }));
+    expect(summary(test)).toEqual(["ok folderFound", "warning backupNone", "ok partieRead"]);
   });
 
   it("gives the date of the newest copied file, in subfolders too", async () => {

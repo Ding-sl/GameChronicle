@@ -17,6 +17,7 @@ import { episodePrompt } from "../src/core/prompts";
 import { resolveWriter } from "../src/core/services";
 import { loadConfig } from "../src/core/store";
 import { visibleThreads } from "../src/core/threads";
+import { episodePlaytimeSec } from "../src/core/timeline";
 import { createNodeIo } from "./nodeIo";
 
 const APP_IDENTIFIER = "dev.local.gamechronicle";
@@ -43,10 +44,8 @@ async function main() {
   } else if (command === "episodes") {
     const view = await loadView(io, game, characterId, writingLanguage);
     for (const ep of view.episodes) {
-      const played =
-        ep.playtimeEndSec === undefined || ep.playtimeStartSec === undefined
-          ? "-"
-          : `+${Math.round((ep.playtimeEndSec - ep.playtimeStartSec) / 60)} min`;
+      const playtimeSec = episodePlaytimeSec(ep);
+      const played = playtimeSec === undefined ? "-" : `+${Math.round(playtimeSec / 60)} min`;
       console.log(`#${ep.number} ${new Date(ep.startRealMs).toLocaleString("fr-FR")} → ${new Date(ep.endRealMs).toLocaleTimeString("fr-FR")}  ${played}  niv. ${ep.levelStart ?? "-"}→${ep.levelEnd ?? "-"}  ${ep.saves.length} sauv.  ${ep.entries.length} dialogues  ${ep.progressNew?.length ?? 0} progrès  ${ep.isUnreadable ? "illisible" : ep.isOutdated ? "à écrire" : "à jour"}  | ${ep.locations.join(" → ")}`);
     }
   } else if (command === "transcript") {

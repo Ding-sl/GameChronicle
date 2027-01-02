@@ -40,11 +40,3 @@ export function* changeForms({ body, changeFormsAt, changeFormCount }: SaveBody)
     yield { refId, changeFlags, type, readData: async () => (uncompressed > 0 ? inflate(data) : data) };
   }
 }
-
-/** Variable-size integer: the low 2 bits give the width (1, 2 or 4 bytes). */
-export function readVsval(view: DataView, at: number): [value: number, next: number] {
-  const width = view.getUint8(at) & 3;
-  if (width === 0) return [view.getUint8(at) >> 2, at + 1];
-  if (width === 1) return [view.getUint16(at, true) >> 2, at + 2];
-  return [view.getUint32(at, true) >>> 2, at + 4];
-}

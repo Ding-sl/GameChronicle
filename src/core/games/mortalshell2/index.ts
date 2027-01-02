@@ -363,7 +363,12 @@ export function createMortalShell2Module(
         location: game ? placeName(run.saves.get(info.file)?.respawnPlace, game.data, game.texts) : undefined,
         ...(isInDoubt(info.file) ? { isDialogueUnreadable: true } : {}),
       }));
-      return { character: { ...summaryOf(partie), location: saves[saves.length - 1].location }, saves, historyBySave };
+      return {
+        character: { ...summaryOf(partie), location: saves[saves.length - 1].location },
+        saves,
+        historyBySave,
+        ...(run.isPlaytimeStartUnknown ? { isPlaytimeStartUnknown: true } : {}),
+      };
     },
 
     async readProgress(io, characterId, saveFiles, language) {
