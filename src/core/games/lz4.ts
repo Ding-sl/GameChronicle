@@ -1,6 +1,8 @@
 /** Size a frame's block has when it is stored as it is. */
 const STORED_BLOCK = 0x80000000;
 const FRAME_MAGIC = 0x184d2204;
+/** Up to this length, copying byte by byte is faster than asking the engine to: most runs are short. */
+const SHORT_RUN = 32;
 /** Version 1 of the frame format, in the top two bits of its flags. */
 const FRAME_VERSION = 1;
 /** Each block stands alone: its copies stay in it. */
@@ -36,9 +38,13 @@ function decodeBlock(src: Uint8Array, dst: Uint8Array, from: number): number {
     const token = src[i++];
     const literals = readLength(token >> 4);
     check(i + literals <= src.length && o + literals <= dst.length);
-    dst.set(src.subarray(i, i + literals), o);
-    i += literals;
-    o += literals;
+    if (literals <= SHORT_RUN) {
+      for (let k = 0; k < literals; k++) dst[o++] = src[i++];
+    } else {
+      dst.set(src.subarray(i, i + literals), o);
+      i += literals;
+      o += literals;
+    }
     if (i >= src.length) break; // the last sequence has literals only
     check(i + 2 <= src.length);
     const distance = src[i] | (src[i + 1] << 8);
@@ -46,12 +52,12 @@ function decodeBlock(src: Uint8Array, dst: Uint8Array, from: number): number {
     const length = readLength(token & 15) + 4;
     check(distance > 0 && distance <= o && o + length <= dst.length);
     let back = o - distance;
-    if (distance >= length) {
+    if (length <= SHORT_RUN || distance < length) {
+      // Byte by byte, so that an overlapping match repeats.
+      for (let k = 0; k < length; k++) dst[o++] = dst[back++];
+    } else {
       dst.copyWithin(o, back, back + length);
       o += length;
-    } else {
-      // Overlapping match: copy byte by byte so it repeats.
-      for (let k = 0; k < length; k++) dst[o++] = dst[back++];
     }
   }
   return o;

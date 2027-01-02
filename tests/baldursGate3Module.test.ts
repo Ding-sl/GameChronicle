@@ -5,6 +5,7 @@ import { fittingEntries } from "../src/core/games/baldursgate3/story";
 import type { Io } from "../src/core/io";
 import { formatTranscript } from "../src/core/prompts";
 import type { DialogueEntry } from "../src/core/types";
+import { withWarnings, type Warning } from "../src/core/warnings";
 import {
   BACKUPS, CAMPAIGN, GAME, gameFiles, GUSTAV, LAEZEL, LAEZEL_IN_TEAM, lsf, meta, pak, pakParts, partyJson, QUESTS, RAGZLIN_DEFEATED, recentSave, save, saveId, savePath, SMITH, T0,
   type SaveFixture, type TalkFixture,
@@ -60,6 +61,7 @@ function setUp(files: Record<string, Uint8Array> = { ...saves(), ...gameFiles() 
 }
 const again = (io: Io) => createBaldursGate3Module(io, { gameDir: GAME }, "en");
 const episodesOf = async (io: Io, game = again(io)) => (await loadView(io, game, CAMPAIGN)).episodes;
+const CACHE = `A:\\cache\\baldurs-gate-3-stories-${CAMPAIGN}.read.json`;
 const hashes = async (io: Io) => (await episodesOf(io)).map((e) => [e.id, e.sourceHash]);
 
 describe("Baldur's Gate 3", () => {
@@ -465,6 +467,87 @@ describe("Baldur's Gate 3", () => {
     expect((await episodesOf(io)).map((e) => e.id)).toEqual([ID1, ID2]);
   });
 
+  describe("stories kept on disk", () => {
+    const MORE_THAN_ITS_DESCRIPTION = save(first).length * 0.75;
+    /** The saves whose story was read: the description of each is read every time. */
+    const storiesRead = async (io: Io, use: () => Promise<unknown>) => {
+      const sizes = new Map<string, number>();
+      const { readBytes } = io;
+      io.readBytes = async (path, ...range) => {
+        const bytes = await readBytes(path, ...range);
+        if (path.endsWith(".lsv")) sizes.set(path, (sizes.get(path) ?? 0) + bytes.length);
+        return bytes;
+      };
+      await use().finally(() => void (io.readBytes = readBytes));
+      return [...sizes].flatMap(([path, size]) => (size > MORE_THAN_ITS_DESCRIPTION ? [path] : []));
+    };
+
+    it("give the same story after a restart, without reading the saves again", async () => {
+      const { io, game } = setUp();
+      await game.backup(io, CAMPAIGN);
+      const view = async () => {
+        const { episodes } = await loadView(io, again(io), CAMPAIGN);
+        return episodes.map(({ id, sourceHash, entries, progressNew }) => ({ id, sourceHash, entries, progressNew }));
+      };
+      let before: unknown;
+      expect(await storiesRead(io, async () => (before = await view()))).toHaveLength(4);
+      let after: unknown;
+      expect(await storiesRead(io, async () => (after = await view()))).toEqual([]);
+      expect(after).toEqual(before);
+      io.files.delete(CACHE);
+      expect(await view()).toEqual(before);
+    });
+
+    it("are read again once the save is another one, even of the same date and size", async () => {
+      const { io } = setUp({ [savePath("QuickSave_2")]: save(second), ...gameFiles() });
+      await episodesOf(io);
+      const talks = second.talks!.map((t) => ({ ...t, at: t.at + 1 }));
+      const other = save({ ...second, talks });
+      expect(other.length).toBe(save(second).length);
+      io.files.set(savePath("QuickSave_2"), other);
+      const known = await hashes(io);
+      io.files.delete(CACHE);
+      expect(known).toEqual(await hashes(io));
+    });
+
+    it("are read again when the file was written since, were it to start the same", async () => {
+      const { io } = setUp();
+      await episodesOf(io);
+      const path = savePath("QuickSave_2");
+      const damaged = save(second);
+      const listAt = new DataView(damaged.buffer).getUint32(8, true);
+      io.files.set(path, damaged.fill(0, listAt - 50, listAt));
+      expect(await storiesRead(io, () => episodesOf(io))).toEqual([]);
+      const { listDir } = io;
+      io.listDir = async (dir) => (await listDir(dir)).map((e) => (e.name === "QuickSave_2.lsv" ? { ...e, mtimeMs: 1 } : e));
+      expect(await storiesRead(io, () => episodesOf(io))).toContain(path);
+    });
+
+    it("are made again when they are damaged or of another version", async () => {
+      const { io } = setUp();
+      const expected = await hashes(io);
+      const whole = await io.readText(CACHE);
+      const others = [["{", 1], ['{"version":"1","content":{}}', 1], [whole!.replace('"stories":{', '"stories":{},"former":{'), 1], [whole!.replace('"version":"1"', '"version":"0"'), 0]] as const;
+      for (const [damaged, warned] of others) {
+        await io.writeText(CACHE, damaged);
+        const warnings: Warning[] = [];
+        expect(await withWarnings((w) => warnings.push(w), () => hashes(io))).toEqual(expected);
+        expect(warnings.map((w) => w.area)).toEqual(Array.from({ length: warned }, () => "cache"));
+        expect(await io.readText(CACHE)).toBe(whole);
+      }
+    });
+
+    it("do not stop the story when they cannot be written", async () => {
+      const { io } = setUp();
+      const expected = await hashes(io);
+      io.files.delete(CACHE);
+      const full: Io = { ...io, writeText: (path, text) => (path === CACHE ? Promise.reject(new Error("disk full")) : io.writeText(path, text)) };
+      const warnings: Warning[] = [];
+      expect(await withWarnings((w) => warnings.push(w), () => hashes(full))).toEqual(expected);
+      expect(warnings.map((w) => w.message)).toEqual(["Cache not written"]);
+    });
+  });
+
   it("makes no copy of a save the game replaces meanwhile", async () => {
     const { io, game } = setUp();
     replaceAsCopied(io, "QuickSave_2.lsv");
@@ -549,6 +632,7 @@ describe("Baldur's Gate 3", () => {
     // Its description may be read, and not its story.
     const known = again(io);
     await known.listCharacters(dated);
+    io.files.delete(CACHE);
     expect((await episodesOf(without(dated, isNewest), known)).map((e) => [e.id, e.isUnreadable])).toEqual([[ID1, true]]);
     // Then its own time tells that it is newer, however soon after the last one it was made.
     io.files.set(savePath("QuickSave_2"), save({ ...soonAfter, time: T0 + 30 }));
