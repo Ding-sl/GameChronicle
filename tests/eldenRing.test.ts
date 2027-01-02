@@ -606,6 +606,21 @@ describe("timeline", () => {
     ]);
   });
 
+  it.each([
+    ["Carian Study Hall", 3411000, "Divine Tower of Liurnia", 3411090],
+    ["Sealed Tunnel", 3412011, "Divine Tower of West Altus", 3412090],
+  ])("does not tell the tower behind %s before it is reached", async (place, region, tower, towerRegion) => {
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, regions: [region] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [region, towerRegion] }],
+    ]);
+    const [id] = await ids();
+    expect((await episodes(id)).map(({ told }) => told.filter((text) => text.startsWith("Entered")))).toEqual([
+      [`Entered ${place} (area 1 of the journey)`],
+      [`Entered ${tower} (area 2 of the journey)`],
+    ]);
+  });
+
   it.each([6860001, 6860002, 6860004])("does so in the Land of Shadow too, for the region %i", async (manse) => {
     const regions = [2101000, 2101013, 6860000];
     const { ids, episodes } = await played([

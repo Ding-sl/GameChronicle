@@ -59,8 +59,8 @@ const REGIONS_OF_ANOTHER_AREA: ReadonlyMap<number, string> = new Map([
 ]);
 
 /**
- * The regions of the maps that two areas share. One of the two is reached much later: naming it too
- * early would be false, and would give the story away. A region missing here is not told.
+ * The regions of the maps that two areas share. One of the two is reached later, sometimes much later:
+ * naming it too early would be false, and would give the story away. A region missing here is not told.
  */
 const SHARED_MAP_REGIONS: Record<string, readonly number[]> = {
   "Ainsel River": [1201000, 1201001, 1201002, 1201003, 1201011, 1201012, 1201013, 1201014],
@@ -69,6 +69,10 @@ const SHARED_MAP_REGIONS: Record<string, readonly number[]> = {
   "Nokron, Eternal City": [
     1202000, 1202002, 1202003, 1202004, 1202007, 1202020, 1207021, 1207022, 1207023, 1207024, 1207025, 1207026,
   ],
+  "Carian Study Hall": [3411000, 3411001, 3411002, 3411003, 3411004, 3411005, 3411006, 3411007],
+  "Divine Tower of Liurnia": [3411090],
+  "Sealed Tunnel": [3412000, 3412001, 3412002, 3412003, 3412010, 3412011, 3412012, 3412013],
+  "Divine Tower of West Altus": [3412090],
 };
 const AREA_IN_SHARED_MAP = new Map(
   Object.entries(SHARED_MAP_REGIONS).flatMap(([area, regions]) => regions.map((region) => [region, area] as const)),
