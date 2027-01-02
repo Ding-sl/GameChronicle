@@ -172,7 +172,9 @@ the game may still be writing it.
 - each area entered, with its rank in the journey: several regions of the save make one area. Five
   maps cover two areas, one reached later than the other: there, the number of the region tells which
   one it is, checked against the Sites of Grace and the bosses the game's parameters give each region,
-  and against real saves for the underground ones;
+  and against real saves for the underground ones. The regions of the Carian Study Hall and of the two
+  towers have neither: their numbers come from ER-Save-Editor or from those around them, and have not
+  been checked on real saves;
 - each Site of Grace found;
 - each weapon, shield, talisman, spirit ashes, map, Great Rune and key item, in the order obtained.
   Affinities of weapons, and upgrades of weapons and spirit ashes, are left out: an upgraded one is
@@ -194,7 +196,7 @@ name that could not be confirmed stays in English, and so do those of items and 
 | Names | French | Simplified Chinese | Russian | Spanish | Brazilian Portuguese |
 | --- | --- | --- | --- | --- | --- |
 | Bosses (148) | 120 | 123 | 131 | 117 | 108 |
-| Places (135) | 34 | 35 | 38 | 33 | 25 |
+| Places (136) | 34 | 35 | 38 | 33 | 25 |
 
 The places that have one are mostly the regions and the great castles; the small dungeons have not.
 
