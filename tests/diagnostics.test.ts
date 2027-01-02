@@ -304,11 +304,32 @@ describe("report", () => {
 
   it("hides the home folder, addresses, saves and parties", () => {
     const text = redact(
-      "c:/users/ME/x C:\\\\Users\\\\me\\\\y me@example.com Save12_0A1B2C3D_0_42.ess Brynja_0A BrynjaX Brynja (fr)",
+      "c:/users/ME/x C:\\\\Users\\\\me\\\\y me@example.com Save12_0A1B2C3D_0_42.ess Exitsave3_0A1B2C3D_42.sfs Brynja_0A BrynjaX Brynja (fr)",
       HOME,
       ["Brynja", "Brynja (fr)"],
     );
-    expect(text).toBe("%USERPROFILE%/x %USERPROFILE%\\y <email> <save> <partie>_0A BrynjaX <partie>");
+    expect(text).toBe("%USERPROFILE%/x %USERPROFILE%\\y <email> <save> <save> <partie>_0A BrynjaX <partie>");
+  });
+
+  it.each([
+    ["a Steam id", "D:\\Saves\\EldenRing\\76561190000000000\\ER0000.sl2 (locked)", "D:\\Saves\\EldenRing\\<account>\\ER0000.sl2 (locked)"],
+    ["a Steam id anywhere else", "76561190000000000-old, id:76561200000000000.", "<account>-old, id:<account>."],
+    ["Steam's folder of an account", "C:\\Steam\\userdata\\1234\\1086940\\remote", "C:\\Steam\\userdata\\<account>\\1086940\\remote"],
+    ["Steam's achievements", "C:/Steam/appcache/stats/UserGameStats_1234_1245620.bin", "C:/Steam/appcache/stats/UserGameStats_<account>_1245620.bin"],
+    ["a folder with a long number", "saveDir: D:\\SaveGames\\12345678", "saveDir: D:\\SaveGames\\<account>"],
+    ["a folder inside the one of a Steam id", "D:\\Saves\\76561190000000000\\12345678\\1.sav", "D:\\Saves\\<account>\\<account>\\1.sav"],
+    ["a folder of Epic Games", "D:/SaveGames/0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d/Run.sav", "D:/SaveGames/<account>/Run.sav"],
+    ["a copy of a folder of Epic Games", "D:/SaveGames/0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d_2/Run.sav", "D:/SaveGames/<account>_2/Run.sav"],
+    ["an address that begins with a number", "D:\\12345678@example.com\\1.sav", "<email>"],
+  ])("hides an account: %s", (_what, text, hidden) => {
+    expect(redact(text, HOME, [])).toBe(hidden);
+    // Quoted as JSON.
+    expect(redact(JSON.stringify(text), HOME, [])).toBe(`"${hidden}"`);
+  });
+
+  it("keeps the numbers that name no account", () => {
+    const text = "D:\\Backups\\1700000000-ER0000.sl2 D:\\x\\1700000000.json D:\\Crimson\\0012\\1.paz 1700000000 ms";
+    expect(redact(text, HOME, [])).toBe(text);
   });
 
   it("never quotes a damaged file", () => {

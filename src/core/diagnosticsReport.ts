@@ -22,7 +22,16 @@ export interface ReportContext {
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Takes the home folder, web and email addresses, save names and partie names out of a text. */
+/** A Steam account, which has a public page: its id, wherever it is, and its number where Steam writes it. */
+const STEAM_ID = /(?<!\d)76561(?:19|20)\d{10}(?!\d)/g;
+const STEAM_NUMBER = /\b(userdata[\\/]|UserGameStats_)\d+/gi;
+/**
+ * A folder named after an account: a long number, or the 32 digits of Epic Games. In Steam's folder of an
+ * account, the numbers are those of the games; the copies of saves begin with a date and go on.
+ */
+const ACCOUNT_FOLDER = /(?<=[\\/])(?<!userdata[\\/]<account>[\\/])(?:\d{5,}(?!\.?[\w-])|[0-9a-f]{32}(?![0-9a-z]))/gi;
+
+/** Takes the home folder, accounts, web and email addresses, save names and partie names out of a text. */
 export function redact(text: string, homeDir: string, names: string[]): string {
   // Error messages quoted as JSON double their backslashes.
   let out = text.replace(/\\\\/g, "\\");
@@ -31,8 +40,10 @@ export function redact(text: string, homeDir: string, names: string[]): string {
     out = out.replace(new RegExp(home, "gi"), "%USERPROFILE%");
   }
   out = out.replace(/\bhttps?:\/\/[^\s<>"')]+/gi, "<address>");
+  // Before the accounts: an address may begin with a number.
   out = out.replace(/[^\s<>"'(]+@[^\s<>"')]+\.\w+/g, "<email>");
-  out = out.replace(/\b(?:Auto|Quick)?save\d+_[^\s"'\\/]+/gi, "<save>");
+  out = out.replace(STEAM_ID, "<account>").replace(STEAM_NUMBER, "$1<account>").replace(ACCOUNT_FOLDER, "<account>");
+  out = out.replace(/\b[a-z]*save\d+_[^\s"'\\/]+/gi, "<save>");
   // Longest first: a name may hold another one.
   for (const name of [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length)) {
     const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu");
