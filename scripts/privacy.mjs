@@ -11,7 +11,8 @@
 //   its settings, the ids of its parties, and any run of words of its chronicles, notes and
 //   tasks, unless it is part of a name in the modules' own tables, where the app took it from.
 //
-// It also fails when git holds a file it was told to ignore.
+// It also fails when git holds a file it was told to ignore, and when a file of the app cannot be
+// read: nothing of it would be looked for.
 //
 // It cannot see a sentence that tells something about someone: read the diff as well.
 //
@@ -33,13 +34,23 @@ const NAME_TABLE = /^src\/core\/games\/[^/]+\/tables\//;
 /** A longer text is no proper name. */
 const MAX_NAME_WORDS = 8;
 
+let findings = 0;
+
+function report(problem) {
+  console.log(problem);
+  findings += 1;
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Letters and digits, but those of Chinese, which is written without spaces. */
+const WORD_CHARACTER = "[[\\p{L}\\p{N}]--\\p{Script=Han}]";
+
 /** Matches the term when it is not glued to other letters or digits. */
 function termPattern(term) {
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, "iu");
+  return new RegExp(`(?<!${WORD_CHARACTER})${escapeRegExp(term)}(?!${WORD_CHARACTER})`, "iv");
 }
 
 function localTerms() {
@@ -67,7 +78,7 @@ function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    if (error.code !== "ENOENT") console.warn(`note: ${path} could not be read: ${error.message}`);
+    if (error.code !== "ENOENT") report(`${path} could not be read: ${error.message}`);
     return null;
   }
 }
@@ -79,8 +90,11 @@ function settingsTerms() {
   return [...paths, ...(config.manualGames ?? []).map((game) => game.name)];
 }
 
+const chineseWords = new Intl.Segmenter("zh", { granularity: "word" });
+
 function words(text) {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const list = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return list.flatMap((word) => (/\p{Script=Han}/u.test(word) ? Array.from(chineseWords.segment(word), (part) => part.segment) : word));
 }
 
 function wordRuns(text) {
@@ -146,7 +160,6 @@ function committableFiles() {
 
 const parties = privateParties();
 const terms = [...localTerms(), ...machineTerms(), ...settingsTerms(), ...parties.ids].map((term) => ({ term, pattern: termPattern(term) }));
-let findings = 0;
 
 for (const file of committableFiles()) {
   const bytes = readFileSync(file);
@@ -154,27 +167,22 @@ for (const file of committableFiles()) {
   const text = bytes.toString("utf8");
   const names = NAME_TABLE.test(file) ? nameRuns(text) : new Set();
   for (const run of new Set(wordRuns(text).filter((r) => parties.runs.has(r) && !names.has(r)))) {
-    console.log(`${file}: words of a text of the app "${run}"`);
-    findings += 1;
+    report(`${file}: words of a text of the app "${run}"`);
   }
   // As written in code too, where a backslash is doubled.
   const lines = text.replaceAll("\\\\", "\\").split(/\r?\n/);
   lines.forEach((line, index) => {
-    for (const problem of scanLine(line, terms)) {
-      console.log(`${file}:${index + 1}: ${problem}`);
-      findings += 1;
-    }
+    for (const problem of scanLine(line, terms)) report(`${file}:${index + 1}: ${problem}`);
   });
 }
 
 const keptPrivate = execFileSync("git", ["ls-files", "--cached", "--ignored", "--exclude-standard"], { encoding: "utf8" });
 for (const file of keptPrivate.split("\n").filter(Boolean)) {
-  console.log(`${file}: ignored by git, yet about to be committed`);
-  findings += 1;
+  report(`${file}: ignored by git, yet about to be committed`);
 }
 
 if (findings > 0) {
-  console.error(`\n${findings} finding(s): remove them or replace them with placeholders before committing.`);
+  console.error(`\n${findings} finding(s): remove them or replace them with placeholders, and repair what could not be read, before committing.`);
   process.exit(1);
 }
 console.log("privacy: no personal or machine-specific data found.");
