@@ -131,7 +131,7 @@ export const SCRIPTS: Record<string, string> = {
     <Nodes><peddler Name="peddler" /></Nodes>
   </Folder>`),
   [`${DIR}/valley/places/peddler.xml`]: skald(
-    `<FaderDialog Name="peddler"><Sequences>${sequence("seq1", response("HERALD_NPC", "d_peddler"))}</Sequences></FaderDialog>`,
+    `<FaderDialog Name="peddler"><Sequences>${sequence("seq1", response("HERALD_NPC", "d_peddler"))}${sequence("seq2", response("HERALD_NPC", "d_cart"))}</Sequences></FaderDialog>`,
   ),
   [`${DIR}/valley/bell.xml`]: skald(`<Quest Name="lostBell">
     <QuestName StringName="q_bell" />
@@ -227,6 +227,7 @@ const TEXTS: Record<string, Record<string, [string, string]>> = {
     d_news: ["News from town!", "Des nouvelles de la ville !"],
     d_haggle: ["Good price.", "Bon prix."],
     d_peddler: ["They took my cart.", "Ils ont pris ma charrette."],
+    d_cart: ["Help me push.", "Aidez-moi à pousser."],
   },
   "text_ui_quest.xml": {
     q_bell: ["The Lost Bell", "La cloche perdue"],

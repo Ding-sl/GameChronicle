@@ -352,7 +352,7 @@ export function createKingdomCome2Module(
   /**
    * The saves whose episode waits for those that cannot be read this time. One of its own may be
    * the one that orders its dialogue; a later one may tell whether an encounter was given up. One
-   * that could never be read holds back no newer episode.
+   * that could never be read holds back no newer episode but the next, which the core makes wait.
    */
   function waitingSaves(chain: SaveInfo[], told: Map<string, QuestTree>, retry: Set<string>): Set<string> {
     const lastUnread = chain.map((s) => retry.has(s.file)).lastIndexOf(true);

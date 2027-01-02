@@ -433,8 +433,10 @@ describe("Kingdom Come: Deliverance II", () => {
     });
 
     it("leaves out that of a branch given up, even once another save has forgotten it", async () => {
+      const givenUp = { played: { ...met, [ENCOUNTER]: { seq1: 200, seq2: 300 } } };
+      expect(await toldInOneSession(givenUp)).toContain(`${ENCOUNTER}/seq2`);
       const keys = await toldInOneSession(
-        { played: { ...met, [ENCOUNTER]: { seq1: 200, seq2: 300 } } },
+        givenUp,
         { played: { [TALK]: { seq1: 100 } } },
         { played: { ...met, [ENCOUNTER]: { seq1: 150 } } },
       );
@@ -461,6 +463,18 @@ describe("Kingdom Come: Deliverance II", () => {
       const [after] = await told([day, { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 400 } } }]);
       expect(before.keys).toHaveLength(2);
       expect(after).toEqual(before);
+    });
+
+    it("does not wait for a save before it that cannot be read", async () => {
+      const playthrough: SaveFixture[] = [
+        { time: T0, hours: 1, played: { [TALK]: { seq1: 100 } } },
+        { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 200 } } },
+        { time: T0 + 2 * DAY, hours: 3, played: { [TALK]: { seq1: 100, seq2: 200 }, [ENCOUNTER]: { seq1: 300 } } },
+        { time: T0 + 3 * DAY, hours: 4, played: { [TALK]: { seq1: 100, seq2: 200 }, [SMITH]: { seq1: 400 } } },
+      ];
+      const episodes = await told(playthrough, playthrough[0]);
+      expect(episodes.map((e) => Boolean(e.isUnreadable))).toEqual([true, true, false, false]);
+      expect(episodes[2].keys).toEqual([`${ENCOUNTER}/seq1`]);
     });
 
     it("lets its episode wait while a later save cannot be read, which may be the one to tell that it was given up", async () => {

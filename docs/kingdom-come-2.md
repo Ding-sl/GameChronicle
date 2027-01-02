@@ -150,5 +150,7 @@ the earliest one found among them.
 - When an older save is loaded and played for longer than what was given up, an encounter given up
   with it is still told if the saves cannot show it: nothing else was given up, or all of it was played
   again later than the encounter.
+- When the saves cannot show which of two a save goes on from, the latest counts: an encounter that
+  only the other one has is left out.
 - When a line dated weeks ahead is played again, or given up, its time misleads: an encounter with
   nothing after it in its save may then be left out, or told although it was given up.
