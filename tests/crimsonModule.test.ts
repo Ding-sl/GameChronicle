@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { planCleanUp } from "../src/core/cleanup";
 import { createCrimsonModule } from "../src/core/games/crimson";
 import { progressItems } from "../src/core/games/crimson/progress";
-import type { SaveProgress } from "../src/core/games/crimson/saveFile";
+import { localSecondsToMs, type SaveProgress } from "../src/core/games/crimson/saveFile";
 import { TEXT, type GameTexts, type TableName } from "../src/core/games/crimson/texts";
 import { buildEpisodes } from "../src/core/timeline";
 import { lobbyFile, saveFile } from "./crimsonFixtures";
@@ -56,10 +56,13 @@ describe("Crimson Desert module", () => {
     expect(first.copied).toBe(6);
     expect(io.files.has(`${BACKUP}\\kliff\\slot1_${T0}-save.save`)).toBe(true);
     expect(io.files.has(`${BACKUP}\\kliff\\slot1_${T0}-lobby.save`)).toBe(true);
-    const runs = JSON.parse(new TextDecoder().decode(io.files.get(`${BACKUP}\\kliff\\copies.json`)));
-    expect(runs).toHaveLength(1);
+    const log = `${BACKUP}\\kliff\\copies.json`;
+    const runs = await io.readText(log);
+    expect(JSON.parse(runs!)).toHaveLength(1);
     const second = await game.backup(io, "kliff");
     expect([second.copied, second.skipped]).toEqual([0, 6]);
+    // Nothing was made since: no run to tell apart.
+    expect(await io.readText(log)).toBe(runs);
     expect(await game.backupFolders(io)).toEqual([`${BACKUP}\\kliff`]);
   });
 
@@ -112,6 +115,52 @@ describe("Crimson Desert module", () => {
       const data = await game.loadCharacter(io, "kliff");
       expect(data.saves.map((s) => s.file)).toEqual([`slot100_${T0 + 2 * HOUR + 60}`, `slot0_${later}`]);
     }
+  });
+
+  describe("saves told before they are copied", () => {
+    afterEach(() => void vi.useRealTimers());
+    /** The moment of a save made that many days after T0: the game writes the local time. */
+    const momentOf = (days: number) => localSecondsToMs(T0 + days * DAY);
+    const at = (days: number) => vi.setSystemTime(momentOf(days));
+    const saved = (name: string, days: number) => slot(`${SAVES}\\76500000000000000\\${name}`, T0 + days * DAY, days * 1_000_000);
+
+    it.each([
+      ["the game may still be writing it", { mtimeMs: momentOf(2), isHeld: false }],
+      ["another program holds it", { mtimeMs: 0, isHeld: true }],
+      ["it is made during the copy of another one", null],
+    ])("stay told apart from the next session: %s", async (_case, leftOut) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { io, game } = setup();
+      const play = (...saves: Record<string, Uint8Array>[]) => {
+        for (const [path, data] of saves.flatMap(Object.entries)) io.files.set(path, data);
+      };
+      const told = async () => (await game.loadCharacter(io, "kliff")).saves.map((s) => s.file);
+      at(1);
+      await game.backup(io, "kliff");
+
+      play(saved("slot0", 2));
+      at(2 + 5 / DAY);
+      const { copyFile, listDir } = io;
+      if (leftOut) {
+        io.listDir = async (dir) => (await listDir(dir)).map((e) => (dir.endsWith("slot0") ? { ...e, mtimeMs: leftOut.mtimeMs } : e));
+        io.copyFile = async (src, dst, seen) => !(leftOut.isHeld && src.includes("slot0")) && copyFile(src, dst, seen);
+      } else {
+        io.copyFile = async (...args) => {
+          play(saved("slot2", 2.01));
+          at(2.02);
+          return copyFile(...args);
+        };
+      }
+      expect(await game.backup(io, "kliff")).toMatchObject({ copied: leftOut ? 0 : 2 });
+      const before = await told();
+      expect(before).toEqual([`slot100_${T0 + 2 * HOUR + 60}`, leftOut ? `slot0_${T0 + 2 * DAY}` : `slot2_${T0 + 2.01 * DAY}`]);
+
+      Object.assign(io, { copyFile, listDir });
+      play(saved("slot1", 2.5));
+      at(2.6);
+      await game.backup(io, "kliff");
+      expect(await told()).toEqual([...before, `slot1_${T0 + 2.5 * DAY}`]);
+    });
   });
 
   it("still says why a backup failed when its time cannot be written either", async () => {

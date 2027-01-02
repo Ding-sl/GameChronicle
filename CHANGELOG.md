@@ -22,6 +22,8 @@ What changes for players, version by version. The numbers follow
   be wrong. Texts already written stay as they are.
 - Crimson Desert: when the copy of your saves fails midway, on a full disk for instance, what you play next
   is no longer told in the same episode as what came before.
+- Crimson Desert: when you update just after saving, that session is no longer merged later with the next
+  one.
 - While a game's files cannot be read, for instance once it is uninstalled, a session too short to
   be told no longer shows as an episode. The later episodes keep their numbers, and the summaries of
   the chapters are not written again for nothing.
