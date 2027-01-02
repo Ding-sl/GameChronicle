@@ -210,6 +210,46 @@ describe("Crimson Desert module", () => {
     ]);
   });
 
+  /** The game's files with the dates given by the end of their path; the others are old. */
+  function datedIo(io: ReturnType<typeof filesIo>, dates: Record<string, number>) {
+    const { listDir } = io;
+    io.listDir = async (dir) =>
+      (await listDir(dir)).map((e) => ({ ...e, mtimeMs: Object.entries(dates).find(([end]) => `${dir}\\${e.name}`.endsWith(end))?.[1] ?? 0 }));
+  }
+
+  it("leaves aside the clock of a save read between the two files the game writes", async () => {
+    const { io, game } = setup();
+    const dir = `${SAVES}\\76500000000000000\\slot0`;
+    await game.backup(io, "kliff");
+    const before = `slot100_${T0 + 2 * HOUR + 60}`;
+    const dates: Record<string, number> = { "slot0\\lobby.save": Date.now() };
+    datedIo(io, dates);
+    io.files.set(`${dir}\\lobby.save`, lobbyFile(T0 + 5 * DAY));
+    // The former save of the slot is older than the one of slot100: its clock would hide that one.
+    expect((await game.loadCharacter(io, "kliff")).saves.map((s) => [s.file, s.gameClockSec])).toEqual([
+      [before, 9100],
+      [`slot0_${T0 + 5 * DAY}`, undefined],
+    ]);
+    io.files.set(`${dir}\\save.save`, saveFile({ fieldTimeMs: 20_000_000 }));
+    dates["slot0\\save.save"] = Date.now();
+    expect((await game.loadCharacter(io, "kliff")).saves.map((s) => [s.file, s.gameClockSec])).toEqual([
+      [before, 9100],
+      [`slot0_${T0 + 5 * DAY}`, 20_000],
+    ]);
+  });
+
+  it("reads the clock again when the save changed after its lobby, and trusts files left alone in any order", async () => {
+    const { io, game } = setup();
+    const id = `slot100_${T0 + 2 * HOUR + 60}`;
+    const dates: Record<string, number> = { "slot100\\lobby.save": Date.now() - 60_000 };
+    datedIo(io, dates);
+    const clockOf = async () => (await game.loadCharacter(io, "kliff")).saves.map((s) => [s.file, s.gameClockSec]);
+    expect(await clockOf()).toEqual([[id, 9100]]);
+    io.files.set(`${SAVES}\\76500000000000000\\slot100\\save.save`, saveFile({ fieldTimeMs: 9_500_000 }));
+    dates["slot100\\save.save"] = Date.now();
+    expect(await clockOf()).toEqual([[id, 9500]]);
+  });
+
   describe("clean-up", () => {
     /** Two runs of copies: three states of the prologue, then two of the play that followed. */
     async function copiedTwice() {

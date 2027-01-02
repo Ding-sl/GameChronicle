@@ -24,6 +24,8 @@ What changes for players, version by version. The numbers follow
   lines you had given up by loading an older save.
 - Crimson Desert: when the copy of your saves fails midway, on a full disk for instance, what you play next
   is no longer told in the same episode as what came before.
+- Crimson Desert: a chronicle opened at the very moment the game saves no longer hides episodes until the
+  app is restarted.
 - Crimson Desert: when you update just after saving, that session is no longer merged later with the next
   one.
 - While a game's files cannot be read, for instance once it is uninstalled, a session too short to

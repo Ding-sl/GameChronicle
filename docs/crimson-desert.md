@@ -148,7 +148,8 @@ There is no playtime:
   before it, so an episode covers what happened between two copies.
 - The world clock stands in for the playtime to drop abandoned branches (an older save
   reloaded) and runs where nothing happened; the interface and the prompts show no
-  playtime for this game.
+  playtime for this game. The game writes `lobby.save` before `save.save`: a save read between
+  the two has no clock for that time, and its episode waits.
 
 The [clean-up of the copies](architecture.md#clean-up) uses the same rule: among the states
 copied by one backup run, only the newest is told. The others can go once the game no longer has

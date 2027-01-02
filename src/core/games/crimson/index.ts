@@ -142,7 +142,16 @@ interface FoundSave {
   savePath: string;
   lobbyPath: string;
   realTimeMs: number;
+  /** The two files as listed. */
+  save: DirEntry;
+  lobby: DirEntry;
 }
+
+/**
+ * The game writes the lobby, then the save: between the two, the save is still the former one of the slot.
+ * Only just after: once copied elsewhere and back, the files may keep dates in any order.
+ */
+const isBetweenWrites = ({ save, lobby }: FoundSave) => save.mtimeMs < lobby.mtimeMs && Date.now() - lobby.mtimeMs < SETTLE_MS;
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
@@ -178,8 +187,8 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
   }
 
   /** Live saves with both files. A slot that lacks one is left out: the game may be writing it. */
-  async function liveSaves(io: Io): Promise<(FoundSave & { save: DirEntry; lobby: DirEntry })[]> {
-    const saves = [];
+  async function liveSaves(io: Io): Promise<FoundSave[]> {
+    const saves: FoundSave[] = [];
     for (const slot of await slotDirs(io)) {
       const files = new Map((await listDirSafe(io, slot.dir)).map((e) => [e.name, e]));
       const save = files.get(SAVE_FILE);
@@ -204,11 +213,12 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
   }
 
   async function backedUpSaves(io: Io): Promise<FoundSave[]> {
-    const names = new Set((await listDirSafe(io, backupDir)).map((e) => e.name));
+    const files = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e]));
     const saves: FoundSave[] = [];
-    for (const name of names) {
+    for (const [name, lobby] of files) {
       const id = BACKUP_LOBBY.exec(name)?.[1];
-      if (!id || !names.has(`${id}-${SAVE_FILE}`)) continue;
+      const save = files.get(`${id}-${SAVE_FILE}`);
+      if (!id || !save) continue;
       const lobbyPath = joinPath(backupDir, name);
       try {
         saves.push({
@@ -216,6 +226,8 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
           savePath: joinPath(backupDir, `${id}-${SAVE_FILE}`),
           lobbyPath,
           realTimeMs: readLobby(await io.readBytes(lobbyPath)).realTimeMs,
+          save,
+          lobby,
         });
       } catch (error) {
         warn("saves", "Crimson Desert backup not read", error, lobbyPath);
@@ -276,18 +288,21 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return [...newest.values()].sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
-  // Decrypting a save takes a few tens of milliseconds: its clock is read once.
+  // Decrypting a save takes a few tens of milliseconds: its clock is read once for each state of its file,
+  // as the id only comes from the lobby.
   const clocks = new Map<string, number>();
-  async function gameClockSec(io: Io, save: FoundSave): Promise<number | undefined> {
-    if (!clocks.has(save.id)) {
+  async function gameClockSec(io: Io, found: FoundSave): Promise<number | undefined> {
+    const key = `${found.id}:${found.save.size}:${found.save.mtimeMs}`;
+    if (!clocks.has(key)) {
       try {
-        const fieldTimeMs = readSave(await io.readBytes(save.savePath)).fieldTimeMs;
-        if (fieldTimeMs !== undefined) clocks.set(save.id, Math.floor(fieldTimeMs / 1000));
+        if (isBetweenWrites(found)) throw new Error("The game is writing it");
+        const fieldTimeMs = readSave(await io.readBytes(found.savePath)).fieldTimeMs;
+        if (fieldTimeMs !== undefined) clocks.set(key, Math.floor(fieldTimeMs / 1000));
       } catch (error) {
-        warn("saves", "Crimson Desert save not read", error, save.savePath);
+        warn("saves", "Crimson Desert save not read", error, found.savePath);
       }
     }
-    return clocks.get(save.id);
+    return clocks.get(key);
   }
 
   // The archives are large: their texts are read once per language.
