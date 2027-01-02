@@ -146,9 +146,10 @@ Boss and story items use the tags kept from the earlier saves, like the dialogue
   an earlier run is known, nothing is taken as kept, and the playtime of the first episode, which
   has that of the earlier runs, is not shown.
 - The run before may have gone on after its last save known, the game keeping only a few of them.
-  With more than 15 minutes of play between that save and the first one of the New Game+, the end
-  of the run is taken as not known: the first episode says that part of it, and of the deaths, may
-  come from the run before, and its playtime is not shown.
+  With more than 15 minutes of play between that save and the first one of the New Game+, or without
+  a save of that run that can be read and has less playtime, the end of the run is taken as not
+  known: the first episode says that part of it, and of the deaths, may come from the run before,
+  and its playtime is not shown.
 - The app's copies are `<backupRoot>\<partie>\<seconds>-WorldState_<slot>.sav`, `<seconds>` being
   the time written in the save. None is made of a file the game replaces meanwhile. A copy counts
   only if it holds that save: one cut short, damaged, or taken as the game was saving, is made

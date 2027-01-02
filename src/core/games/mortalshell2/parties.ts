@@ -12,8 +12,8 @@ const MIN_LOST_PLAYTIME_SEC = 3600;
 /** Longer than this after the last state read, the next one is taken for another session. */
 const MAX_SAVE_GAP_SEC = 2 * 3600;
 /**
- * The ending and the first steps of a New Game+ take less. Above it, the run before went on after
- * its last state read, and what it did then cannot be told from what the New Game+ did.
+ * The ending and the first steps of a New Game+ take less. Above it, the run before may have gone on
+ * after its last state read, and what it did then cannot be told from what the New Game+ did.
  */
 const MAX_UNSEEN_END_SEC = 15 * 60;
 
@@ -134,8 +134,10 @@ function withWaitingSessions(infos: SaveInfo[], waiting: Set<string>): SaveInfo[
 export function readRun(parties: Partie[], partie: Partie): Run {
   const read = partie.saves.filter(isRead);
   const before = runBefore(parties, partie);
-  const atEnd = before?.saves.filter(isRead).pop()?.save;
-  const atStart = read[0]?.save;
+  // Of the least playtime: a state the player came back from, by loading an older one, leads to none of the others.
+  const atStart = [...read].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0]?.save;
+  const startSec = atStart?.playtimeSec ?? 0;
+  const atEnd = before?.saves.filter(isRead).filter((s) => s.save.playtimeSec <= startSec).pop()?.save;
   const carried: Carried =
     atEnd && atStart
       ? {
@@ -173,7 +175,7 @@ export function readRun(parties: Partie[], partie: Partie): Run {
   }
 
   const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
-  const isEndUnseen = atEnd !== undefined && atStart !== undefined && atStart.playtimeSec - atEnd.playtimeSec > MAX_UNSEEN_END_SEC;
+  const isEndUnseen = atEnd === undefined || startSec - atEnd.playtimeSec > MAX_UNSEEN_END_SEC;
   const isStartUnknown = partie.cycle > 0 && (before?.cycle !== partie.cycle - 1 || isEndUnseen);
   const isFinished = parties.some((p) => isSameGame(p, partie) && p.cycle > partie.cycle);
   return {

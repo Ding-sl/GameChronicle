@@ -377,6 +377,53 @@ describe("Mortal Shell II module", () => {
     ]);
   });
 
+  describe("how much of the run before is known", () => {
+    /** Of the first episode of the New Game+: whether its start is known, its playtime, and its deaths. */
+    const startOf = async (saves: Record<string, SaveFixture>) => {
+      const { io, game } = setup(saves);
+      const data = await game.loadCharacter(io, "slot-0-ng1", "en");
+      const [episode] = buildEpisodes(data);
+      const file = episode.saves[episode.saves.length - 1].file;
+      const items = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!;
+      return {
+        isKnown: !items.some((i) => i.id === "start-unknown"),
+        playtimeSec: episodePlaytimeSec(episode),
+        deaths: items.find((i) => i.id.startsWith("deaths"))?.text.match(/\d+$/)?.[0],
+      };
+    };
+    const after = (sec: number, later = HOUR) => ({ ...NEW_GAME_PLUS, savedAtSec: SECOND.savedAtSec + later, playtimeSec: SECOND.playtimeSec + sec });
+
+    it("counts its end as known up to a quarter of an hour before the New Game+", async () => {
+      const gap = (sec: number) => startOf({ "WorldState_0.sav": after(sec), "WorldState_Backup_0_0.sav": SECOND });
+      expect(await gap(900)).toEqual({ isKnown: true, playtimeSec: 900, deaths: "1" });
+      expect(await gap(901)).toEqual({ isKnown: false, playtimeSec: undefined, deaths: "1" });
+    });
+
+    it("does not when its only copy is damaged", async () => {
+      const copy = `${BACKUP}\\slot-0\\${SECOND.savedAtSec}-WorldState_0.sav`;
+      const { io, game } = setup({ "WorldState_0.sav": after(600) });
+      io.files.set(copy, saveFile(SECOND).subarray(0, 200));
+      const data = await game.loadCharacter(io, "slot-0-ng1", "en");
+      expect(episodePlaytimeSec(buildEpisodes(data)[0])).toBeUndefined();
+      const file = data.saves[0].file;
+      expect((await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.map((i) => i.id)).toContain("start-unknown");
+    });
+
+    it("does not when the last save known is of a way the player gave up", async () => {
+      const givenUp = { ...SECOND, playtimeSec: SECOND.playtimeSec + 0.5 * HOUR };
+      const saves = { "WorldState_0.sav": after(2 * HOUR, 5 * HOUR), "WorldState_Backup_0_1.sav": givenUp };
+      expect(await startOf({ ...saves, "WorldState_Backup_0_0.sav": after(600) })).toMatchObject({ isKnown: false, deaths: "7" });
+      // An older save leads to it.
+      const older = { ...SECOND, savedAtSec: SECOND.savedAtSec - 60 };
+      expect(await startOf({ ...saves, "WorldState_Backup_0_0.sav": after(600), "WorldState_Backup_0_2.sav": older })).toMatchObject({ isKnown: true, deaths: "1" });
+    });
+
+    it("goes by the first save that leads to the last one", async () => {
+      const saves = { "WorldState_0.sav": after(600, 3 * HOUR), "WorldState_Backup_0_0.sav": after(HOUR), "WorldState_Backup_0_1.sav": SECOND };
+      expect(await startOf(saves)).toEqual({ isKnown: true, playtimeSec: 600, deaths: "1" });
+    });
+  });
+
   it("tells the end of a run even when its last save adds too little for an episode", async () => {
     const reloaded: SaveFixture = { ...SECOND, savedAtSec: SECOND.savedAtSec + 2 * HOUR, playtimeSec: SECOND.playtimeSec + 60 };
     const later = { ...NEW_GAME_PLUS, savedAtSec: NEW_GAME_PLUS.savedAtSec + 3 * HOUR };
