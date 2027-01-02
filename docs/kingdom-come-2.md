@@ -46,7 +46,9 @@ The decompressed blocks follow each other to make the state. Two parts of it are
   `<_Barbora><Nodes><_region><Nodes><_quest>…`. A dialogue holds
   `<Sequences><name LastUsedTime="…"/>`, an objective `<Logs><name UpdateTime="…"/>`. Times
   are in milliseconds, on a clock of the game that only orders events. `LastUsedTime` moves
-  when a line is played again. The branch `open_world`, the generic lines, is passed over.
+  when a line is played again. The branch `open_world`, the generic lines, is passed over. Nothing
+  leaves the tree but the lines of random encounters (the folders `eventPlaces`), which the game
+  forgets when it uses their place again.
 - **Finished quests**, among the statistics: `UniqueQuestsCompleted` and `UniqueQuestsFailed`,
   each a zero-ended name, 2 bytes, u32 size, u32 count, then as many zero-ended quest names.
 
@@ -59,7 +61,7 @@ is not understood is copied under the time of its file, as `<save>_<seconds>.unk
 later version to read. A copy that cannot be opened leaves its whole episode as it is; without
 its description, its hours played are estimated from the nearest save, which keeps the session
 in one piece; they are not shown as time played. A damaged copy in the middle of a session does not hold its episode back: the saves
-after it hold the same dialogue.
+after it hold the same dialogue, but for an encounter the game would have forgotten in between.
 
 ## Scripts
 
@@ -118,7 +120,9 @@ and the two quests played as him from end to end say it in their journal entries
 - **Dialogue** (`story.ts`): one entry per sequence played, whose key is its path. Its time is
   the earliest one found in the saves, since a save only knows the last; those of a branch
   abandoned by loading an older save do not count. The quest is named
-  when it changes, and again for each save, as an episode may start at any of them.
+  when it changes, and again for each save, as an episode may start at any of them. An encounter the
+  game has forgotten is taken from the saves before, as long as the story goes on from them: a save
+  that lost anything else, or where a time went back, comes from an older one that was loaded.
 - **Progress**: the journal entries, in the hero's own words, with their quest and objective.
   The entry that opens an objective is left out once the last one closes it: that one says it
   again, in the past.
@@ -138,3 +142,5 @@ the earliest one found among them.
 - Only the Steam version was tried: the saves of the Xbox app are not looked for.
 - A role without a name is an unnamed NPC, even when the game shows one on screen.
 - A new playthrough in the folder of a deleted one would join its copies.
+- When an older save is loaded and played for longer than what was given up, an encounter given up
+  with it is still told if nothing else was played before the save that holds it.

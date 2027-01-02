@@ -22,7 +22,39 @@ export interface GameFiles {
   texts: GameTexts;
 }
 
-const sequenceKey = (s: QuestTree["sequences"][number]) => `${s.dialog}/${s.name}`;
+type PlayedLine = QuestTree["sequences"][number];
+const sequenceKey = (s: PlayedLine) => `${s.dialog}/${s.name}`;
+const logKey = (l: QuestTree["logs"][number]) => `${l.objective}/${l.name}`;
+
+/** Folder of the random encounters: the game empties one of them when its place is used again. */
+const ENCOUNTERS = "eventPlaces";
+const isEncounter = ({ dialog }: PlayedLine) => dialog.split("/").includes(ENCOUNTERS);
+
+/**
+ * Whether the story of a save goes on from `before`. Nothing leaves the tree but the encounters,
+ * and no time goes back: otherwise an older save was loaded between the two.
+ */
+function goesOnFrom({ sequences, logs }: QuestTree, before: QuestTree): boolean {
+  const played = new Map(sequences.map((s) => [sequenceKey(s), s.time]));
+  const received = new Map(logs.map((l) => [logKey(l), l.time]));
+  return (
+    before.logs.every((l) => (received.get(logKey(l)) ?? Number.NEGATIVE_INFINITY) >= l.time) &&
+    before.sequences.every((s) => (played.get(sequenceKey(s)) ?? (isEncounter(s) ? s.time : Number.NEGATIVE_INFINITY)) >= s.time)
+  );
+}
+
+/** The keys of the lines played up to each save, those the game has forgotten since included. `trees`: oldest save first. */
+export function playedKeys(trees: Map<string, QuestTree>): Map<string, string[]> {
+  const known: { tree: QuestTree; keys: string[] }[] = [];
+  return new Map(
+    [...trees].map(([id, tree]) => {
+      const before = [...known].reverse().find((save) => goesOnFrom(tree, save.tree));
+      const keys = [...new Set([...(before?.keys ?? []), ...tree.sequences.map(sequenceKey)])];
+      known.push({ tree, keys });
+      return [id, keys];
+    }),
+  );
+}
 
 interface PlayedSequence {
   /** Index of the first save that has it. */

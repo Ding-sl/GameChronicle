@@ -345,6 +345,56 @@ describe("Kingdom Come: Deliverance II", () => {
     expect(episodes.map((e) => e.entries.map((x) => x.key))).toEqual([[`${TALK}/seq2`, `${TALK}/seq1`]]);
   });
 
+  describe("when the game has forgotten an encounter", () => {
+    const ENCOUNTER = "valley/eventPlaces/peddler";
+    const SHOUT = "valley/bell1/shout";
+    const DAY = 24 * 3600;
+    const met = { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 200 } };
+    const told = async (...playthrough: SaveFixture[]) => {
+      const { io, game } = setUp({ ...Object.fromEntries(playthrough.map((s, i) => [path(`save00${i}`), save(s)])), ...gameFiles() });
+      const { episodes } = await loadView(io, game, "playline0");
+      return episodes.map((e) => ({ keys: e.entries.map((x) => x.key), hash: e.sourceHash }));
+    };
+
+    it("keeps it in the episode that told it, which does not change", async () => {
+      const day = { time: T0, hours: 1, played: met };
+      const [before] = await told(day);
+      const after = await told(day, { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 300, seq2: 400 } } });
+      expect(after.map((e) => e.keys)).toEqual([[`${TALK}/seq1`, `${ENCOUNTER}/seq1`], [`${TALK}/seq2`]]);
+      expect(after[0].hash).toBe(before.hash);
+    });
+
+    it("tells it when only a save in the middle of a session has it, several saves later too", async () => {
+      const episodes = await told(
+        { time: T0, hours: 1, played: met },
+        { time: T0 + 600, hours: 1.1, played: { [TALK]: { seq1: 100 } } },
+        { time: T0 + 1200, hours: 1.2, played: { [TALK]: { seq1: 100, seq2: 500 } } },
+      );
+      expect(episodes.map((e) => e.keys)).toEqual([[`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${TALK}/seq2`]]);
+    });
+
+    it("leaves out that of a branch given up, where something else was lost or dated later", async () => {
+      const start = { time: T0, hours: 1, played: { [TALK]: { seq1: 100 } } };
+      const goneOn = { time: T0 + 1200, hours: 1.2, played: { [TALK]: { seq1: 100, seq2: 500 } } };
+      for (const givenUp of [
+        { played: { ...met, "valley/bell1/smith": { seq1: 250 } } },
+        { played: met, logs: { [FIND]: { Started: 250 } } },
+        { played: { ...met, [TALK]: { seq1: 100, seq2: 600 } } },
+      ]) {
+        const episodes = await told(start, { time: T0 + 600, hours: 1.1, ...givenUp }, goneOn);
+        expect(episodes.map((e) => e.keys)).toEqual([[`${TALK}/seq1`, `${TALK}/seq2`]]);
+      }
+    });
+
+    it("does not bring back anything else that is missing", async () => {
+      const episodes = await told(
+        { time: T0, hours: 1, played: { [TALK]: { seq1: 100, seq2: 200 }, [SHOUT]: { seq1: 150 } } },
+        { time: T0 + 600, hours: 1.1, played: { [TALK]: { seq1: 100 } } },
+      );
+      expect(episodes.map((e) => e.keys)).toEqual([[`${TALK}/seq1`]]);
+    });
+  });
+
   it("finds a dialogue in the innermost definitions, whatever the name of its file", async () => {
     const outer = SCRIPTS["Quests/Final/Barbora/valley/bell/talkToBrynja.xml"].replaceAll("talkToBrynja", "talkToSmith");
     const scripts = {

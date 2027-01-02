@@ -34,7 +34,7 @@ import {
 } from "./saveFile";
 import { QuestScripts } from "./scripts";
 import { defaultSettings, KINGDOM_COME_2_ID, settingFields, type KingdomCome2Settings } from "./settings";
-import { dialogueEntries, progressBySave, questsBySave, type GameFiles } from "./story";
+import { dialogueEntries, playedKeys, progressBySave, questsBySave, type GameFiles } from "./story";
 import { GameTexts, openArchive } from "./texts";
 
 export { KINGDOM_COME_2_ID };
@@ -357,9 +357,7 @@ export function createKingdomCome2Module(
   ): Promise<Map<string, DialogueEntry[]> | null> {
     try {
       const entries = await withGameFiles(io, language, (files) => dialogueEntries(files, [...read.values()]));
-      const historyOf = (tree: QuestTree) =>
-        tree.sequences.flatMap(({ dialog, name }) => entries.get(`${dialog}/${name}`) ?? []);
-      return new Map([...read].map(([file, tree]) => [file, historyOf(tree)]));
+      return new Map([...playedKeys(read)].map(([file, keys]) => [file, keys.flatMap((key) => entries.get(key) ?? [])]));
     } catch (error) {
       warn("texts", "Kingdom Come game files not read: no dialogue", error);
       return null;
