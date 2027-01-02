@@ -27,7 +27,7 @@ of its tab (with a filter): its image, actions, playthroughs and details. Pick a
 game and a playthrough (a character in Skyrim, a save slot in CONTROL, Kliff in Crimson
 Desert, Shade in Galactic Racer, a Shepard in Mass Effect, a folder of saves in
 Kingdom Come, a save slot or its New Game+ in Mortal Shell II, a run in Stellar Blade,
-a survival or a story in The Long Dark, a character in Starfield),
+a survival or a story in The Long Dark, a character in Starfield, a campaign in Baldur's Gate 3),
 the last one chosen being marked; the chronicle opens in the same panel. Each game shows its image
 from the launcher's cache on the PC (Steam, Xbox, GOG), else its executable's icon, else
 its initials; nothing is downloaded. The menu at the bottom of the window leads to
@@ -184,6 +184,7 @@ never in the files below.
 | Stellar Blade backups | `%APPDATA%\dev.local.gamechronicle\backups\stellar-blade\run-<n>\` (default; see `backupRoot`) |
 | The Long Dark backups | `%APPDATA%\dev.local.gamechronicle\backups\the-long-dark\survival-<n>\` and `story-<n>\` (default; see `backupRoot`) |
 | Starfield backups | `%APPDATA%\dev.local.gamechronicle\backups\starfield\<name>_<id>\` (default; see `backupRoot`) |
+| Baldur's Gate 3 backups | `%APPDATA%\dev.local.gamechronicle\backups\baldurs-gate-3\<campaign>\` (default; see `backupRoot`), only the saves the story needs |
 
 Both settings screens write `config.json`; it can also be edited by hand:
 
@@ -241,6 +242,11 @@ Both settings screens write `config.json`; it can also be edited by hand:
       "saveDir": "C:\\Users\\me\\Documents\\My Games\\Starfield\\Saves",
       "gameDir": "D:\\Games\\Starfield",
       "backupRoot": "D:\\Backups\\Starfield"
+    },
+    "baldurs-gate-3": {
+      "saveDir": "C:\\Users\\me\\AppData\\Local\\Larian Studios\\Baldur's Gate 3\\PlayerProfiles",
+      "gameDir": "D:\\Games\\Baldurs Gate 3",
+      "backupRoot": "D:\\Backups\\Baldurs Gate 3"
     }
   }
 }
@@ -269,4 +275,7 @@ through Steam or Windows; `sendNotes`, `on` by default, sends the notes you type
 journal to the writing service with the rest of the request, and `off` keeps them on the PC.
 For Starfield, `saveDir` defaults to
 `Documents\My Games\Starfield\Saves` and `gameDir` (the folder holding `Starfield.exe`) is found
-through Steam.
+through Steam. For Baldur's Gate 3, `saveDir` defaults to
+`%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles` and `gameDir` (the folder holding
+`Data`) is found through Steam. When the saves are only in Steam Cloud's copy, `saveDir` can be that
+folder: `<Steam>\userdata\<account>\1086940\remote`.

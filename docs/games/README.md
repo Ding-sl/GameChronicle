@@ -8,6 +8,7 @@ Game Chronicle tells what a game's saves record, so not every story has the same
 
 | Game | Dialogue | Quests | Places | Deaths | Level | Playtime |
 | --- | --- | --- | --- | --- | --- | --- |
+| [Baldur's Gate 3](baldurs-gate-3.md) | yes | yes | yes | partly | yes | yes |
 | [CONTROL Resonant](control-resonant.md) | no | yes | yes | partly | no | yes |
 | [Crimson Desert](crimson-desert.md) | no | yes | partly | no | no | no |
 | [Kingdom Come: Deliverance II](kingdom-come-2.md) | yes | yes | yes | no | no | yes |

@@ -2,6 +2,7 @@ import type { Io } from "../io";
 import { FALLBACK_LANGUAGE, type Language } from "../language";
 import type { AppConfig } from "../store";
 import type { GameModule } from "../types";
+import { BALDURS_GATE_3_ID, createBaldursGate3Module } from "./baldursgate3";
 import { CONTROL_ID, createControlModule } from "./control";
 import { createCrimsonModule, CRIMSON_ID } from "./crimson";
 import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
@@ -29,5 +30,6 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createStellarBladeModule(io, config.gameSettings[STELLAR_BLADE_ID]),
     createLongDarkModule(io, config.gameSettings[LONG_DARK_ID], uiLanguage),
     createStarfieldModule(io, config.gameSettings[STARFIELD_ID]),
+    createBaldursGate3Module(io, config.gameSettings[BALDURS_GATE_3_ID], uiLanguage),
   ];
 }

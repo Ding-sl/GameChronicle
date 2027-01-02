@@ -51,6 +51,11 @@ What changes for players, version by version. The numbers follow
   journal, the places you set foot in, your skills, traits and background; the quests under way
   show in their panel, contracts and activities in one line each. Going through the Unity goes on
   with the same playthrough. Deaths, the companions' affinity and the powers are not read yet.
+- New game: Baldur's Gate 3. The recap tells the conversations you answer in, with the game's own
+  lines, your choices and your dice rolls, and the great scenes of the story; the quests and the
+  journal, with a quest panel; the places, the companions who join you and the main enemies
+  defeated. One playthrough per campaign. Saves are large, so the app only copies the ones the story
+  needs. Tried with saves of the game's first versions on Steam; early access is not supported.
 - What each game's story tells is now written down: what its saves leave out, what the app does
   not read yet, and what it needs. It is on the game's page in the app, under "What the story
   tells", even before the game is enabled, and on GitHub, with a table that compares the games.
