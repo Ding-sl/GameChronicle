@@ -48,16 +48,34 @@ const OPEN_WORLD_AREAS: ReadonlyMap<number, string> = new Map([
   [6941, "Ancient Ruins of Rauh"],
 ]);
 
+/**
+ * The regions of the maps that two areas share. One of the two is reached much later: naming it too
+ * early would be false, and would give the story away. A region missing here is not told.
+ */
+const SHARED_MAP_REGIONS: Record<string, readonly number[]> = {
+  "Ainsel River": [1201000, 1201001, 1201002, 1201003, 1201011, 1201012, 1201013, 1201014],
+  "Lake of Rot": [1201015, 1201016, 1201017],
+  "Siofra River": [1202001, 1202011, 1202012, 1202013, 1202032, 1202033, 1202034, 1207031],
+  "Nokron, Eternal City": [
+    1202000, 1202002, 1202003, 1202004, 1202007, 1202020, 1207021, 1207022, 1207023, 1207024, 1207025, 1207026,
+  ],
+};
+const AREA_IN_SHARED_MAP = new Map(
+  Object.entries(SHARED_MAP_REGIONS).flatMap(([area, regions]) => regions.map((region) => [region, area] as const)),
+);
+
 /** English name of the area a region is in: `6100001` in the open world, `1000000` for the map 10_00. */
 export function areaOfRegion(region: number): string | undefined {
   const start = Math.floor(region / 1000);
   const map = String(start).padStart(4, "0");
-  return OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
+  const area = OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
+  return area?.includes(SEPARATOR) ? AREA_IN_SHARED_MAP.get(region) : area;
 }
 
 const AREA_OF_TILE = new Map(Object.entries(TILES_BY_AREA).flatMap(([area, tiles]) => tiles.split(" ").map((tile) => [tile, area] as const)));
 
 /** English name of the place of a map, `AA_BB_CC`; undefined when it covers several or is not known. */
 export function placeOfMap(map: string): string | undefined {
-  return AREA_OF_TILE.get(map) ?? MAP_PLACES[map.slice(0, 5)];
+  const place = AREA_OF_TILE.get(map) ?? MAP_PLACES[map.slice(0, 5)];
+  return place?.includes(SEPARATOR) ? undefined : place;
 }

@@ -1,6 +1,6 @@
 /**
  * Names of the places, by map number: proper names only, from er-save-parser (MIT, © 2026 Daniel Zsebedits).
- * Two names joined by " & " share one map.
+ * Two names joined by " & " share one map (12_07 was completed).
  * See third-party/README.md.
  */
 export const MAP_PLACES: Readonly<Record<string, string>> = {
@@ -14,7 +14,7 @@ export const MAP_PLACES: Readonly<Record<string, string>> = {
   "12_03": "Deeproot Depths",
   "12_04": "Lake of Rot",
   "12_05": "Mohgwyn Palace",
-  "12_07": "Nokron, Eternal City",
+  "12_07": "Siofra River & Nokron, Eternal City",
   "12_08": "Siofra River",
   "12_09": "Nokron, Eternal City",
   "13_00": "Crumbling Farum Azula",
