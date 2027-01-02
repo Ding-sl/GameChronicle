@@ -390,7 +390,7 @@ interface Translation {
 /** Names and objectives: the other texts of a translation are not read. */
 const isWantedType = (type: unknown) => typeof type === "string" && (type.endsWith(" FULL") || type === OBJECTIVE_TYPE);
 
-const RECORD_ID = /^(?:0x)?[0-9a-f]+\|./i;
+const RECORD_ID = /^(?:0x)?[0-9a-f]+\|[^|]+$/i;
 
 const isTranslation = (entry: Partial<Translation>): entry is Translation =>
   typeof entry.form_id === "string" &&

@@ -273,7 +273,7 @@ describe("nameQuests", () => {
         const quests = await withWarnings((w) => warnings.push(w), () => nameQuests(active, names));
         return { names: quests.map((q) => q.name), warned: warnings.map((w) => w.subject) };
       };
-      for (const form_id of [802, "", "00000802", "00000802|", "|Fjell.esp", "goat|Fjell.esp"]) {
+      for (const form_id of [802, "", "00000802", "00000802|", "|Fjell.esp", "goat|Fjell.esp", "00000802|Fjell.esp|goat"]) {
         const entry = { form_id, type: "QUST FULL", string: "?" };
         expect(await told(entry), String(form_id)).toEqual({ names: ["La chèvre perdue"], warned: ["fr.json"] });
       }
