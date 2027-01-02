@@ -565,6 +565,20 @@ describe("timeline", () => {
     ]);
   });
 
+  it("tells apart the underground areas that share a map, without giving away the one that opens later", async () => {
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, regions: [1207031, 1202034, 1202001, 1208000, 1201000], map: [12, 2, 0] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [1207031, 1202034, 1202001, 1208000, 1201000, 1207021, 1202000, 1209000], map: [12, 9, 0] }],
+    ]);
+    const [id] = await ids();
+    const [first, second] = await episodes(id);
+    const entered = ({ told }: { told: string[] }) => told.filter((text) => text.startsWith("Entered"));
+    expect(entered(first)).toEqual(["Entered Siofra River (area 1 of the journey)", "Entered Ainsel River (area 2 of the journey)"]);
+    expect(entered(second)).toEqual(["Entered Nokron, Eternal City (area 3 of the journey)"]);
+    // The map of the first save covers both.
+    expect([first.locations, second.locations]).toEqual([[], ["Nokron, Eternal City"]]);
+  });
+
   it("names in the writing language what has an official name, with the same ids", async () => {
     const { ids, episodes } = await played([[T0, { ...NEW_HERO, flags: [MARGIT] }]]);
     const [id] = await ids();

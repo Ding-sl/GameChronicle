@@ -169,7 +169,9 @@ the game may still be writing it.
 
 - the character's deaths since the beginning (an item is new when the count changes);
 - each boss beaten, with its place, and how many there were at once;
-- each area entered, with its rank in the journey: several regions of the save make one area;
+- each area entered, with its rank in the journey: several regions of the save make one area. Three
+  underground maps cover two areas, one open much later than the other: there, the number of the region
+  tells which one it is, as compared with the Sites of Grace and the bosses of the same characters;
 - each Site of Grace found;
 - each weapon, shield, talisman, spirit ashes, map, Great Rune and key item, in the order obtained.
   Affinities of weapons, and upgrades of weapons and spirit ashes, are left out: an upgraded one is
@@ -204,7 +206,9 @@ The places that have one are mostly the regions and the great castles; the small
   something else.
 - The fight against Needle Knight Leda and her allies, and eight weapons and shields, are
   not in the tables: they are not told.
-- When several maps share a tile of the open world, the episode has no place.
+- When several maps share a tile of the open world, or several areas a map, the episode has no place.
+- The Lake of Rot shares its map with the Ainsel River, and no region was found to be its own: entering it
+  is only told once its far end, which has a map, is reached. Its Sites of Grace and its boss are told.
 - Two characters with the same name, class and first 20 regions would be taken for one.
 - A character with fewer regions, taken back to an earlier save and played further before the app has read
   that save again, is told as another one.
