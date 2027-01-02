@@ -98,7 +98,8 @@ export function GameView({ io, tabLabel, entries, selected, isLocked, hasChronic
   return (
     <div className={`game-view${isNarrow ? " is-narrow" : ""}`} ref={root}>
       <nav className="game-nav" aria-label={g.sidebarLabel}>
-        <button className="link game-nav-back" onClick={onAllGames} disabled={isLocked}>
+        {/* aria-disabled rather than disabled, here and in the list: an update may start by itself while one has the focus. */}
+        <button className="link game-nav-back" aria-disabled={isLocked} onClick={isLocked ? undefined : onAllGames}>
           <ChevronLeft aria-hidden="true" size={18} />
           {g.allGames}
         </button>
@@ -145,8 +146,8 @@ export function GameView({ io, tabLabel, entries, selected, isLocked, hasChronic
                       className="game-nav-item"
                       id={`nav-${entryDomId(entry)}`}
                       aria-current={entry.key === selected.key ? "page" : undefined}
-                      disabled={isLocked}
-                      onClick={() => pick(entry)}
+                      aria-disabled={isLocked}
+                      onClick={isLocked ? undefined : () => pick(entry)}
                     >
                       <GameArt io={io} game={entry.art} name={entry.name} kind="icon" install={entry.install} />
                       <span>{entry.name}</span>

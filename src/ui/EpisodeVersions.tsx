@@ -55,9 +55,11 @@ export function EpisodeVersions({ episodeNumber, versions, isLocked, onRestore }
                 <p lang={lang}>{version.summary}</p>
                 <button
                   className="ghost"
-                  disabled={isLocked}
+                  // aria-disabled rather than disabled: an update may start by itself while the button has the focus.
+                  aria-disabled={isLocked}
                   aria-label={t.versions.restoreAria(date)}
                   onClick={() => {
+                    if (isLocked) return;
                     setIsOpen(false);
                     onRestore(index);
                   }}

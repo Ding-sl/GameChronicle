@@ -36,8 +36,9 @@ export function BottomNav({ current, isLocked, onGo }: Props) {
             <button
               id={`nav-${entry}`}
               aria-current={current === entry ? "page" : undefined}
-              disabled={isLocked}
-              onClick={(e) => onGo(entry, e.currentTarget)}
+              // aria-disabled rather than disabled: an update may start by itself while the button has the focus.
+              aria-disabled={isLocked}
+              onClick={isLocked ? undefined : (e) => onGo(entry, e.currentTarget)}
             >
               <Icon aria-hidden="true" focusable="false" size="1.5em" />
               <span>{labels[entry]}</span>

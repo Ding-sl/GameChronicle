@@ -97,6 +97,9 @@ async function launch() {
   throw new Error("The app did not expose its DevTools port.");
 }
 
+/** A button that does nothing for now: the app says it with `aria-disabled`, which keeps the focus. */
+const WAITING = ':disabled, [aria-disabled="true"]';
+
 function connect(page) {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   let id = 0;
@@ -133,7 +136,7 @@ function connect(page) {
       const b = [...document.querySelectorAll('button')].find(
         (b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute('aria-label') === ${JSON.stringify(label)});
       if (!b) return 'missing';
-      if (b.disabled) return 'disabled';
+      if (b.matches('${WAITING}')) return 'disabled';
       b.click();
       return 'ok';
     })()`);
@@ -171,7 +174,7 @@ function appWindow(pid, action) {
 }
 
 const BUTTON_STATE = `JSON.stringify([...document.querySelectorAll('button')]
-  .map((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) + (b.disabled ? ' [disabled]' : '')))`;
+  .map((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) + (b.matches('${WAITING}') ? ' [disabled]' : '')))`;
 
 const A11Y_AUDIT = `JSON.stringify((() => {
   const problems = [];
@@ -201,7 +204,7 @@ const HUB_READY = `!!document.querySelector('.hub') && !document.querySelector('
 const PARTIES_OR_CHRONICLE = `!!document.querySelector('.character, .chronicle-header') || document.body.innerText.includes('Aucune sauvegarde')`;
 
 /** The chronicle on screen with nothing under way: its "Mettre à jour" button is back and the menu unlocked. */
-const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.disabled) && !document.getElementById('nav-settings')?.disabled`;
+const CHRONICLE_IDLE = `[...document.querySelectorAll('.chronicle-header .actions button')].some((b) => b.textContent === 'Mettre à jour' && !b.matches('${WAITING}')) && !document.getElementById('nav-settings')?.matches('${WAITING}')`;
 
 /**
  * Until the chronicle on screen is idle, its update on opening (or copy of the saves) done.
@@ -471,7 +474,7 @@ const scenarios = {
     // Focused first, as a real click or a key press would: focus must come back to it.
     const regenerateOpened = await app.evaluate(`(() => {
       const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tout régénérer');
-      if (!b || b.disabled) return false;
+      if (!b || b.matches('${WAITING}')) return false;
       b.focus();
       b.click();
       return true;
@@ -497,7 +500,7 @@ const scenarios = {
     // The form that corrects an episode: opened, audited and cancelled, nothing is saved.
     const editorOpened = await app.evaluate(`(() => {
       const b = [...document.querySelectorAll('.episode button[aria-label^="Modifier l\\'épisode"]')].find((b) => !b.closest('[hidden]'));
-      if (!b || b.disabled) return false;
+      if (!b || b.matches('${WAITING}')) return false;
       b.focus();
       b.click();
       return true;
@@ -995,8 +998,8 @@ const scenarios = {
   async language(app) {
     // Driven by selectors, not by labels: the labels change with the language.
     const openSettings = async () => {
-      // Disabled while the update that runs on opening a chronicle is in progress.
-      await app.waitFor(`!${NAV_SETTINGS}.disabled`, 60_000);
+      // It waits while the update that runs on opening a chronicle is in progress.
+      await app.waitFor(`!${NAV_SETTINGS}.matches('${WAITING}')`, 60_000);
       await app.evaluate(`${NAV_SETTINGS}.click()`);
       return app.waitFor(`!!document.querySelector('#ui-language')`, 5_000);
     };
@@ -1033,7 +1036,7 @@ const scenarios = {
 
   async appearance(app) {
     const openSettings = async () => {
-      await app.waitFor(`!${NAV_SETTINGS}.disabled`, 60_000);
+      await app.waitFor(`!${NAV_SETTINGS}.matches('${WAITING}')`, 60_000);
       await app.evaluate(`${NAV_SETTINGS}.click()`);
       return app.waitFor(`!!document.querySelector('input[name=theme]')`, 5_000);
     };
