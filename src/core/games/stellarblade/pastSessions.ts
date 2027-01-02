@@ -97,7 +97,10 @@ interface DatedSession {
   quests: SavedQuest[];
 }
 
-/** Cut where hours went by without a quest finished, or lost, nor an ending. */
+/**
+ * Cut where hours went by without a quest finished, or lost, nor an ending. An ending alone, whose
+ * date may be hours early, makes no session: it is told with what came next.
+ */
 function datedSessions(state: RunState): DatedSession[] {
   const dated: { atMs: number; quest?: SavedQuest }[] = state.quests
     .filter((q) => q.state !== "active" && q.updatedAtMs > 0 && TOLD_QUEST.test(q.id))
@@ -111,7 +114,7 @@ function datedSessions(state: RunState): DatedSession[] {
     session.endMs = atMs;
     if (quest) session.quests.push(quest);
   }
-  return sessions;
+  return sessions.filter(({ quests }) => quests.length > 0);
 }
 
 /**

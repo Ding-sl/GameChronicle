@@ -328,6 +328,16 @@ describe("Stellar Blade sessions with an ending or a quest lost", () => {
     expect([second.endMs, second.state.ending, second.state.quests[2]]).toEqual([at(25.75), ending, lost]);
   });
 
+  it("tells an ending far from any quest with what came next, not in a session of its own", () => {
+    const quests = [...FIRST_DAY.quests, quest("Quest_Epic_02", at(21))];
+    const ending = { id: "SaveLily", localMs: at(44.5 + 2) };
+    const endings = (state: RunState, savedAtMs: number) => pastSessions(state, savedAtMs).map((s) => s.state.ending);
+    // Here the save, made half an hour later.
+    expect(endings(runState({ ...SECOND_DAY, quests, ending }), at(45))).toEqual([undefined, undefined]);
+    const laterQuest = quest("Quest_Sub_018", at(60));
+    expect(endings(runState({ ...SECOND_DAY, quests: [...quests, laterQuest], ending }), at(100))).toEqual([undefined, undefined, ending]);
+  });
+
   describe("date of the ending", () => {
     const quests = [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), quest("Quest_Sub_018", at(25.9))];
     /** The date worked out, in hours, for an ending the PC dated in a time zone so far from UTC. */
