@@ -394,11 +394,12 @@ describe("Kingdom Come: Deliverance II", () => {
       const onTheRoad = "valley/eventPlaces/herald";
       const shared = { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } };
       const keys = await toldInOneSession(
-        { played: { ...shared, [ENCOUNTER]: { seq1: 200 } } },
-        { played: { ...shared, [onTheRoad]: { seq1: 150 } } },
+        { played: { ...shared, [ENCOUNTER]: { seq1: 200, seq2: 250 } } },
+        { played: { ...shared, [ENCOUNTER]: { seq2: 250 }, [onTheRoad]: { seq1: 150 } } },
         { played: { [TALK]: { seq1: 100, seq2: 600 }, [SMITH]: { seq1: 300 } } },
       );
-      expect(keys).toEqual([`${TALK}/seq1`, `${onTheRoad}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`, `${TALK}/seq2`]);
+      const encounters = [`${onTheRoad}/seq1`, `${ENCOUNTER}/seq1`, `${ENCOUNTER}/seq2`];
+      expect(keys).toEqual([`${TALK}/seq1`, ...encounters, `${SMITH}/seq1`, `${TALK}/seq2`]);
     });
 
     it("tells it when the save also has a line the game dated weeks ahead, played again since", async () => {
@@ -466,6 +467,15 @@ describe("Kingdom Come: Deliverance II", () => {
         );
         expect(keys).not.toContain(`${ENCOUNTER}/seq1`);
       }
+    });
+
+    it("goes on from the latest of the saves that share as much", async () => {
+      const keys = await toldInOneSession(
+        { played: { ...met, [SMITH]: { seq1: 300 } } },
+        { played: { [TALK]: { seq1: 100 } } },
+        { played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 400 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${SMITH}/seq1`]);
     });
 
     it("keeps the order of two lines dated the same", async () => {

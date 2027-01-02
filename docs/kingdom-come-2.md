@@ -152,5 +152,5 @@ the earliest one found among them.
   again later than the encounter.
 - When the saves cannot show which of two a save goes on from, the latest counts: an encounter that
   only the other one has is left out.
-- When a line dated weeks ahead is played again, or given up, its time misleads: an encounter with
+- A line dated weeks ahead may mislead when it is played again, given up, or shared: an encounter with
   nothing after it in its save may then be left out, or told although it was given up.
