@@ -88,9 +88,9 @@ function wordRuns(text) {
   return list.slice(PRIVATE_RUN_WORDS - 1).map((_, i) => list.slice(i, i + PRIVATE_RUN_WORDS).join(" "));
 }
 
-/** Runs of words wholly inside one name of a table. */
+/** Runs of words wholly inside one name of a table; what its comments quote is no name. */
 function nameRuns(table) {
-  const texts = [...table.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text);
+  const texts = [...table.matchAll(/\/\*[\s\S]*?\*\/|\/\/.*|"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text ?? "");
   return new Set(texts.filter((text) => words(text).length <= MAX_NAME_WORDS).flatMap(wordRuns));
 }
 

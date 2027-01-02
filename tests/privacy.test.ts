@@ -49,7 +49,13 @@ describe("the texts of the app on this PC", () => {
     expect(scan({ [TABLE]: `export const NAMES = { 1: "${NAME}, tombe avant la nuit" };\n` })).toMatchObject({ status: 1 });
   });
 
+  it("are found in a table's comments, even quoted", () => {
+    for (const comment of ['// As in "tombe avant la nuit, et tu reprends".', '/* As in "tombe avant la nuit, et tu reprends". */']) {
+      expect(scan({ [TABLE]: `${comment}\nexport const NAMES = { 1: "${NAME}" };\n` })).toMatchObject({ status: 1 });
+    }
+  });
+
   it("are found in any other file, names included", () => {
-    expect(scan({ "docs/some-game.md": `${NAME}\n` })).toMatchObject({ status: 1 });
+    expect(scan({ "src/core/games/some-game/story.ts": `export const NAME = "${NAME}";\n` })).toMatchObject({ status: 1 });
   });
 });
