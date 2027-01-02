@@ -390,6 +390,17 @@ describe("Kingdom Come: Deliverance II", () => {
       expect(await toldInOneSession({ played: goneOn }, { played: { [TALK]: { seq1: 100 } } }, later)).toEqual(all);
     });
 
+    it("tells those of two branches that share what came after them", async () => {
+      const onTheRoad = "valley/eventPlaces/herald";
+      const shared = { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } };
+      const keys = await toldInOneSession(
+        { played: { ...shared, [ENCOUNTER]: { seq1: 200 } } },
+        { played: { ...shared, [onTheRoad]: { seq1: 150 } } },
+        { played: { [TALK]: { seq1: 100, seq2: 600 }, [SMITH]: { seq1: 300 } } },
+      );
+      expect(keys).toEqual([`${TALK}/seq1`, `${onTheRoad}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`, `${TALK}/seq2`]);
+    });
+
     it("tells it when the save also has a line the game dated weeks ahead, played again since", async () => {
       const ahead = { "lastStand/pray": { seq1: 2_000_000_000 } };
       const keys = await toldInOneSession(

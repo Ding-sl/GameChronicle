@@ -43,6 +43,8 @@ const momentsOf = ({ sequences, logs }: QuestTree): Moments =>
 interface EarlierSave {
   own: Moments;
   story: Moments;
+  /** The encounters of its story. */
+  encounters: string[];
 }
 
 interface Comparison {
@@ -102,15 +104,17 @@ export function storiesBySave(trees: Map<string, QuestTree>): Map<string, Readon
     const story = new Map(own);
     const knownCount = [...own].filter(([key, time]) => knownTimes.get(key)?.has(time)).length;
     let previous: { story: Moments; sharedCount: number } | undefined;
-    // None shares more than all that is known.
-    for (let i = earlier.length - 1; i >= 0 && previous?.sharedCount !== knownCount; i--) {
-      const { mayGoOn, sharedCount, sharedUntil } = compareSaves(own, earlier[i]);
-      takeOver(story, earlier[i].story, sharedUntil);
-      if (mayGoOn && sharedCount > (previous?.sharedCount ?? -1)) previous = { story: earlier[i].story, sharedCount };
+    for (const save of [...earlier].reverse()) {
+      // None shares more than all that is known: past that one, only another encounter matters.
+      const isPreviousFound = previous?.sharedCount === knownCount;
+      if (isPreviousFound && save.encounters.every((key) => story.has(key) || previous?.story.has(key))) continue;
+      const { mayGoOn, sharedCount, sharedUntil } = compareSaves(own, save);
+      takeOver(story, save.story, sharedUntil);
+      if (mayGoOn && sharedCount > (previous?.sharedCount ?? -1)) previous = { story: save.story, sharedCount };
     }
     if (previous) takeOver(story, previous.story, Number.POSITIVE_INFINITY);
     for (const [key, time] of own) knownTimes.set(key, (knownTimes.get(key) ?? new Set()).add(time));
-    earlier.push({ own, story });
+    earlier.push({ own, story, encounters: [...story.keys()].filter(isEncounter) });
     stories.set(id, story);
   }
   return stories;
