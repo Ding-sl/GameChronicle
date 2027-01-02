@@ -14,7 +14,10 @@ dealing with.
   what you found in the saves. If they are encrypted, or if the app's core seems to need a
   change, let us talk about it there first.
 - **Nothing from the game goes in the repository**: no text, image, data table or save.
-  The module reads the player's own files, on their PC.
+  The module reads the player's own files, on their PC. One exception: when the game's own files
+  cannot be read, a list of proper names (bosses, places, items) with the numbers the save gives
+  them, and nothing more. It comes from a source whose licence allows it, credited in
+  [third-party/](../third-party/README.md).
 - **Nothing from you either**: no character name, save or path holding your Windows user
   name. See [CONTRIBUTING.md](../CONTRIBUTING.md#never-post-personal-data).
 
@@ -99,7 +102,8 @@ Rules a module must keep:
 - **Stable ids.** A progress item's `id` stays the same from one save to the next: that is
   how the app knows what is new in an episode.
 - **Progress texts are in English**, one line each, with the game's own names in the
-  writing language when the game's files give them.
+  writing language when the game's files give them. Without them, a name is the official one,
+  checked, or stays in English: never a translation of your own.
 - **Every text the player sees is in six languages.** If you do not speak one, say so in
   the pull request.
 
