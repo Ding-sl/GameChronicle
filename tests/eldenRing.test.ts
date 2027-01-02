@@ -566,17 +566,25 @@ describe("timeline", () => {
   });
 
   it("tells apart the underground areas that share a map, without giving away the one that opens later", async () => {
+    const wells = [1207031, 1202032, 1202033, 1202034, 1202001, 1202011, 1202012, 1202013, 1208000, 1201001, 1201000];
+    const city = [1207021, 1202000, 1209000];
     const { ids, episodes } = await played([
-      [T0, { ...NEW_HERO, regions: [1207031, 1202034, 1202001, 1208000, 1201000], map: [12, 2, 0] }],
-      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [1207031, 1202034, 1202001, 1208000, 1201000, 1207021, 1202000, 1209000], map: [12, 9, 0] }],
+      // Nobody knows where 1202005 is.
+      [T0, { ...NEW_HERO, regions: [...wells, 1202005], map: [12, 2, 0] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [...wells, 1202005, ...city], map: [12, 9, 0] }],
+      [T0 + 2 * DAY, { ...NEW_HERO, playtimeSec: 5 * HOUR, regions: [...wells, 1202005, ...city, 1201011, 1201015], map: [12, 1, 0] }],
+      [T0 + 3 * DAY, { ...NEW_HERO, playtimeSec: 7 * HOUR, regions: [...wells, 1202005, ...city, 1201011, 1201015, 1204000], map: [12, 7, 0] }],
     ]);
     const [id] = await ids();
-    const [first, second] = await episodes(id);
-    const entered = ({ told }: { told: string[] }) => told.filter((text) => text.startsWith("Entered"));
-    expect(entered(first)).toEqual(["Entered Siofra River (area 1 of the journey)", "Entered Ainsel River (area 2 of the journey)"]);
-    expect(entered(second)).toEqual(["Entered Nokron, Eternal City (area 3 of the journey)"]);
-    // The map of the first save covers both.
-    expect([first.locations, second.locations]).toEqual([[], ["Nokron, Eternal City"]]);
+    const found = await episodes(id);
+    expect(found.map(({ told }) => told.filter((text) => text.startsWith("Entered")))).toEqual([
+      ["Entered Siofra River (area 1 of the journey)", "Entered Ainsel River (area 2 of the journey)"],
+      ["Entered Nokron, Eternal City (area 3 of the journey)"],
+      ["Entered Lake of Rot (area 4 of the journey)"],
+      [],
+    ]);
+    // The other maps of these saves cover two areas.
+    expect(found.map((e) => e.locations)).toEqual([[], ["Nokron, Eternal City"], [], []]);
   });
 
   it("names in the writing language what has an official name, with the same ids", async () => {

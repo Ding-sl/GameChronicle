@@ -207,8 +207,8 @@ The places that have one are mostly the regions and the great castles; the small
 - The fight against Needle Knight Leda and her allies, and eight weapons and shields, are
   not in the tables: they are not told.
 - When several maps share a tile of the open world, or several areas a map, the episode has no place.
-- The Lake of Rot shares its map with the Ainsel River, and no region was found to be its own: entering it
-  is only told once its far end, which has a map, is reached. Its Sites of Grace and its boss are told.
+- Two regions of the map that Nokron shares with the Siofra River, 1202005 and 1202006, may be in either:
+  entering them is not told.
 - Two characters with the same name, class and first 20 regions would be taken for one.
 - A character with fewer regions, taken back to an earlier save and played further before the app has read
   that save again, is told as another one.
