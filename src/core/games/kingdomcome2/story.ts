@@ -112,7 +112,8 @@ export function storiesBySave(trees: Map<string, QuestTree>): Map<string, Readon
       takeOver(story, save.story, sharedUntil);
       if (mayGoOn && sharedCount > (previous?.sharedCount ?? -1)) previous = { story: save.story, sharedCount };
     }
-    if (previous) takeOver(story, previous.story, Number.POSITIVE_INFINITY);
+    // An encounter met again since has its time in the one it goes on from.
+    for (const [key, time] of previous?.story ?? []) if (!own.has(key)) story.set(key, time);
     for (const [key, time] of own) knownTimes.set(key, (knownTimes.get(key) ?? new Set()).add(time));
     earlier.push({ own, story, encounters: [...story.keys()].filter(isEncounter) });
     stories.set(id, story);
