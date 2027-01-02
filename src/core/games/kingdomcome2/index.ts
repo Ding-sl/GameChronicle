@@ -458,8 +458,8 @@ export function createKingdomCome2Module(
       return withGameFiles(io, language, (files) => questsBySave(files, results, language));
     },
 
-    async unneededCopies(io, characterId) {
-      const data = await game.loadCharacter(io, characterId);
+    async unneededCopies(io, characterId, language) {
+      const data = await game.loadCharacter(io, characterId, language);
       const sessions = splitSessions(canonicalChain(data.saves));
       // The last session may go on: what is told of it is not settled.
       const lastStartMs = sessions[sessions.length - 1][0].realTimeMs;

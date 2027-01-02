@@ -124,14 +124,14 @@ describe("Crimson Desert module", () => {
     it("removes the earlier states of a run once the game has replaced them", async () => {
       const { io, game, later } = await copiedTwice();
       // The game still has slot100 and the two later saves.
-      expect([...(await planCleanUp(io, game, "en")).files.keys()].sort()).toEqual(
+      expect([...(await planCleanUp(io, () => game, "en")).files.keys()].sort()).toEqual(
         [...copyOf(`slot0_${T0 + 2 * HOUR}`), ...copyOf(`slot1_${T0}`)].sort(),
       );
       for (const path of [...io.files.keys()].filter((p) => p.startsWith(SAVES))) io.files.delete(path);
       // Without its folder, the game may still have them all, on a drive that is not there.
-      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
       io.files.set(`${SAVES}\\settings.ini`, new Uint8Array(1));
-      const plan = await planCleanUp(io, game, "en");
+      const plan = await planCleanUp(io, () => game, "en");
       expect(plan.isIncomplete).toBe(false);
       expect([...plan.files.keys()]).toContain(copyOf(`slot0_${later}`)[0]);
       expect([...plan.files.keys()]).not.toContain(copyOf(`slot1_${later + 60}`)[0]);
@@ -144,11 +144,11 @@ describe("Crimson Desert module", () => {
         const lobby = `${SAVES}\\76500000000000000\\slot1\\lobby.save`;
         // The newest state goes back to the first one, whose copy is one of those that could go.
         for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot1`, T0, 5_000_000))) io.files.set(path, data);
-        expect([...(await planCleanUp(io, game, "en")).files.keys()]).not.toContain(copyOf(`slot1_${T0}`)[0]);
+        expect([...(await planCleanUp(io, () => game, "en")).files.keys()]).not.toContain(copyOf(`slot1_${T0}`)[0]);
         if (isMissing) io.files.delete(lobby);
         else io.files.set(lobby, new Uint8Array(4));
-        expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
-        await expect(game.unneededCopies!(io, "kliff")).rejects.toThrow("cannot be identified");
+        expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+        await expect(game.unneededCopies!(io, "kliff", "en")).rejects.toThrow("cannot be identified");
       }
     });
 
@@ -158,14 +158,14 @@ describe("Crimson Desert module", () => {
       const whole = io.files.get(log)!;
       for (const text of ["[", "{}", "[]", '["yesterday", 1]']) {
         io.files.set(log, new TextEncoder().encode(text));
-        expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+        expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
       }
       io.files.delete(log);
-      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
       io.files.set(log, whole);
       io.files.set(copyOf(`slot100_${T0 + 2 * HOUR + 60}`)[0], new Uint8Array(4));
       const fresh = createCrimsonModule(io, { saveDir: SAVES, gameDir: "M:\\none", backupRoot: BACKUP });
-      expect((await fresh.unneededCopies!(io, "kliff")).files).toEqual([]);
+      expect((await fresh.unneededCopies!(io, "kliff", "en")).files).toEqual([]);
     });
   });
 

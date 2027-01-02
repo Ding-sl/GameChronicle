@@ -116,6 +116,9 @@ blocks.
 - a save of the game that cannot be read or identified may be the one of any copy: throw. Never
   take it for one the game no longer has;
 - every read that fails without stopping calls `warn()`: the core then removes nothing;
+- what the module keeps in memory stays in the module, never in a variable of the file: the check
+  makes the module anew to read the copies again;
+- texts of the game, if it needs any, are read in the `language` it is given;
 - `liveSavesDir` is in one of the folders of `resolveFolders`: nothing inside those is ever removed,
   nor what a link in them leads to. The setting of the install folder is named `gameDir`: it is the
   only one where links are not looked for;

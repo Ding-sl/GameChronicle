@@ -8,11 +8,17 @@
  */
 import { loadView, type ChronicleView } from "./chronicle";
 import { readOnlyIo } from "./diagnostics";
-import type { Io } from "./io";
+import { joinPath, type Io } from "./io";
 import type { Language } from "./language";
 import { backupFiles, gameFoldersOf, totalBytes } from "./removal";
 import type { GameModule } from "./types";
 import { warn, withWarnings } from "./warnings";
+
+/**
+ * Makes the game's module anew. A module keeps in memory what it read of a save: one already in
+ * use would not see that a copy can no longer be read.
+ */
+export type CreateGame = () => GameModule;
 
 export interface CleanUpPlan {
   /** What goes to the recycle bin, by path, with its size; empty when nothing can. */
@@ -48,14 +54,37 @@ async function copiesAmong(io: Io, paths: string[], gameFolders: Record<string, 
   return others.length > 0 ? io.removableCopies(others, gameFolders) : [];
 }
 
-/** Writes nothing, but reads back what it was asked to write: the caches, made once for all the readings. */
+/**
+ * Writes nothing, but reads back what it was asked to write. The caches on disk are left out: one
+ * may hold what was read of a copy that no longer can be. They are made again, for this check only.
+ */
 function ioOfCheck(io: Io): Io {
   const written = new Map<string, string>();
+  const caches = joinPath(io.dataDir, "cache");
   return {
     ...readOnlyIo(io),
     writeText: async (path, text) => void written.set(keyOf(path), text),
-    readText: async (path) => written.get(keyOf(path)) ?? io.readText(path),
+    readText: async (path) => written.get(keyOf(path)) ?? (isInside(path, caches) ? null : io.readText(path)),
   };
+}
+
+/** A reader of the saves, and the files it may read: what one has read, the others do not know. */
+interface Reader {
+  io: Io;
+  game: GameModule;
+}
+
+const newReader = (io: Io, createGame: CreateGame): Reader => ({ io: ioOfCheck(io), game: createGame() });
+
+/** What the check of every partie shares. */
+interface Check {
+  /** Reads the saves as they are. */
+  reader: Reader;
+  /** Reads them without the game's own, whose content would stand in for that of a damaged copy. */
+  copiesReader: Reader;
+  copies: Map<string, number>;
+  gameFolders: Record<string, string>;
+  language: Language;
 }
 
 /** The same files but for `files` and the folder `dir`, which do not exist. */
@@ -95,29 +124,27 @@ const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve));
 
 /** Whether the partie reads the same without `files`; false too when part of it cannot be read. */
 async function isStorySame(
-  io: Io,
-  game: GameModule,
+  { reader, copiesReader, language }: Check,
   characterId: string,
   files: string[],
   liveSavesDir: string,
-  language: Language,
 ): Promise<boolean> {
-  const read = async (hiddenFiles: string[], hiddenDir: string | undefined) => {
-    await nextTask();
-    return loadView(ioWithout(io, hiddenFiles, hiddenDir), game, characterId, language);
-  };
-  for (const hiddenDir of [undefined, liveSavesDir]) {
-    const before = await read([], hiddenDir);
+  for (const [{ io, game }, hiddenDir] of [[reader, undefined], [copiesReader, liveSavesDir]] as const) {
+    const read = async (hiddenFiles: string[]) => {
+      await nextTask();
+      return loadView(ioWithout(io, hiddenFiles, hiddenDir), game, characterId, language);
+    };
+    const before = await read([]);
     // What was not read could not be seen to change.
     if (before.episodes.some((ep) => ep.isUnreadable)) return false;
-    const after = await read(files, hiddenDir);
+    const after = await read(files);
     if (storyOf(before) !== storyOf(after)) return false;
   }
   return true;
 }
 
 /** Whether the next backup would make one of `files` again. */
-async function isCopiedAgain(io: Io, game: GameModule, characterId: string, files: string[]): Promise<boolean> {
+async function isCopiedAgain({ io, game }: Reader, characterId: string, files: string[]): Promise<boolean> {
   const removed = new Set(files.map(keyOf));
   let isAgain = false;
   // Says it is done, as when copying works: a backup may stop at the first file it cannot copy.
@@ -130,16 +157,11 @@ async function isCopiedAgain(io: Io, game: GameModule, characterId: string, file
 }
 
 /** The copies a partie does without, checked. Fails when they cannot be, or when the check does. */
-async function checkedCopies(
-  io: Io,
-  game: GameModule,
-  characterId: string,
-  copies: Map<string, number>,
-  gameFolders: Record<string, string>,
-  language: Language,
-): Promise<string[]> {
+async function checkedCopies(check: Check, characterId: string): Promise<string[]> {
+  const { reader, copies, gameFolders, language } = check;
+  const { io, game } = reader;
   if (!game.unneededCopies) return [];
-  const { files, liveSavesDir } = await game.unneededCopies(io, characterId);
+  const { files, liveSavesDir } = await game.unneededCopies(io, characterId, language);
   if (files.length === 0) return [];
   if (!Object.values(gameFolders).some((dir) => isInside(liveSavesDir, dir))) throw new Error("The game's save folder is not one of its folders");
   // Whatever a module says: only its copies.
@@ -147,10 +169,10 @@ async function checkedCopies(
   if (known.length < files.length) throw new Error("A file to clean up is not a save copy");
   // It may be on a drive that is not there, with the saves still in it.
   if (!(await io.exists(liveSavesDir))) throw new Error("The game's save folder is not found");
-  if (!(await isStorySame(io, game, characterId, files, liveSavesDir, language))) {
+  if (!(await isStorySame(check, characterId, files, liveSavesDir))) {
     throw new Error("The story does not read the same without the copies to clean up");
   }
-  if (await isCopiedAgain(io, game, characterId, files)) throw new Error("The next backup would copy them again");
+  if (await isCopiedAgain(reader, characterId, files)) throw new Error("The next backup would copy them again");
   return files;
 }
 
@@ -170,8 +192,13 @@ async function watched<T>(check: () => Promise<T>): Promise<{ result: T | null; 
   }
 }
 
-/** What can go to the recycle bin without changing a story. Only reads; takes several readings of each partie. */
-export async function planCleanUp(io: Io, game: GameModule, language: Language): Promise<CleanUpPlan> {
+/**
+ * What can go to the recycle bin without changing a story. Only reads; takes several readings of
+ * each partie. `language`: of the chronicles.
+ */
+export async function planCleanUp(io: Io, createGame: CreateGame, language: Language): Promise<CleanUpPlan> {
+  const reader = newReader(io, createGame);
+  const { game } = reader;
   const copies = await backupFiles(io, game);
   const gameFolders = await gameFoldersOf(io, game);
   const now = Date.now();
@@ -179,12 +206,12 @@ export async function planCleanUp(io: Io, game: GameModule, language: Language):
   const paths = await copiesAmong(io, leftovers, gameFolders);
   let isIncomplete = false;
   if (game.unneededCopies && copies.size > paths.length) {
-    const checkIo = ioOfCheck(io);
-    const listed = await watched(() => game.listCharacters(checkIo));
+    const check: Check = { reader, copiesReader: newReader(io, createGame), copies, gameFolders, language };
+    const listed = await watched(() => game.listCharacters(reader.io));
     // A partie none of whose saves can be read may not be listed at all.
     isIncomplete = !listed.isWhole || !listed.result?.length;
     for (const { id } of listed.result ?? []) {
-      const { result: files, isWhole } = await watched(() => checkedCopies(checkIo, game, id, copies, gameFolders, language));
+      const { result: files, isWhole } = await watched(() => checkedCopies(check, id));
       if (files && isWhole) paths.push(...files);
       else isIncomplete = true;
     }
@@ -200,11 +227,11 @@ const toldOf = ({ files, isIncomplete }: CleanUpPlan) => JSON.stringify([[...fil
  * game may have been played since. A plan that differs in anything, its files, their sizes or
  * what could not be checked, is returned instead, with nothing removed; null once it is done.
  */
-export async function cleanUp(io: Io, game: GameModule, agreed: CleanUpPlan, language: Language): Promise<CleanUpPlan | null> {
+export async function cleanUp(io: Io, createGame: CreateGame, agreed: CleanUpPlan, language: Language): Promise<CleanUpPlan | null> {
   if (!io.moveToTrash) throw new Error("Cleaning up needs the app's recycle bin access");
-  const plan = await planCleanUp(io, game, language);
+  const plan = await planCleanUp(io, createGame, language);
   if (toldOf(plan) !== toldOf(agreed)) return plan;
-  if (plan.files.size > 0) await io.moveToTrash([...plan.files.keys()], await gameFoldersOf(io, game));
+  if (plan.files.size > 0) await io.moveToTrash([...plan.files.keys()], await gameFoldersOf(io, createGame()));
   return null;
 }
 

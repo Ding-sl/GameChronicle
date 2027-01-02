@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planCleanUp } from "../src/core/cleanup";
+import { cleanUp, planCleanUp } from "../src/core/cleanup";
 import { createGalacticRacerModule } from "../src/core/games/galacticracer";
 import { dialogueEntries, progressItems } from "../src/core/games/galacticracer/progress";
 import { readProfile } from "../src/core/games/galacticracer/saveFile";
@@ -222,11 +222,25 @@ describe("Galactic Racer module", () => {
     await game.backup(io, "shade");
     const run = `${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`;
     io.files.set(run, new Uint8Array(7));
-    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map([[run, 7]]), isIncomplete: false });
+    expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map([[run, 7]]), isIncomplete: false });
     // Without the game's texts, the conversations could not be seen to change.
     delete (io as { decompressOodle?: unknown }).decompressOodle;
     const unread = createGalacticRacerModule(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
-    expect(await planCleanUp(io, unread, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => unread, "en")).toEqual({ files: new Map(), isIncomplete: true });
+  });
+
+  it("removes nothing when a profile that stays is damaged between the question and the answer", async () => {
+    const { io, game } = setup(PROFILE, T0);
+    await game.backup(io, "shade");
+    const run = `${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`;
+    io.files.set(run, new Uint8Array(7));
+    io.moveToTrash = async (paths) => paths.forEach((path) => io.files.delete(path));
+    const createGame = () => createGalacticRacerModule(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
+    const plan = await planCleanUp(io, createGame, "en");
+    expect([...plan.files.keys()]).toEqual([run]);
+    io.files.set(`${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`, new Uint8Array(4));
+    expect(await cleanUp(io, createGame, plan, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(io.files.has(run)).toBe(true);
   });
 
   it("keeps the dialogue out, not the saves, when the texts cannot be read", async () => {

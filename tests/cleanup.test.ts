@@ -77,7 +77,7 @@ const UNNEEDED = [
   copy(ORPHAN, ".skse"),
   ...[MIDDLE, ABANDONED].flatMap(({ base }) => [copy(base, ".ess"), copy(base, ".skse")]),
 ].sort();
-const planned = async (...[io, game]: [ReturnType<typeof filesIo>, GameModule]) => [...(await planCleanUp(io, game, "en")).files.keys()].sort();
+const planned = async (...[io, game]: [ReturnType<typeof filesIo>, GameModule]) => [...(await planCleanUp(io, () => game, "en")).files.keys()].sort();
 const outcome = (view: Awaited<ReturnType<typeof loadView>>) => view.episodes.map(({ saves, ...ep }) => ({ ...ep, saves: saves.map((s) => s.file) }));
 
 describe("Skyrim clean-up", () => {
@@ -85,18 +85,18 @@ describe("Skyrim clean-up", () => {
     const { io, game } = setUp();
     const before = await loadView(io, game, ID, "en");
     expect(before.episodes).toHaveLength(3);
-    const plan = await planCleanUp(io, game, "en");
+    const plan = await planCleanUp(io, () => game, "en");
     expect([...plan.files.keys()].sort()).toEqual(UNNEEDED);
     expect(plan.isIncomplete).toBe(false);
     expect(plan.files.get(copy(ORPHAN, ".skse"))).toBe("script data".length);
 
-    expect(await cleanUp(io, game, plan, "en")).toBeNull();
+    expect(await cleanUp(io, () => game, plan, "en")).toBeNull();
     const after = await loadView(io, createSkyrimModule(io, SETTINGS), ID, "en");
     expect(outcome(after)).toEqual(outcome(before));
     expect(after.notes).toEqual(before.notes);
     // The game still has their script data: it is not copied again.
     expect(await game.backup(io, ID)).toMatchObject({ copied: 0 });
-    expect((await planCleanUp(io, game, "en")).files.size).toBe(0);
+    expect((await planCleanUp(io, () => game, "en")).files.size).toBe(0);
   });
 
   it("keeps a save the game still has, or whose dialogue history is not copied", async () => {
@@ -116,7 +116,7 @@ describe("Skyrim clean-up", () => {
   it("removes nothing when a save or a history cannot be read, even one no episode ends on", async () => {
     for (const [path, content] of [[historyCopy(MIDDLE.base), "[{"], [copy(MIDDLE.base, ".ess"), "damaged"]]) {
       const { io, game } = setUp((files) => void (files[path] = content));
-      expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+      expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
     }
   });
 
@@ -126,13 +126,27 @@ describe("Skyrim clean-up", () => {
     const [episode] = (await loadView(io, game, ID, "en")).episodes;
     expect(episode.isUnreadable).toBeUndefined();
     expect(episode.journalEnd ?? episode.deathsEnd).toBeUndefined();
-    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+  });
+
+  it("removes nothing when a copy that stays can no longer be read, whatever still holds its content", async () => {
+    const isDamaged = (i: number) => (files: Map<string, unknown>) => void files.set(copy(SAVES[i].base, ".ess"), SAVES[i].ess.slice(0, 150));
+    for (const damage of [
+      isDamaged(3), // the cache on disk has its quests and deaths
+      isDamaged(SAVES.length - 1), // the game still has the same save
+    ]) {
+      const { io, game } = setUp();
+      await loadView(io, game, ID, "en");
+      expect([...io.files.keys()].some((path) => path.startsWith("A:\\cache\\"))).toBe(true);
+      damage(io.files);
+      expect(await planCleanUp(io, () => createSkyrimModule(io, SETTINGS), "en")).toEqual({ files: new Map(), isIncomplete: true });
+    }
   });
 
   it("removes nothing when the quests cannot be compared", async () => {
     const { io } = setUp();
     const game = createSkyrimModule(io, { ...SETTINGS, gameDataDir: "D:\\Elsewhere" });
-    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
   });
 
   it("still copies the script data of a save that is only copied, or only in the game", async () => {
@@ -228,30 +242,30 @@ describe("clean-up", () => {
       [`A:\\skyrim-se\\${ID}\\notes.json`],
       [`${LIVE}\\${ORPHAN}.skse`],
     ]) {
-      expect(await planCleanUp(io, naming(game, files), "en")).toEqual(nothing);
+      expect(await planCleanUp(io, () => naming(game, files), "en")).toEqual(nothing);
     }
   });
 
   it("removes nothing when a partie cannot be read in full", async () => {
     const { io, game } = setUp((files) => void (files[historyCopy(SAVES[3].base)] = "[{"));
-    expect(await planCleanUp(io, naming(game, [copy(ORPHAN, ".skse")]), "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => naming(game, [copy(ORPHAN, ".skse")]), "en")).toEqual({ files: new Map(), isIncomplete: true });
   });
 
   it("asks again when the copies are no longer those the player saw", async () => {
     const { io, game } = setUp();
-    const plan = await planCleanUp(io, game, "en");
+    const plan = await planCleanUp(io, () => game, "en");
     io.files.set(`${LIVE}\\${MIDDLE.base}.ess`, MIDDLE.ess);
-    const next = await cleanUp(io, game, plan, "en");
+    const next = await cleanUp(io, () => game, plan, "en");
     expect([...next!.files.keys()].sort()).toEqual(UNNEEDED.filter((path) => !path.includes(MIDDLE.base)));
     expect(io.files.has(copy(ORPHAN, ".skse"))).toBe(true);
   });
 
   it("asks again when only the sizes, or what could not be checked, are no longer those the player saw", async () => {
     const { io, game } = setUp();
-    const plan = await planCleanUp(io, game, "en");
-    expect(await cleanUp(io, game, { ...plan, isIncomplete: true }, "en")).toEqual(plan);
+    const plan = await planCleanUp(io, () => game, "en");
+    expect(await cleanUp(io, () => game, { ...plan, isIncomplete: true }, "en")).toEqual(plan);
     io.files.set(copy(ORPHAN, ".skse"), new Uint8Array(5));
-    const next = await cleanUp(io, game, plan, "en");
+    const next = await cleanUp(io, () => game, plan, "en");
     expect([...next!.files.keys()]).toEqual([...plan.files.keys()]);
     expect(next!.files.get(copy(ORPHAN, ".skse"))).toBe(5);
     expect(io.files.has(copy(ORPHAN, ".skse"))).toBe(true);
@@ -273,16 +287,16 @@ describe("clean-up", () => {
     const left = `${own}\\Saves\\${MIDDLE.base}.ess.1234-1790000000000000000.tmp`;
     for (const path of [left, `${own}\\Saves\\${MIDDLE.base}.ess`]) io.files.set(path, MIDDLE.ess);
     const named = { ...game, unneededCopies: async () => ({ files: [`${own}\\Saves\\${MIDDLE.base}.ess`], liveSavesDir: `${own}\\Saves` }) };
-    expect(await planCleanUp(io, named, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => named, "en")).toEqual({ files: new Map(), isIncomplete: true });
     // The other way round: the backup folder is in the game's documents.
     const around = createSkyrimModule(io, { ...SETTINGS, documentsDir: "B:\\" });
-    expect((await planCleanUp(io, around, "en")).files.size).toBe(0);
+    expect((await planCleanUp(io, () => around, "en")).files.size).toBe(0);
   });
 
   it("removes nothing the recycle bin's guard would refuse, and says so before asking", async () => {
     const { io, game } = setUp();
     io.removableCopies = async (paths) => paths.filter((path) => !path.includes(MIDDLE.base));
-    expect(await planCleanUp(io, game, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map(), isIncomplete: true });
   });
 
   it("sees a copy made again by a backup that stops at the first file it cannot copy", async () => {
@@ -296,7 +310,7 @@ describe("clean-up", () => {
         return { copied: isMade ? 1 : 0, skipped: 0, backupDir: BACKUP };
       },
     };
-    expect(await planCleanUp(io, inTwoFiles, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(await planCleanUp(io, () => inTwoFiles, "en")).toEqual({ files: new Map(), isIncomplete: true });
     expect(io.files.has(`${COPIES}\\one`)).toBe(false);
   });
 
@@ -304,9 +318,9 @@ describe("clean-up", () => {
     const { io, game } = setUp();
     const failure = new Error("damaged");
     const nothing = { files: new Map(), isIncomplete: true };
-    expect(await planCleanUp(io, { ...game, listCharacters: async () => [] }, "en")).toEqual(nothing);
-    expect(await planCleanUp(io, { ...game, listCharacters: () => Promise.reject(failure) }, "en")).toEqual(nothing);
-    const warned = await planCleanUp(io, { ...game, listCharacters: async (io) => (warn("saves", "not read", failure), game.listCharacters(io)) }, "en");
+    expect(await planCleanUp(io, () => ({ ...game, listCharacters: async () => [] }), "en")).toEqual(nothing);
+    expect(await planCleanUp(io, () => ({ ...game, listCharacters: () => Promise.reject(failure) }), "en")).toEqual(nothing);
+    const warned = await planCleanUp(io, () => ({ ...game, listCharacters: async (io) => (warn("saves", "not read", failure), game.listCharacters(io)) }), "en");
     expect(warned.isIncomplete).toBe(true);
     expect([...warned.files.keys()].sort()).toEqual(UNNEEDED); // the parties listed are checked by themselves
   });
@@ -326,14 +340,14 @@ describe("clean-up", () => {
       },
     };
     setTimeout(() => (hasAnswered = true));
-    expect((await planCleanUp(io, watched, "en")).files.size).toBe(1);
+    expect((await planCleanUp(io, () => watched, "en")).files.size).toBe(1);
     expect(inTurns).toEqual([true, true, true, true]);
   });
 
   it("writes nothing while it looks", async () => {
     const { io, game } = setUp();
     const before = new Map(io.files);
-    await planCleanUp(io, game, "en");
+    await planCleanUp(io, () => game, "en");
     expect(io.files).toEqual(before);
   });
 
@@ -347,6 +361,6 @@ describe("clean-up", () => {
       files[`${COPIES}\\saves\\report.txt.1234-${nanos(25)}.tmp`] = "not the app's";
     });
     const { unneededCopies: _rule, ...withoutRule } = game;
-    expect(await planCleanUp(io, withoutRule, "en")).toEqual({ files: new Map([[old, 4]]), isIncomplete: false });
+    expect(await planCleanUp(io, () => withoutRule, "en")).toEqual({ files: new Map([[old, 4]]), isIncomplete: false });
   });
 });

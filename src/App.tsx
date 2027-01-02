@@ -357,6 +357,10 @@ export default function App() {
     closeOverlay();
   };
 
+  /** A module of its own for the clean-up, whose names are in the language its chronicles are read in. */
+  const newGame = (game: GameModule): GameModule =>
+    createGames(io, config, writingLanguage).find((g) => g.id === game.id) ?? game;
+
   const saveGameSettings = (game: GameModule, values: Record<string, string>, isAutoUpdate: boolean) =>
     saveSettings(withAutoUpdate({ ...config, gameSettings: { ...config.gameSettings, [game.id]: values } }, game.id, isAutoUpdate));
 
@@ -459,6 +463,8 @@ export default function App() {
           <GameSettingsScreen
             io={io}
             game={overlay.game}
+            createGame={() => newGame(overlay.game)}
+            writingLanguage={writingLanguage}
             values={config.gameSettings[overlay.game.id] ?? {}}
             isAutoUpdate={isAutoUpdated(config, overlay.game.id)}
             onSave={(values, isAutoUpdate) => saveGameSettings(overlay.game, values, isAutoUpdate)}

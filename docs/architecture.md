@@ -312,6 +312,11 @@ does without (`src/core/cleanup.ts`). It runs on that button only.
    material such as the quests is otherwise left out in silence, and would look the same. The list
    of the playthroughs is watched in the same way: one that cannot be listed is said not to be
    checked. So does a missing save folder of the game: its drive may not be there.
+   Nothing already read counts: each plan, the one made again on confirmation included, makes the
+   module anew (`CreateGame`) and leaves the caches on disk out, and the readings without the
+   game's folder have a module of their own. What was read earlier, or of the game's own save,
+   would otherwise stand in for a copy that can no longer be read. The language is that of the
+   chronicles, for the module's names too.
 4. **Leftovers**: `.tmp` files left by a copy interrupted more than a day ago go too, by the time in
    their name, when the guard knows the name before it as that of a copy.
 5. **Agreement**: a dialog gives the number of files and their size. The plan is then worked out

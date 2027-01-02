@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import type { CreateGame } from "../core/cleanup";
 import { isSwitchOn, SWITCH_OFF, SWITCH_ON } from "../core/gameSettings";
 import type { Io } from "../core/io";
+import type { Language } from "../core/language";
 import type { GameModule } from "../core/types";
 import { BackupSpace } from "./BackupSpace";
 import { GameDataTransfer } from "./GameDataTransfer";
@@ -11,6 +13,9 @@ import { SettingsActions } from "./SettingsActions";
 interface Props {
   io: Io;
   game: GameModule;
+  /** The same game anew, for the check of its save copies. */
+  createGame: CreateGame;
+  writingLanguage: Language;
   /** This game's overrides from the config; empty or missing means the default. */
   values: Record<string, string>;
   /** Whether the game's chronicles write themselves, on opening and when the game closes. */
@@ -28,7 +33,7 @@ interface Props {
 }
 
 /** Settings that belong to one game (updates, options, folders), apart from the app-wide settings. */
-export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isUpdating, isHeld, onImporting, onCleaning, onClose }: Props) {
+export function GameSettingsScreen({ io, game, createGame, writingLanguage, values, isAutoUpdate, onSave, isUpdating, isHeld, onImporting, onCleaning, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
   const [isAutoUpdateDraft, setIsAutoUpdateDraft] = useState(isAutoUpdate);
@@ -122,7 +127,7 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isU
         })}
       </div>
 
-      <BackupSpace io={io} game={game} busyReason={busyReason} onCleaning={onCleaning} />
+      <BackupSpace io={io} game={game} createGame={createGame} writingLanguage={writingLanguage} busyReason={busyReason} onCleaning={onCleaning} />
 
       <GameDataTransfer io={io} game={game} busyReason={busyReason} onImporting={onImporting} />
 

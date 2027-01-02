@@ -190,9 +190,9 @@ export interface GameModule {
    * the story cannot be compared. A save it cannot read, the game's own above all, is never one
    * the game no longer has: it throws, or calls `warn()`, and all the copies then stay. The names
    * of the copies must be known to `src-tauri/src/copies.rs`. Optional: without it, every copy
-   * is needed.
+   * is needed. `language`: as in `loadCharacter`, for games whose texts are needed to tell.
    */
-  unneededCopies?(io: Io, characterId: string): Promise<UnneededCopies>;
+  unneededCopies?(io: Io, characterId: string, language: Language): Promise<UnneededCopies>;
   /**
    * `language`: of the dialogue, for games whose texts come from the game in every
    * language rather than from the saves; the others ignore it.
