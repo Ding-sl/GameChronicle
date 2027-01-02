@@ -39,61 +39,81 @@ const momentsOf = ({ sequences, logs }: QuestTree): Moments =>
     ...logs.map((l): [string, number] => [LOG_PREFIX + logKey(l), l.time]),
   ]);
 
+/** An earlier save: what it has, and what its story has with the encounters forgotten since. */
+interface EarlierSave {
+  own: Moments;
+  story: Moments;
+}
+
+interface Comparison {
+  /** Nothing shows that an older save was loaded between the two. */
+  mayGoOn: boolean;
+  sharedCount: number;
+  /** Time of the last thing both have from before they part: up to there, they tell one story. */
+  sharedUntil: number;
+}
+
 /**
- * How far a save tells the same story as an earlier one: for good when it may go on from it,
- * otherwise up to the last thing both date the same, before they part. Nothing leaves a save but
- * the encounters, a time only goes forward, and what changed in between came before all that is
- * new: when this does not hold, an older save was loaded between the two. A few lines are dated
- * weeks ahead by the game, so the latest time of a save says nothing.
+ * Nothing leaves a save but the encounters, which never come back at their old time, a time only
+ * goes forward, and what changed in between came before all that is new: when this does not hold, an
+ * older save was loaded. A few lines are dated weeks ahead by the game, so the latest time of a save
+ * says nothing.
  */
-function compareStories(save: Moments, before: Moments): { sharedCount: number; sharedUntil: number } {
+function compareSaves(save: Moments, { own, story }: EarlierSave): Comparison {
   let sharedCount = 0;
   let firstNew = Number.POSITIVE_INFINITY;
   for (const [key, time] of save) {
-    const timeBefore = before.get(key);
+    const timeBefore = own.get(key);
     if (timeBefore === time) sharedCount++;
     else if (timeBefore === undefined || timeBefore < time) firstNew = Math.min(firstNew, time);
   }
   let lastChanged = Number.NEGATIVE_INFINITY;
   let firstGivenUp = Number.POSITIVE_INFINITY;
-  for (const [key, time] of before) {
+  for (const [key, time] of story) {
     const timeNow = save.get(key);
     if (timeNow === time) continue;
     lastChanged = Math.max(lastChanged, time);
     if (timeNow === undefined ? !isEncounter(key) : timeNow < time) firstGivenUp = Math.min(firstGivenUp, time);
   }
-  if (firstGivenUp === Number.POSITIVE_INFINITY && lastChanged <= firstNew) {
-    return { sharedCount, sharedUntil: Number.POSITIVE_INFINITY };
-  }
   const parting = Math.min(firstNew, firstGivenUp);
   let sharedUntil = Number.NEGATIVE_INFINITY;
   for (const [key, time] of save) {
-    if (time < parting && time > sharedUntil && before.get(key) === time) sharedUntil = time;
+    if (time < parting && time > sharedUntil && own.get(key) === time) sharedUntil = time;
   }
-  return { sharedCount, sharedUntil };
+  return { mayGoOn: firstGivenUp === Number.POSITIVE_INFINITY && lastChanged <= firstNew, sharedCount, sharedUntil };
 }
 
-/** The keys of the lines played up to each save, those the game has forgotten since included. `trees`: oldest save first. */
-export function playedKeys(trees: Map<string, QuestTree>): Map<string, string[]> {
-  const stories: Moments[] = [];
+/** Adds to a story what another one has up to a time: only encounters can be missing. */
+function takeOver(story: Moments, from: Moments, until: number): void {
+  for (const [key, time] of from) if (time <= until && !story.has(key)) story.set(key, time);
+}
+
+/**
+ * The story up to each save, the encounters the game has forgotten since included: those from before
+ * it parts with any earlier save, and all those of the one it goes on from, which is the one it
+ * shares the most with, or the latest of these. `trees`: oldest save first.
+ */
+export function storiesBySave(trees: Map<string, QuestTree>): Map<string, ReadonlyMap<string, number>> {
+  const earlier: EarlierSave[] = [];
   const knownTimes = new Map<string, Set<number>>();
-  const keys = new Map<string, string[]>();
+  const stories = new Map<string, Moments>();
   for (const [id, tree] of trees) {
-    const save = momentsOf(tree);
-    const story = new Map(save);
-    const knownCount = [...save].filter(([key, time]) => knownTimes.get(key)?.has(time)).length;
-    for (let i = stories.length - 1; i >= 0; i--) {
-      const { sharedCount, sharedUntil } = compareStories(save, stories[i]);
-      // Only encounters can be missing that far.
-      for (const [key, time] of stories[i]) if (time <= sharedUntil && !story.has(key)) story.set(key, time);
-      // It goes on from this one, and no other has more of its past.
-      if (sharedUntil === Number.POSITIVE_INFINITY && sharedCount === knownCount) break;
+    const own = momentsOf(tree);
+    const story = new Map(own);
+    const knownCount = [...own].filter(([key, time]) => knownTimes.get(key)?.has(time)).length;
+    let previous: { story: Moments; sharedCount: number } | undefined;
+    // None shares more than all that is known.
+    for (let i = earlier.length - 1; i >= 0 && previous?.sharedCount !== knownCount; i--) {
+      const { mayGoOn, sharedCount, sharedUntil } = compareSaves(own, earlier[i]);
+      takeOver(story, earlier[i].story, sharedUntil);
+      if (mayGoOn && sharedCount > (previous?.sharedCount ?? -1)) previous = { story: earlier[i].story, sharedCount };
     }
-    for (const [key, time] of save) knownTimes.set(key, (knownTimes.get(key) ?? new Set()).add(time));
-    stories.push(story);
-    keys.set(id, [...story.keys()].filter((key) => !key.startsWith(LOG_PREFIX)));
+    if (previous) takeOver(story, previous.story, Number.POSITIVE_INFINITY);
+    for (const [key, time] of own) knownTimes.set(key, (knownTimes.get(key) ?? new Set()).add(time));
+    earlier.push({ own, story });
+    stories.set(id, story);
   }
-  return keys;
+  return stories;
 }
 
 /**

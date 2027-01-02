@@ -36,10 +36,10 @@ import { QuestScripts } from "./scripts";
 import { defaultSettings, KINGDOM_COME_2_ID, settingFields, type KingdomCome2Settings } from "./settings";
 import {
   dialogueEntries,
-  playedKeys,
   progressBySave,
   questsBySave,
   savesOfForgottenEncounters,
+  storiesBySave,
   type GameFiles,
 } from "./story";
 import { GameTexts, openArchive } from "./texts";
@@ -351,7 +351,8 @@ export function createKingdomCome2Module(
 
   /**
    * The saves whose episode waits for those that cannot be read this time. One of its own may be
-   * the one that orders its dialogue; a later one may tell whether an encounter was given up.
+   * the one that orders its dialogue; a later one may tell whether an encounter was given up. One
+   * that could never be read holds back no newer episode.
    */
   function waitingSaves(chain: SaveInfo[], told: Map<string, QuestTree>, retry: Set<string>): Set<string> {
     const lastUnread = chain.map((s) => retry.has(s.file)).lastIndexOf(true);
@@ -369,7 +370,8 @@ export function createKingdomCome2Module(
   ): Promise<Map<string, DialogueEntry[]> | null> {
     try {
       const entries = await withGameFiles(io, language, (files) => dialogueEntries(files, [...read.values()]));
-      return new Map([...playedKeys(read)].map(([file, keys]) => [file, keys.flatMap((key) => entries.get(key) ?? [])]));
+      // In one order for every save, forgotten or not: the episodes depend on it.
+      return new Map([...storiesBySave(read)].map(([file, story]) => [file, [...entries.values()].filter(({ key }) => story.has(key))]));
     } catch (error) {
       warn("texts", "Kingdom Come game files not read: no dialogue", error);
       return null;

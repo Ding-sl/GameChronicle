@@ -124,9 +124,10 @@ and the two quests played as him from end to end say it in their journal entries
   abandoned by loading an older save do not count. The quest is named
   when it changes, and again for each save, as an episode may start at any of them. An encounter the
   game has forgotten is taken from the saves before. Two saves that date the same thing at the same
-  time tell one story up to there, so what came before it counts. What came after only does when the
-  later save may go on from the other: when something else is missing, a time went back, or something
-  new is dated before what has changed, an older save was loaded in between.
+  time tell one story up to there, so what came before it counts. What came after only does in the one
+  save that the later one goes on from: when something else is missing, a time went back, or something
+  new is dated before what has changed, an older save was loaded in between, and of the saves left,
+  the one that shares the most counts.
 - **Progress**: the journal entries, in the hero's own words, with their quest and objective.
   The entry that opens an objective is left out once the last one closes it: that one says it
   again, in the past.
@@ -149,3 +150,5 @@ the earliest one found among them.
 - When an older save is loaded and played for longer than what was given up, an encounter given up
   with it is still told if the saves cannot show it: nothing else was given up, or all of it was played
   again later than the encounter.
+- When a line dated weeks ahead is played again, or given up, its time misleads: an encounter with
+  nothing after it in its save may then be left out, or told although it was given up.

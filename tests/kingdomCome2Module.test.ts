@@ -441,6 +441,28 @@ describe("Kingdom Come: Deliverance II", () => {
       expect(keys).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`]);
     });
 
+    it("leaves out that of an older save only looked at, before going back to the newer one", async () => {
+      const onTheRoad = "valley/eventPlaces/herald";
+      const others: NonNullable<SaveFixture["played"]>[] = [{ [SMITH]: { seq1: 300 } }, { [onTheRoad]: { seq1: 120 } }];
+      for (const other of others) {
+        const goneOn = { [TALK]: { seq1: 100 }, ...other };
+        const keys = await toldInOneSession(
+          { played: goneOn },
+          { played: { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 150 } } },
+          { played: { ...goneOn, [TALK]: { seq1: 100, seq2: 600 } } },
+        );
+        expect(keys).not.toContain(`${ENCOUNTER}/seq1`);
+      }
+    });
+
+    it("keeps the order of two lines dated the same", async () => {
+      const day = { time: T0, hours: 1, played: { [ENCOUNTER]: { seq1: 100 }, [TALK]: { seq1: 100 } } };
+      const [before] = await told([day]);
+      const [after] = await told([day, { time: T0 + DAY, hours: 2, played: { [TALK]: { seq1: 100, seq2: 400 } } }]);
+      expect(before.keys).toHaveLength(2);
+      expect(after).toEqual(before);
+    });
+
     it("lets its episode wait while a later save cannot be read, which may be the one to tell that it was given up", async () => {
       const playthrough: SaveFixture[] = [
         { time: T0, hours: 1, played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 }, [ENCOUNTER]: { seq1: 350 } } },
@@ -453,10 +475,14 @@ describe("Kingdom Come: Deliverance II", () => {
       expect(all.some((e) => e.isUnreadable)).toBe(false);
       expect(withoutSecond.map((e) => e.isUnreadable ?? false)).toEqual([true, true, true]);
       // Without an encounter to tell, or still in the newest save, it does not.
-      const withoutDoubt: SaveFixture["played"][] = [{ [TALK]: { seq1: 100 } }, { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 50 } }];
-      for (const played of withoutDoubt) {
-        const settled = playthrough.map((s, i) => (i === 1 ? s : { ...s, played }));
-        expect((await told(settled, settled[1])).map((e) => e.isUnreadable ?? false)[0]).toBe(false);
+      const withEncounter: SaveFixture["played"] = { [TALK]: { seq1: 100 }, [ENCOUNTER]: { seq1: 50 } };
+      const settled: [SaveFixture["played"], SaveFixture["played"]][] = [
+        [{ [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } }, { [TALK]: { seq1: 100, seq2: 400 } }],
+        [withEncounter, withEncounter],
+      ];
+      for (const [first, newest] of settled) {
+        const saves = [{ ...playthrough[0], played: first }, playthrough[1], { ...playthrough[2], played: newest }];
+        expect((await told(saves, saves[1])).map((e) => e.isUnreadable ?? false)[0]).toBe(false);
       }
     });
 
