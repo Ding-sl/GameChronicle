@@ -68,12 +68,34 @@ describe("the texts of the app on this PC", () => {
     expect(stdout).toContain("docs/b.md: words of a text of the app");
   });
 
+  it("may have a long Chinese name of the modules' tables", () => {
+    const name = "守护灰色塔楼大门的北方骑士布琳雅";
+    write(`${SLOT}/notes.json`, JSON.stringify({ a: `你在塔楼前打败了${name}，然后离开。` }));
+    expect(scan({ [TABLE]: `export const NAMES = { 1: "${name}" };\n` })).toMatchObject({ status: 0 });
+    expect(scan({ "docs/a.md": `${name}\n` })).toMatchObject({ status: 1 });
+  });
+
+  it("are found in Chinese among the names of a table, when too long to be one", () => {
+    const story = "你走进灰色的塔楼，在夜幕降临之前打败了守门人，然后沿着北方的道路继续前进。";
+    write(`${SLOT}/notes.json`, JSON.stringify({ a: story }));
+    expect(scan({ [TABLE]: `export const NAMES = { 1: "${story}" };\n` })).toMatchObject({ status: 1 });
+  });
+
+  it("are found when only a safety copy has them", () => {
+    write("appdata/dev.local.gamechronicle/import-backups/some-game/safety-2.json", JSON.stringify({ notes: { a: "La lanterne du phare brille encore pour les marins perdus" } }));
+    const { status, stdout } = scan({ "docs/a.md": "la lanterne du phare brille encore\n" });
+    expect(status).toBe(1);
+    expect(stdout).toContain("lanterne du phare brille");
+  });
+
   it("fail the scan when they cannot be read: nothing of them is looked for", () => {
     for (const path of [`${SLOT}/notes.json`, "appdata/dev.local.gamechronicle/config.json"]) {
       write(path, '{"a": "cut sho');
       const { status, stdout } = scan({ "docs/a.md": "Nothing private.\n" });
       expect(status).toBe(1);
-      expect(stdout).toMatch(/\.json could not be read/);
+      expect(stdout).toMatch(/\.json could not be read: not valid JSON\n/);
+      // The file is named, not quoted.
+      expect(stdout).not.toContain("cut sho");
       write(path, "{}");
     }
     expect(scan({})).toMatchObject({ status: 0 });

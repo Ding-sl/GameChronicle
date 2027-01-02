@@ -28,11 +28,15 @@ const PLACEHOLDER_USERS = new Set(["me", "name", "user", "username", "public", "
 const MIN_AUTO_TERM_LENGTH = 3;
 const APP_DATA = join(process.env.APPDATA ?? "", "dev.local.gamechronicle");
 const PRIVATE_TEXT_FILES = new Set(["chronicle.json", "notes.json", "todos.json", "dismissed.json"]);
+/** The same texts, kept aside before an import. */
+const SAFETY_COPY = /^safety-\d+\.json$/;
 /** Shorter runs of words are found in any text. */
 const PRIVATE_RUN_WORDS = 6;
 const NAME_TABLE = /^src\/core\/games\/[^/]+\/tables\//;
 /** A longer text is no proper name. */
 const MAX_NAME_WORDS = 8;
+/** The same for Chinese, which has no spaces to count by. */
+const MAX_CHINESE_NAME_CHARACTERS = 20;
 
 let findings = 0;
 
@@ -78,7 +82,8 @@ function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    if (error.code !== "ENOENT") report(`${path} could not be read: ${error.message}`);
+    // Not the message: it may quote the file.
+    if (error.code !== "ENOENT") report(`${path} could not be read: ${error.code ?? "not valid JSON"}`);
     return null;
   }
 }
@@ -92,9 +97,11 @@ function settingsTerms() {
 
 const chineseWords = new Intl.Segmenter("zh", { granularity: "word" });
 
+/** Words as they are spaced: a Chinese clause is one. */
+const spacedWords = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 function words(text) {
-  const list = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  return list.flatMap((word) => (/\p{Script=Han}/u.test(word) ? Array.from(chineseWords.segment(word), (part) => part.segment) : word));
+  return spacedWords(text).flatMap((word) => (/\p{Script=Han}/u.test(word) ? Array.from(chineseWords.segment(word), (part) => part.segment) : word));
 }
 
 function wordRuns(text) {
@@ -102,10 +109,13 @@ function wordRuns(text) {
   return list.slice(PRIVATE_RUN_WORDS - 1).map((_, i) => list.slice(i, i + PRIVATE_RUN_WORDS).join(" "));
 }
 
+const isName = (text) =>
+  spacedWords(text).length <= MAX_NAME_WORDS && (text.match(/\p{Script=Han}/gu)?.length ?? 0) <= MAX_CHINESE_NAME_CHARACTERS;
+
 /** Runs of words wholly inside one name of a table; what its comments quote is no name. */
 function nameRuns(table) {
   const texts = [...table.matchAll(/\/\*[\s\S]*?\*\/|\/\/.*|"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text ?? "");
-  return new Set(texts.filter((text) => words(text).length <= MAX_NAME_WORDS).flatMap(wordRuns));
+  return new Set(texts.filter(isName).flatMap(wordRuns));
 }
 
 /** Ids of the parties the app knows on this PC, and the runs of words of their texts. */
@@ -115,8 +125,9 @@ function privateParties() {
   if (!existsSync(APP_DATA)) return { ids, runs };
   for (const path of readdirSync(APP_DATA, { recursive: true })) {
     const parts = path.split("\\");
-    if (!PRIVATE_TEXT_FILES.has(parts.at(-1))) continue;
-    if (/\d{2}|[A-F\d]{8}/i.test(parts.at(-2) ?? "")) ids.push(parts.at(-2));
+    const isPartyFile = PRIVATE_TEXT_FILES.has(parts.at(-1));
+    if (!isPartyFile && !SAFETY_COPY.test(parts.at(-1))) continue;
+    if (isPartyFile && /\d{2}|[A-F\d]{8}/i.test(parts.at(-2) ?? "")) ids.push(parts.at(-2));
     for (const text of textsOf(readJson(join(APP_DATA, path)))) for (const run of wordRuns(text)) runs.add(run);
   }
   return { ids, runs };
