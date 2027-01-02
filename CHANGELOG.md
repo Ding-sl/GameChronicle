@@ -17,8 +17,6 @@ What changes for players, version by version. The numbers follow
   saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
   Wars Galactic Racer do not have it: their saves give nothing to show there.
 - A duration just under an hour no longer shows as "60 min".
-- The card of an episode, and the exported chronicle, give your level at its end even when the one at its
-  start is not known.
 - While a game's files cannot be read, for instance once it is uninstalled, a session too short to
   be told no longer shows as an episode. The later episodes keep their numbers, and the summaries of
   the chapters are not written again for nothing.
