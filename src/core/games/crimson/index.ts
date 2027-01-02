@@ -344,10 +344,11 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
       const now = Date.now();
       const hadCopies = [...existing.keys()].some((name) => BACKUP_LOBBY.test(name));
       // Read before any copy is made: without its run, a copy would pass for one of the next.
-      await readCopyLog(io);
+      const first = await readCopyLog(io);
       const logRun = async () => {
-        // Read again: a folder out of reach a moment ago, on a network drive for instance, seemed to have no log.
-        const log = await readCopyLog(io);
+        // Either reading may find a folder out of reach, on a network drive for instance, which then seems to have no log.
+        const again = await readCopyLog(io);
+        const log = again.length > first.length ? again : first;
         const runs = log.length === 0 && hadCopies ? [LOST_RUNS] : log;
         await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, now]));
       };

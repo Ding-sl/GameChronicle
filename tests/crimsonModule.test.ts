@@ -120,21 +120,27 @@ describe("Crimson Desert module", () => {
     await expect(game.backup(full, "kliff")).rejects.toThrow("disk full");
   });
 
-  it.each(["fails", "goes on"])("keeps the times of the earlier runs when the backup folder comes back while a run %s", async (end) => {
+  it.each([
+    ["at the start of a run that fails", "start", true],
+    ["at the start of a run that goes on", "start", false],
+    ["from a copy that fails until the log is written", "copy", true],
+    ["as the log of a run is read again", "log", false],
+  ])("keeps the times of the earlier runs when the backup folder is out of reach %s", async (_case, when, isFailing) => {
     const { io, game } = setup();
     await game.backup(io, "kliff");
     const log = `${BACKUP}\\kliff\\copies.json`;
     const before: unknown[] = JSON.parse((await io.readText(log))!);
     for (const [path, data] of Object.entries(slot(`${SAVES}\\76500000000000000\\slot0`, T0 + 2 * DAY, 20_000_000))) io.files.set(path, data);
-    let isReachable = false;
-    const isHidden = (path: string) => !isReachable && path.startsWith(BACKUP);
+    let isAway = when === "start";
+    let isCopied = false;
     const comingBack = {
       ...io,
-      exists: async (path: string) => !isHidden(path) && io.exists(path),
-      readText: async (path: string) => (isHidden(path) ? null : io.readText(path)),
+      exists: async (path: string) => !(isAway && path.startsWith(BACKUP)) && io.exists(path),
+      readText: async (path: string) => ((isAway || (when === "log" && isCopied)) && path === log ? null : io.readText(path)),
       copyFile: async (...args: Parameters<typeof io.copyFile>) => {
-        isReachable = true;
-        if (end === "fails") throw new Error("network drive");
+        isAway = when === "copy";
+        isCopied = true;
+        if (isFailing) throw new Error("network drive");
         return io.copyFile(...args);
       },
     };
