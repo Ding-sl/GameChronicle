@@ -183,8 +183,8 @@ async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
 async function checkFolders(io: Io, game: GameModule): Promise<Check[]> {
   const folders = await game.resolveFolders(io);
   const checks: Check[] = [];
-  for (const { key, label } of game.settingFields) {
-    if (key === BACKUP_SETTING) continue;
+  for (const { key, label, kind } of game.settingFields) {
+    if (key === BACKUP_SETTING || kind === "switch") continue;
     const path = folders[key] ?? null;
     if (path && (await io.exists(path))) checks.push(ok({ code: "folderFound", key, label, path }));
     else checks.push(warning({ code: "folderMissing", key, label, path }));

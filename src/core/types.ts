@@ -122,12 +122,17 @@ export interface UnneededCopies {
   liveSavesDir: string;
 }
 
-/** Setting key every game module uses for its backup folder; its other settings name the game's own folders. */
+/** Setting key every game module uses for its backup folder; its other folders are the game's own. */
 export const BACKUP_SETTING = "backupRoot";
 
-/** A path or option of a game, editable in the settings screen; empty means default. */
+/** A folder or an option of a game, editable in the settings screen; empty means default. */
 export interface SettingField {
   key: string;
+  /**
+   * An option turned on or off, shown as a checkbox: its value is `SWITCH_ON` or `SWITCH_OFF`
+   * (gameSettings.ts). Absent: a folder, typed as text.
+   */
+  kind?: "switch";
   label: Localized;
   help: Localized;
   defaultValue: string;
@@ -147,8 +152,8 @@ export interface GameModule {
   coverage?: Coverage;
   settingFields: SettingField[];
   /**
-   * The folder in effect for each of `settingFields` (its key): the user's, the default or
-   * the one found automatically; null when that search found none. It may not exist.
+   * The folder in effect for each of `settingFields` (its key), switches aside: the user's, the
+   * default or the one found automatically; null when that search found none. It may not exist.
    */
   resolveFolders(io: Io): Promise<Record<string, string | null>>;
   /**

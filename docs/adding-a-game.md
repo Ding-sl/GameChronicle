@@ -69,7 +69,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | --- | --- |
 | `id`, `name`, `tagline` | The id names the game in the user's data: it can never change. |
 | `coverage` | What the story tells and what it leaves out, for the player (`src/core/coverage.ts`). |
-| `settingFields`, `resolveFolders` | The folders the user can set, and the ones in effect. |
+| `settingFields`, `resolveFolders` | The folders the user can set, and the ones in effect. An option turned on or off has `kind: "switch"` and is read with `isSwitchOn` (`src/core/gameSettings.ts`). |
 | `detect` | Whether the game seems to be on this PC. |
 | `listCharacters` | The playthroughs found. |
 | `backup`, `backupFolders` | Copies the new saves, with `copySave`; the folders these copies are in. |

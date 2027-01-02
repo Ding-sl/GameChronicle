@@ -46,6 +46,15 @@ const LAYOUTS: &[Layout] = &[
         kept: &["slot-{n}/{s}-WorldState_{n}.sav", "slot-{n}-ng{n}/{s}-WorldState_{n}.sav"],
     },
     Layout { game: "stellar-blade", unneeded: &[], kept: &["run-{n}/{s}-StellarBladeSave.sav"] },
+    Layout {
+        game: "the-long-dark",
+        unneeded: &[],
+        kept: &[
+            "{survival|story}-{n}/{n:4}-{n:2}-{n:2}_{n:2}-{n:2}-{n:2}_{a}{n}",
+            "records/{n:4}-{n:2}-{n:2}_{n:2}-{n:2}-{n:2}_{profile_survival|user001}",
+            "records/{n:4}-{n:2}-{n:2}_{n:2}-{n:2}-{n:2}_{profile_survival|user001}.{n}",
+        ],
+    },
 ];
 
 /// What a token of a pattern stands for: characters of one kind, and how many of them.
@@ -172,6 +181,10 @@ mod tests {
             ("mortal-shell-2", "slot-0/1790000000-WorldState_0.sav".into()),
             ("mortal-shell-2", "slot-0-ng1/1790000000-WorldState_0.sav".into()),
             ("stellar-blade", "run-3/1790000000-StellarBladeSave.sav".into()),
+            ("the-long-dark", "survival-1790000000/2026-12-01_10-00-00_sandbox1".into()),
+            ("the-long-dark", "story-2/2026-12-01_10-00-00_story2".into()),
+            ("the-long-dark", "records/2026-12-01_10-00-00_profile_survival".into()),
+            ("the-long-dark", "records/2026-12-01_10-00-00_user001.2".into()),
         ] {
             assert!(!may_go(game, &file), "{file}");
             assert!(may_go(game, &format!("{file}{CUT_SHORT}")), "{file}");
