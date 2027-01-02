@@ -313,11 +313,14 @@ describe("report", () => {
 
   it.each([
     ["a Steam id", "D:\\Saves\\EldenRing\\76561190000000000\\ER0000.sl2 (locked)", "D:\\Saves\\EldenRing\\<account>\\ER0000.sl2 (locked)"],
-    ["a Steam id anywhere else", "76561190000000000-old, id:76561190000000000.", "<account>-old, id:<account>."],
+    ["a Steam id anywhere else", "76561190000000000-old, id:76561200000000000.", "<account>-old, id:<account>."],
     ["Steam's folder of an account", "C:\\Steam\\userdata\\1234\\1086940\\remote", "C:\\Steam\\userdata\\<account>\\1086940\\remote"],
     ["Steam's achievements", "C:/Steam/appcache/stats/UserGameStats_1234_1245620.bin", "C:/Steam/appcache/stats/UserGameStats_<account>_1245620.bin"],
     ["a folder with a long number", "saveDir: D:\\SaveGames\\12345678", "saveDir: D:\\SaveGames\\<account>"],
+    ["a folder inside the one of a Steam id", "D:\\Saves\\76561190000000000\\12345678\\1.sav", "D:\\Saves\\<account>\\<account>\\1.sav"],
     ["a folder of Epic Games", "D:/SaveGames/0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d/Run.sav", "D:/SaveGames/<account>/Run.sav"],
+    ["a copy of a folder of Epic Games", "D:/SaveGames/0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d_2/Run.sav", "D:/SaveGames/<account>_2/Run.sav"],
+    ["an address that begins with a number", "D:\\12345678@example.com\\1.sav", "<email>"],
   ])("hides an account: %s", (_what, text, hidden) => {
     expect(redact(text, HOME, [])).toBe(hidden);
     // Quoted as JSON.
