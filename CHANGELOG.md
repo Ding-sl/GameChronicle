@@ -18,6 +18,8 @@ What changes for players, version by version. The numbers follow
   saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
   Wars Galactic Racer do not have it: their saves give nothing to show there.
 - A duration just under an hour no longer shows as "60 min".
+- Closing the line that tells how an automatic update went no longer loses the keyboard focus. Neither
+  does another update that starts while its "Close" button has it.
 - When your saves do not tell how long an episode lasted, the recap is no longer given a duration that may
   be wrong. Texts already written stay as they are.
 - When your newest save cannot be read for a moment, the episode before it is no longer written again with
