@@ -39,6 +39,8 @@ What changes for players, version by version. The numbers follow
   game's own lines, the bosses defeated, the shells and their memories, the equipment, the places
   reached and your deaths. Each New Game+ is a playthrough of its own. Everything played before
   the first copy of a save is one prologue episode.
+- While you confirm the import of a game's data, the button no longer loses the keyboard focus when an
+  update starts: it says why it has to wait.
 - New game: Stellar Blade. The recap tells the scenes you played with the game's own lines, the
   quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
   you played before the first copy of the save is told too, one episode per session, from the
