@@ -464,6 +464,38 @@ describe("what cannot be read of Starfield", () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 
+  it("no longer takes for removed a mod installed again", async () => {
+    const { io } = setUp(withMod());
+    const mod = `${DATA}\\Fjell.esm`;
+    const fjell = io.files.get(mod)!;
+    io.files.delete(mod);
+    expect(await hashes(io)).not.toContain("unreadable");
+    io.files.set(mod, fjell);
+    expect(await said(io, "en")).toContain("Come with me.");
+    for (const file of Object.keys(gameFiles())) io.files.delete(file);
+    const later = saveName("Save4", 180, "20260103100000", { level: 5 });
+    io.files.set(path(later), save({ ...third, medium: ["Fjell.esm"], formIds: [0xfd000030, 0xfd000031], changes: [...third.changes!, line(listed(1)), line(listed(2))] }));
+    expect((await hashes(io)).at(-1)).toBe("unreadable");
+  });
+
+  it.each([
+    ["Starfield quests read in part: the order of the conversations may be wrong", quest({ ref: base(0x500), objectives: [[10, 1]], rank: 5, extra: [1] })],
+    ["Starfield places read in part", place(base(F.ship), 12, 10, [9])],
+  ])("warns each time, not only the first: %s", async (message, change) => {
+    const { io, game } = setUp({ ...saves(), [path(S3)]: save({ ...third, changes: [...third.changes!, change] }), ...gameFiles() });
+    for (const _time of ["from the save", "from the app's data"]) {
+      const warnings: Warning[] = [];
+      await withWarnings((w) => warnings.push(w), async () => {
+        const { saves: read } = await game.loadCharacter(io, ID, "en");
+        expect(read.some((s) => s.isDialogueUnreadable)).toBe(false);
+        await game.readProgress!(io, ID, [S3], "en");
+      });
+      const partly = warnings.filter((w) => w.message === message);
+      expect(partly.map((w) => w.subject)).toEqual([S3]);
+      expect(String(partly[0].error)).not.toContain(ID);
+    }
+  });
+
   it("names no plugin nor archive in what the diagnostics copy, only on screen", async () => {
     const modded: SaveFixture = { ...third, medium: ["Fjell.esm"], formIds: [0xfd000030], changes: [...third.changes!, line(listed(1))] };
     const fjell = gameFiles()[`${DATA}\\Fjell.esm`];

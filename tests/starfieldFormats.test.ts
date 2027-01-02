@@ -106,6 +106,7 @@ describe("Starfield saves", () => {
       places: [["starfield.esm|200", 12]],
       playerForms: ["starfield.esm|14", "starfield.esm|300"],
       statistics: { "People Killed": 4 },
+      notUnderstood: 1,
     });
   });
 
@@ -113,7 +114,7 @@ describe("Starfield saves", () => {
     const bytes = save({ changes: [quest({ ref: base(0x500), objectives: [[10, 1]], rank: 5, extra: [1] })] });
     await expect(readJournalState(bytes)).rejects.toThrow(/not understood/);
     // The dialogue only needs it for its order.
-    expect((await readSaidLines(bytes)).questRanks).toEqual({});
+    expect(await readSaidLines(bytes)).toMatchObject({ questRanks: {}, notUnderstood: 1 });
   });
 });
 

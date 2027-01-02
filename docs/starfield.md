@@ -101,6 +101,10 @@ time it is looked for is left out, with a warning. A file that cannot be read, o
 end exactly where they should, is an error: the episodes wait, and only the subject of the warning, which
 the copied diagnostics leave out, names the plugin.
 
+Of a save, the record of a place, and for the dialogue that of a quest, which only orders the conversations,
+is left out when it does not end where it should. `cache/` keeps how many were (`notUnderstood`), so that the
+warning is given each time the save is used, not only the first.
+
 ### Conversations
 
 A line (`INFO`) belongs to a topic, and a topic to a scene (`SCEN`) of a quest. In a scene, each action has a role, a

@@ -229,6 +229,11 @@ export class GameTexts {
     const files = await this.openFiles();
     const own = files?.signature(plugin);
     if (!files || !own) return false;
+    if (this.forms.removed.includes(plugin)) {
+      // Installed again: once the game's folder is gone, its lines would be missed, not left out.
+      this.forms.removed = this.forms.removed.filter((name) => name !== plugin);
+      this.isChanged = true;
+    }
     // Its lines may be said by characters of the game itself.
     const signature = `${own}/${files.signature(MAIN_PLUGIN) ?? ""}`;
     const known = this.texts.plugins[plugin];

@@ -162,9 +162,11 @@ class NameReader {
   /**
    * The CELL or WRLD record each EditorID (lower case) is defined by, found by scanning
    * the plugins of the Data folder, masters first, until all are found. Reads the whole
-   * folder in the worst case (seconds), so callers cache the result.
+   * folder in the worst case (seconds), so callers cache the result. `isWhole` is false when a
+   * file could not be read this time, held by another program maybe: a place not found may be in
+   * it. A damaged one reads the same until it changes, and the cache is then made again.
    */
-  async findPlaces(editorIds: Set<string>): Promise<Map<string, FormKey>> {
+  async findPlaces(editorIds: Set<string>): Promise<{ found: Map<string, FormKey>; isWhole: boolean }> {
     const found = new Map<string, FormKey>();
     const wanted = new Set(editorIds);
     const { dataDir } = this.sources;
@@ -172,12 +174,18 @@ class NameReader {
       .filter((e) => !e.isDir && PLUGIN_FILE.test(e.name))
       .map((e) => e.name)
       .sort((a, b) => Number(!MASTER_FILE.test(a)) - Number(!MASTER_FILE.test(b)));
+    let isWhole = true;
     for (const name of files) {
       if (wanted.size === 0) break;
+      const bytes = await orWarn(this.io.readBytes(joinPath(dataDir, name)), name);
+      if (!bytes) {
+        isWhole = false;
+        continue;
+      }
       let plugin: Plugin;
       try {
         // Not kept in `plugins`: that would hold the whole Data folder in memory.
-        plugin = parsePlugin(name, await this.io.readBytes(joinPath(dataDir, name)));
+        plugin = parsePlugin(name, bytes);
       } catch (error) {
         warn("names", "Unreadable plugin", error, name);
         continue;
@@ -190,7 +198,7 @@ class NameReader {
         if (key && wanted.delete(key)) found.set(key, { plugin: name, objectId });
       }
     }
-    return found;
+    return { found, isWhole };
   }
 
   /** Text field (FULL, NNAM…): inline, or a string id in localized plugins. */
@@ -337,9 +345,10 @@ export class GameNames {
     const key = (editorId: string) => `place:${editorId.toLowerCase()}`;
     const missing = new Set(editorIds.filter((id) => !(key(id) in this.cache.names)).map((id) => id.toLowerCase()));
     if (missing.size > 0) {
-      const forms = await this.reader.findPlaces(missing);
+      const { found, isWhole } = await this.reader.findPlaces(missing);
       for (const editorId of missing) {
-        const form = forms.get(editorId);
+        const form = found.get(editorId);
+        if (!form && !isWhole) continue;
         const name = form ? await orWarn(this.name(form), form.plugin) : null;
         // Not read this time: it is looked for again the next one.
         if (name === undefined) continue;

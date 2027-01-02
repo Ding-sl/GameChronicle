@@ -16,7 +16,7 @@ import { STARFIELD_COVERAGE } from "./coverage";
 import { GameTexts } from "./gameTexts";
 import { addTo } from "./lists";
 import { HEADER_READ_BYTES, parseSaveName, readHeader, type SaveName } from "./saveFile";
-import { readJournalState, readSaidLines, type JournalState, type SaidLines } from "./saveState";
+import { readJournalState, readSaidLines, type JournalState, type PartlyRead, type SaidLines } from "./saveState";
 import { defaultSettings, settingFields, STARFIELD_ID, type StarfieldSettings } from "./settings";
 import { dialogueBySave, findDialogue, findJournal, findPassages, progressBySave, questsOf, type Reading, type ReadSave } from "./story";
 
@@ -157,13 +157,15 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
 
   /**
    * What `parse` finds in each save, kept in the app's data; those it cannot read are left out,
-   * with a warning. `retry` has those whose file could not be read this time.
+   * with a warning. `retry` has those whose file could not be read this time. `partly`: the warning
+   * for those read but for some records, given again each time as the files are not read again.
    */
-  async function readEach<T>(
+  async function readEach<T extends PartlyRead>(
     io: Io,
     cacheName: string,
     saves: FoundSave[],
     parse: (bytes: Uint8Array) => Promise<T>,
+    partly: string,
   ): Promise<{ results: ReadSave<T>[]; retry: Set<string> }> {
     const notUnderstood = new Set<string>();
     const states = await readCachedSaves(
@@ -179,13 +181,14 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
     );
     const results = saves.flatMap(({ name: { file, universe } }) => {
       const state = states.get(file);
+      if (state?.notUnderstood) warn("saves", partly, new Error("Records not understood"), file);
       return state ? [{ file, universe, state }] : [];
     });
     return { results, retry: new Set(saves.map((s) => s.name.file).filter((file) => !states.has(file) && !notUnderstood.has(file))) };
   }
 
   const readJournalStates = (io: Io, characterId: string, saves: FoundSave[]) =>
-    readEach(io, `starfield-journal-${characterId}.json`, saves, readJournalState);
+    readEach(io, `starfield-journal-${characterId}.json`, saves, readJournalState, "Starfield places read in part");
 
   /** The dialogue up to each save; null when the game's files cannot be read. */
   async function histories(io: Io, saves: ReadSave<SaidLines>[], language: Language): Promise<Map<string, DialogueEntry[]> | null> {
@@ -259,7 +262,7 @@ export function createStarfieldModule(paths: Pick<Io, "dataDir" | "homeDir">, ov
     async loadCharacter(io, characterId, language = FALLBACK_LANGUAGE): Promise<CharacterData> {
       const found = (await allSaves(io)).get(characterId);
       if (!found) throw new AppError({ code: "noSaves", characterId });
-      const { results, retry } = await readEach(io, `starfield-lines-${characterId}.json`, found, readSaidLines);
+      const { results, retry } = await readEach(io, `starfield-lines-${characterId}.json`, found, readSaidLines, "Starfield quests read in part: the order of the conversations may be wrong");
       const stateOf = new Map(results.map((r) => [r.file, r.state]));
       const hours = playtimes(found);
       const saves = found.map(({ name }): SaveInfo => ({

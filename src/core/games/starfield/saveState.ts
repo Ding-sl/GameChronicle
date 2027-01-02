@@ -19,8 +19,14 @@ import {
 /** A form as `plugin|object id`, the plugin in lower case; null for one created during play. */
 export type Form = string | null;
 
+/** What was read of a save, kept in the app's data. */
+export interface PartlyRead {
+  /** Records left out because their layout is not understood; absent when there is none. */
+  notUnderstood?: number;
+}
+
 /** What the dialogue of a save needs, read from every save of a playthrough. */
-export interface SaidLines {
+export interface SaidLines extends PartlyRead {
   location: string;
   /** Object ids of the lines said, by plugin. */
   said: Record<string, number[]>;
@@ -41,7 +47,7 @@ export interface QuestState {
 }
 
 /** What the progress and the quest panel need, read from the last save of each session. */
-export interface JournalState {
+export interface JournalState extends PartlyRead {
   quests: QuestState[];
   /** Places the player set foot in, by the game hour of the first visit. */
   places: [form: string, hour: number][];
@@ -62,28 +68,29 @@ export async function readSaidLines(file: Uint8Array): Promise<SaidLines> {
   const body = await readBody(file);
   const said: Record<string, number[]> = {};
   const questRanks: Record<string, number> = {};
+  let notUnderstood = 0;
   for (const change of changeForms(body, new Set([LINE_TYPE, QUEST_TYPE]))) {
     if (change.type === QUEST_TYPE) {
-      const quest = questRank(body, change);
-      if (quest) questRanks[quest.form] = quest.rank;
+      // It only orders the conversations: a record not understood is no reason to lose them.
+      try {
+        const quest = questRank(body, change);
+        if (quest) questRanks[quest.form] = quest.rank;
+      } catch {
+        notUnderstood++;
+      }
       continue;
     }
     if ((change.changeFlags & SAID) === 0) continue;
     const line = formOfRefId(change.refId, body);
     if (line) (said[line.plugin.toLowerCase()] ??= []).push(line.objectId);
   }
-  return { location: body.header.location, said, questRanks };
+  return { location: body.header.location, said, questRanks, ...(notUnderstood > 0 && { notUnderstood }) };
 }
 
-/** It only orders the conversations: a record not understood is no reason to lose them. */
 function questRank(body: SaveBody, change: ChangeForm): { form: string; rank: number } | null {
   if ((change.changeFlags & QUEST_RANK) === 0) return null;
-  try {
-    const quest = parseQuest(body, change);
-    return quest?.rank === undefined ? null : { form: quest.form, rank: quest.rank };
-  } catch {
-    return null;
-  }
+  const quest = parseQuest(body, change);
+  return quest?.rank === undefined ? null : { form: quest.form, rank: quest.rank };
 }
 
 const PLAYER = "starfield.esm|14";
@@ -93,6 +100,7 @@ export async function readJournalState(file: Uint8Array): Promise<JournalState> 
   const quests: QuestState[] = [];
   const places: [string, number][] = [];
   let playerForms: string[] = [];
+  let notUnderstood = 0;
   for (const change of changeForms(body, new Set([ACTOR_TYPE, QUEST_TYPE, LOCATION_TYPE]))) {
     if (change.type === QUEST_TYPE) {
       const quest = parseQuest(body, change);
@@ -100,13 +108,17 @@ export async function readJournalState(file: Uint8Array): Promise<JournalState> 
       if (quest?.objectives.some(([, state]) => state !== OBJECTIVE_UNSEEN)) quests.push(quest);
     } else if (change.type === LOCATION_TYPE) {
       const form = formKey(body, change.refId);
-      const hour = firstVisitHour(change);
-      if (form && hour !== null) places.push([form, hour]);
+      try {
+        const hour = firstVisitHour(change);
+        if (form && hour !== null) places.push([form, hour]);
+      } catch {
+        notUnderstood++;
+      }
     } else if (formKey(body, change.refId) === PLAYER) {
       playerForms = [...new Set(change.refs.flatMap((ref) => formKey(body, ref) ?? []))];
     }
   }
-  return { quests, places, playerForms, statistics: readStatistics(body) };
+  return { quests, places, playerForms, statistics: readStatistics(body), ...(notUnderstood > 0 && { notUnderstood }) };
 }
 
 const QUEST_BASE = 0x1;
@@ -207,28 +219,25 @@ const LOCATION_VISITS = 0x04000000;
 const LOCATION_VALUES = 0x02000000;
 
 /**
- * Game hour the player first set foot in a place; null for one never entered, seen from
- * orbit, or whose record is not understood.
+ * Game hour the player first set foot in a place; null for one never entered or seen from
+ * orbit; an error when the record does not end where it should.
  */
 function firstVisitHour({ changeFlags, data }: ChangeForm): number | null {
   const has = (flag: number) => (changeFlags & flag) !== 0;
   if (!has(LOCATION_VISITS)) return null;
-  try {
-    const c = new Cursor(data, 0);
-    if (has(LOCATION_BASE)) c.at += 6;
-    if (has(LOCATION_DISCOVERED)) c.at += 2;
-    for (const count of LOCATION_COUNTS) if (has(count)) c.vsval();
-    c.at += 8; // hour of the last visit, and one more
-    const hour = c.u32();
-    // Orbits, systems and the game's own cells have no level.
-    const level = c.u32();
-    if (has(LOCATION_VALUES)) {
-      const present = Array.from({ length: Math.ceil(c.vsval() / 8) }, c.u8);
-      for (const bits of present) for (let b = bits; b > 0; b >>= 1) if (b & 1) c.u32();
-      c.vsval();
-    }
-    return c.at === data.length && level > 0 ? hour : null;
-  } catch {
-    return null; // the record ends too soon
+  const c = new Cursor(data, 0);
+  if (has(LOCATION_BASE)) c.at += 6;
+  if (has(LOCATION_DISCOVERED)) c.at += 2;
+  for (const count of LOCATION_COUNTS) if (has(count)) c.vsval();
+  c.at += 8; // hour of the last visit, and one more
+  const hour = c.u32();
+  // Orbits, systems and the game's own cells have no level.
+  const level = c.u32();
+  if (has(LOCATION_VALUES)) {
+    const present = Array.from({ length: Math.ceil(c.vsval() / 8) }, c.u8);
+    for (const bits of present) for (let b = bits; b > 0; b >>= 1) if (b & 1) c.u32();
+    c.vsval();
   }
+  if (c.at !== data.length) throw new Error("Place record not understood");
+  return level > 0 ? hour : null;
 }

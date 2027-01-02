@@ -114,6 +114,30 @@ describe("GameNames.placeNames", () => {
     expect((await names!.placeNames(ids)).get("FjellWorld")).toBe("Fjell");
   });
 
+  it("looks again for a place while a plugin is held by another program, not for one in a damaged plugin", async () => {
+    const io = setup();
+    const { readBytes } = io;
+    const fjell = `${data}\\Fjell.esp`;
+    let reads = 0;
+    let isLocked = true;
+    io.readBytes = async (path, ...range) => {
+      if (path === fjell) reads++;
+      if (path === fjell && isLocked) throw new Error("locked");
+      return readBytes(path, ...range);
+    };
+    const names = await GameNames.open(io, sources);
+    expect(await names!.placeNames(["ValboisHall", "FjellWorld"])).toEqual(new Map([["ValboisHall", "Salle de Valbois"]]));
+    isLocked = false;
+    expect((await names!.placeNames(["FjellWorld"])).get("FjellWorld")).toBe("Fjell");
+
+    io.files.set(fjell, new Uint8Array(200));
+    const others = await GameNames.open(io, sources);
+    expect((await others!.placeNames(["FjellWorld"])).get("FjellWorld")).toBeNull();
+    reads = 0;
+    await others!.placeNames(["FjellWorld"]);
+    expect(reads).toBe(0);
+  });
+
   it("answers from its cache without scanning the plugins again", async () => {
     const io = setup();
     const first = await GameNames.open(io, sources);
