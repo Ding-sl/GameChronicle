@@ -160,20 +160,17 @@ describe("unreadable saves", () => {
     expect(withShort({ isPlaytimeEstimated: true })).toEqual(["A1", "B1", "C1", "D1"]);
   });
 
-  it("make the next episode wait only when the save just before it is one, as a later save has the earlier dialogue", () => {
-    const next = (unreadable: string) =>
-      buildEpisodes(
-        {
-          character,
-          saves: [saves[0], saves[1], save("B1", 300, 35.5), save("B2", 400, 36), saves[4]].map((s) =>
-            s.file === unreadable ? { ...s, isDialogueUnreadable: true } : s,
-          ),
-          historyBySave: new Map(),
-        },
-        () => false,
-      ).map((e) => [e.id, e.isUnreadable]);
-    expect(next("B1")).toEqual([["A1", undefined], ["C1", undefined]]);
-    expect(next("B2")).toEqual([["A1", undefined], ["C1", true]]);
+  it("make the next episode wait, even when another short session follows", () => {
+    // Loaded from an older save, B2 does not have the dialogue of B1: it would be told in C1.
+    const hello = entry("hello", 1);
+    const historyBySave = new Map([["A2", []], ["B1", [hello]], ["B2", []], ["C1", [hello]]]);
+    for (const unreadable of ["B1", "B2"]) {
+      const read = new Map([...historyBySave].filter(([file]) => file !== unreadable));
+      const short = [save("B1", 300, 35.5), save("B2", 400, 36)].map((s) => ({ ...s, isDialogueUnreadable: s.file === unreadable }));
+      const data = { character, saves: [saves[0], saves[1], ...short, saves[4]], historyBySave: read };
+      const next = buildEpisodes(data, () => false).find((e) => e.id === "C1");
+      expect(next?.isUnreadable).toBe(true);
+    }
   });
 
   it("stay, with the saves before them, when their clock is unknown", () => {
