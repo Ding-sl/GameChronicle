@@ -304,7 +304,7 @@ class NameReader {
     const folder = joinPath(this.sources.dataDir, ...DSD_DIR, folderName);
     for (const file of await this.io.listDir(folder)) {
       if (file.isDir || !file.name.toLowerCase().endsWith(".json")) continue;
-      const text = await this.io.readText(joinPath(folder, file.name));
+      const text = await inFile(file.name, this.io.readText(joinPath(folder, file.name)));
       let entries: unknown;
       try {
         entries = JSON.parse((text ?? "").replace(/^\uFEFF/, ""));
@@ -313,11 +313,12 @@ class NameReader {
         continue;
       }
       if (!Array.isArray(entries)) continue;
-      const understood = entries.filter(isTranslation);
-      if (understood.length < entries.length) warn("names", "Malformed DSD translation", new Error("Entry not understood"), file.name);
+      const wanted = entries.filter((entry) => isWantedType((entry as Translation | null)?.type));
+      const understood = wanted.filter(isTranslation);
+      if (understood.length < wanted.length) warn("names", "Malformed DSD translation", new Error("Entry not understood"), file.name);
       for (const e of understood) {
-        const isObjective = e.type === OBJECTIVE_TYPE && typeof e.index === "number";
-        if (!e.form_id || !(e.type?.endsWith(" FULL") || isObjective) || !e.string) continue;
+        const isObjective = e.type === OBJECTIVE_TYPE;
+        if (!e.form_id || (isObjective && typeof e.index !== "number") || !e.string) continue;
         const [hex, owner] = e.form_id.split("|");
         if (owner?.toLowerCase() !== plugin.toLowerCase()) continue;
         const objectId = parseInt(hex, 16) & 0xffffff;
@@ -335,10 +336,11 @@ interface Translation {
   index?: number;
 }
 
-const isTranslation = (entry: unknown): entry is Translation =>
-  typeof entry === "object" &&
-  entry !== null &&
-  ["form_id", "type", "string"].every((key) => ["string", "undefined"].includes(typeof ((entry as Record<string, unknown>)[key] ?? undefined)));
+/** Names and objectives: the other texts of a translation are not read. */
+const isWantedType = (type: unknown) => typeof type === "string" && (type.endsWith(" FULL") || type === OBJECTIVE_TYPE);
+
+const isTranslation = (entry: Translation) =>
+  [entry.form_id, entry.string].every((text) => ["string", "undefined"].includes(typeof (text ?? undefined)));
 
 /** A file or record that cannot be read must not stop the search: undefined, with a warning. */
 function orWarn<T>(reading: Promise<T>, plugin: string): Promise<T | undefined> {

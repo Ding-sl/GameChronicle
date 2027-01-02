@@ -150,10 +150,48 @@ describe("nameQuests", () => {
       expect(warnings.map((w) => w.subject)).toEqual(["Skyrim - Interface.bsa"]);
     });
 
+    it("finds the names again once the only archive with them is repaired", async () => {
+      const archive = `${data}\\Skyrim - Interface.bsa`;
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [archive]: new Uint8Array(200) });
+      const names = await open(io);
+      expect(await nameQuests(active, names)).toEqual([]);
+      await nameQuests(await readQuestStates(questSave()), names);
+      await names.save();
+      io.files.set(archive, bsa("strings", "fjell_french.strings", table));
+      expect(await nameQuests(active, await open(io))).toEqual([LOST_GOAT]);
+    });
+
     it("passes over the entries of a translation it does not understand", async () => {
-      const dsd = JSON.stringify([null, { form_id: 802, type: "QUST FULL", string: "?" }, { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue", index: null }]);
-      const names = await open(gameIo({ [DSD]: dsd }));
-      expect((await nameQuests(active, names)).map((q) => q.name)).toEqual(["La chèvre perdue"]);
+      const understood = { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue", index: null };
+      const told = async (...entries: unknown[]) => {
+        const warnings: Warning[] = [];
+        const names = await open(gameIo({ [DSD]: JSON.stringify([...entries, understood]) }));
+        const quests = await withWarnings((w) => warnings.push(w), () => nameQuests(active, names));
+        return { names: quests.map((q) => q.name), warned: warnings.map((w) => w.subject) };
+      };
+      expect(await told({ form_id: 802, type: "QUST FULL", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: ["fr.json"] });
+      // Of a kind that is never read: nothing is missing.
+      expect(await told(null, "?", 5, { form_id: 802, type: "INFO NAM1", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: [] });
+    });
+
+    it("names the file that cannot be read, not the mod that asks for it", async () => {
+      const healthy = plugin(["Skyrim.esm", "Fjell.esp"], 0, record("NPC_", 0x02000900, sub("TPLT", u32(0x01000300))));
+      const npc = { plugin: "Healthy.esp", objectId: 0x900 };
+      const fjell = plugin(["Skyrim.esm"], 0, record("NPC_", 0x01000300, sub("FULL", zstr("Torvald"))));
+      const files = { [`${data}\\Healthy.esp`]: healthy, [`${data}\\Fjell.esp`]: fjell, [DSD]: "[]" };
+      const subjects = async (io: ReturnType<typeof gameIo>) => {
+        const warnings: Warning[] = [];
+        expect(await withWarnings((w) => warnings.push(w), async () => (await open(io)).name(npc))).toBeUndefined();
+        return warnings.map((w) => w.subject);
+      };
+      expect(await subjects(gameIo({ ...files, [`${data}\\Fjell.esp`]: cutShort(fjell) }))).toEqual(["Fjell.esp"]);
+      const io = gameIo(files);
+      const readText = io.readText;
+      io.readText = async (path) => {
+        if (path === DSD) throw new Error("locked");
+        return readText(path);
+      };
+      expect(await subjects(io)).toEqual(["fr.json"]);
     });
   });
 });
