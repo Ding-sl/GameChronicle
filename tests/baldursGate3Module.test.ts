@@ -151,6 +151,28 @@ describe("Baldur's Gate 3", () => {
     expect(ids.filter((id) => /^(companion|party):/.test(id))).toEqual([]);
   });
 
+  it.each([
+    ["a character the player made, who has the name of a companion", "Laezel", "Generic", "Laezel"],
+    ["the Dark Urge", "Brynja", "DarkUrge", "Laezel"],
+    ["an origin character", "Gale", "Gale", "Laezel"],
+    ["an origin character whose name is written otherwise", "Lae'zel", "Laezel", "Gale"],
+  ])("finds the hero wherever they stand in the party: %s", async (_who, hero, origin, companion) => {
+    const played: SaveFixture = {
+      ...second,
+      hero,
+      party: [{ Origin: companion, Level: 2 }, { Origin: origin, Level: 4, Classes: [{ Main: "Bard" }] }],
+      quests: { ORI_Avatar_Laezel: { steps: ["One"] } },
+      flags: [],
+    };
+    const { io, game } = setUp({ [savePath("QuickSave_2")]: save(played), ...gameFiles() });
+    const { character, saves: [found] } = await game.loadCharacter(io, CAMPAIGN, "en");
+    expect([character.level, found.level]).toEqual([4, 4]);
+    const ids = (await game.readProgress!(io, CAMPAIGN, [ID2], "en")).get(ID2)!.map((p) => p.id);
+    const isLaezel = origin === "Laezel";
+    expect(ids).toEqual([isLaezel ? "quest:ORI_Avatar_Laezel/One" : "party:Laezel", "class:Bard/", "difficulty:difficultymedium"]);
+    expect((await game.readJournals!(io, CAMPAIGN, [ID2], "en")).get(ID2)!.map((q) => q.id)).toEqual(isLaezel ? ["ORI_Avatar_Laezel"] : []);
+  });
+
   it("lists the quests of the journal with their objective", async () => {
     const { io, game } = setUp();
     const journals = await game.readJournals!(io, CAMPAIGN, [ID1, ID2], "fr");

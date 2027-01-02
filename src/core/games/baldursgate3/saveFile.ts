@@ -18,7 +18,7 @@ const MINUTE_SEC = 60;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export interface PartyMember {
-  /** "Laezel", or "Generic" for a character the player made. */
+  /** "Laezel", or "Generic" for a character the player made, "DarkUrge" for the Dark Urge. */
   origin: string;
   level: number;
   classes: { main: string; sub?: string }[];
