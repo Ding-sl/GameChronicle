@@ -56,7 +56,7 @@ The update runs on "Mettre à jour", and when a chronicle opens and when the gam
 the chronicle is open (`watchGames` checks the `processNames` of the enabled games every 15 s, then
 waits `AFTER_EXIT_MS`, so that the backup no longer takes the last save for one being written; a game
 started again meanwhile is not updated; one watch for the whole app, which changes of the settings do
-not start again). The
+not start again: it only checks at once then, and when a chronicle opens). The
 last two only write for a game whose automatic update is on (`autoUpdateGames` in the
 config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
 they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the

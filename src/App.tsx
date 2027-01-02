@@ -229,6 +229,7 @@ export default function App() {
     writer,
     writingLanguage,
     chronicle: chronicleHandle,
+    openGame: screen.kind === "game" && screen.characterId ? screen.key : null,
     isBlocked: isBusy || isHeld || isQuitting,
     startNotice,
   });

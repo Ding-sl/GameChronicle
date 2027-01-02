@@ -20,8 +20,14 @@ export interface GameWatch {
   onClosed(gameId: string): void;
 }
 
-/** Starts watching; returns what stops it. */
-export function watchGames({ games, isProcessRunning, onChecked, onClosed }: GameWatch): () => void {
+export interface RunningWatch {
+  /** Checks at once: a game added to the list may close before the next turn. */
+  check(): void;
+  stop(): void;
+}
+
+/** Starts watching. */
+export function watchGames({ games, isProcessRunning, onChecked, onClosed }: GameWatch): RunningWatch {
   let running = new Set<string>();
   let isWatching = true;
   const exits = new Map<string, ReturnType<typeof setTimeout>>();
@@ -65,9 +71,12 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
 
   void check();
   const interval = setInterval(() => void check(), GAME_POLL_MS);
-  return () => {
-    isWatching = false;
-    clearInterval(interval);
-    for (const exit of exits.values()) clearTimeout(exit);
+  return {
+    check: () => void check(),
+    stop() {
+      isWatching = false;
+      clearInterval(interval);
+      for (const exit of exits.values()) clearTimeout(exit);
+    },
   };
 }

@@ -339,7 +339,9 @@ export function ChronicleScreen({
       characterId,
       update: () => void runUpdate(false),
       // Its last session is written right away, or its saves only copied when it is written on demand.
-      gameClosed: () => void runUpdate(false, isAutoUpdate ? "auto" : "copy"),
+      // Queued rather than run from here: the app's own update may have started since the last render.
+      gameClosed: () => setPending((current) => mergePending(current, false, isAutoUpdate ? "auto" : "copy")),
+      isBusy: () => controller.current !== null,
       stop,
     });
     return () => onHandle(null);

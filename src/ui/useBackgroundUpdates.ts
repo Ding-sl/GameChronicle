@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { backgroundParty, lastPlayedGame, latestParty } from "../core/background";
-import { watchGames } from "../core/gameWatch";
+import { watchGames, type RunningWatch } from "../core/gameWatch";
 import { UpdateCancelled, updateChronicle, type Progress } from "../core/chronicle";
 import type { Io } from "../core/io";
 import type { Language } from "../core/language";
@@ -17,6 +17,8 @@ export interface ChronicleHandle {
   update: () => void;
   /** Its game has closed: continues the chronicle, or only copies the saves. */
   gameClosed: () => void;
+  /** An update or a copy of its own is under way, even one the app has not been told of yet. */
+  isBusy: () => boolean;
   /** Stops its update under way, if any; the chronicle is restored. */
   stop: () => void;
 }
@@ -57,6 +59,8 @@ interface Options {
   writer: Writer | undefined;
   writingLanguage: Language | undefined;
   chronicle: RefObject<ChronicleHandle | null>;
+  /** The game whose chronicle is on screen, or being opened. */
+  openGame: string | null;
   /** A chronicle's own update, an import, or quitting: background updates wait. */
   isBlocked: boolean;
   /** The Windows notification of an update. */
@@ -90,7 +94,7 @@ export function backgroundStatusText(status: BackgroundStatus, t: Messages): str
  * when no chronicle is on screen; the notification area icon asks the same for the game
  * played last. One update at a time; the others wait their turn.
  */
-export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writingLanguage, chronicle, isBlocked, startNotice }: Options) {
+export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writingLanguage, chronicle, openGame, isBlocked, startNotice }: Options) {
   const [queue, setQueue] = useState<Request[]>([]);
   const [running, setRunning] = useState<BackgroundRun | null>(null);
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
@@ -116,10 +120,11 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
   // One watch for as long as the app runs: started again at each change of the settings, it would
   // forget the game that has just closed. Asked even when the chronicle is on screen, which may be
   // left meanwhile; `run` leaves the party to that screen if it is still there.
+  const watch = useRef<RunningWatch | null>(null);
   useEffect(() => {
     const isProcessRunning = io?.isProcessRunning;
     if (!isProcessRunning) return;
-    return watchGames({
+    const started = watchGames({
       games: () =>
         latest.current.games.flatMap(({ id, processNames }) => (processNames?.length ? [{ id, processNames }] : [])),
       isProcessRunning,
@@ -130,7 +135,12 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
         enqueue({ gameId, isAsked: false, isClosed: true });
       },
     });
+    watch.current = started;
+    return () => started.stop();
   }, [io, chronicle, enqueue]);
+
+  // A game just enabled may close before the next turn; a chronicle that opens says whether its game runs.
+  useEffect(() => watch.current?.check(), [games, openGame]);
 
   const run = useCallback(async ({ gameId, isAsked, isClosed }: Request) => {
     const { io, games, autoUpdateGames, writer, writingLanguage, startNotice } = latest.current;
@@ -188,11 +198,12 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
   }, [chronicle]);
 
   useEffect(() => {
-    if (running || isBlocked || queue.length === 0) return;
+    // The chronicle on screen starts its own first when its game closes: `isBlocked` follows one render later.
+    if (running || isBlocked || chronicle.current?.isBusy() || queue.length === 0) return;
     const [next, ...rest] = queue;
     setQueue(rest);
     void run(next);
-  }, [queue, running, isBlocked, run]);
+  }, [queue, running, isBlocked, chronicle, run]);
 
   /**
    * The icon's "Update": the party of the game played last, by its chronicle on screen when

@@ -12,7 +12,7 @@ describe("watchGames", () => {
   async function watching() {
     const state = { isRunning: true, isFailing: false, games: [{ id: "game", processNames: ["Game.exe"] }] };
     const closed: string[] = [];
-    const stop = watchGames({
+    const { check, stop } = watchGames({
       games: () => state.games,
       isProcessRunning: async () => {
         if (state.isFailing) throw new Error("no process list");
@@ -21,7 +21,7 @@ describe("watchGames", () => {
       onClosed: (id) => closed.push(id),
     });
     await vi.advanceTimersByTimeAsync(0);
-    return { state, closed, stop };
+    return { state, closed, check, stop };
   }
 
   it("tells a closed game once, after the wait", async () => {
@@ -96,6 +96,20 @@ describe("watchGames", () => {
     state.games = games;
     await vi.advanceTimersByTimeAsync(10 * GAME_POLL_MS);
     expect(closed).toEqual([]);
+  });
+
+  it("tells a game added to the list, even one that closes before the next turn", async () => {
+    const { state, closed, check } = await watching();
+    state.isRunning = false;
+    state.games = [];
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS + 1000);
+    state.isRunning = true;
+    state.games = [{ id: "other", processNames: ["Other.exe"] }];
+    check();
+    await vi.advanceTimersByTimeAsync(1000);
+    state.isRunning = false;
+    await vi.advanceTimersByTimeAsync(GAME_POLL_MS + AFTER_EXIT_MS);
+    expect(closed).toEqual(["other"]);
   });
 
   it("tells nothing once stopped", async () => {
