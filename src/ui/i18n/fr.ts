@@ -576,7 +576,7 @@ export const fr = {
   backups: {
     title: "Copies des sauvegardes",
     size: (size: string) => `Les copies des sauvegardes de ce jeu occupent ${size}.`,
-    none: "Aucune copie pour l'instant : la première se fait à l'ouverture d'une chronique.",
+    none: "Aucune copie pour l'instant : la première se fait à l'ouverture d'une chronique, ou à la fermeture du jeu.",
     help:
       "Le récit s'écrit à partir de ces copies. Le nettoyage cherche celles dont il n'a plus besoin, puis demande ton accord avant de les retirer.",
     clean: "Nettoyer les copies",
