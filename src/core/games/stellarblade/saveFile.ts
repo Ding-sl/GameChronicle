@@ -15,6 +15,11 @@ const IN_PROGRESS = /_Progress$/;
 /** Dates of the endings, one property for each; 0 for one that was not reached. */
 const ENDING = /^EndingTimeStamp_(.+)$/;
 const DOCUMENT = /^Ach_Album_Unlock_Item_/;
+const MAIN_QUEST = /^Quest_Epic_/;
+const HOUR_MS = 60 * 60 * 1000;
+/** The time zones go from UTC-12 to UTC+14. */
+const MAX_BEHIND_UTC_MS = 12 * HOUR_MS;
+const MAX_AHEAD_OF_UTC_MS = 14 * HOUR_MS;
 
 export type QuestState = "active" | "completed" | "ended";
 
@@ -38,7 +43,8 @@ export interface RunState {
   camps: string[];
   /** Camp of the last rest. */
   lastCamp?: string;
-  ending?: { id: string; atMs: number };
+  /** `localMs`: the local time the save gives, read as if it were UTC. See `endedAtMs`. */
+  ending?: { id: string; localMs: number };
 }
 
 export interface StellarBladeSave {
@@ -54,10 +60,19 @@ export interface StellarBladeSave {
   before?: RunState;
 }
 
-/** The game writes some dates in local time: `ms` is one, read as if it were UTC. */
-function localToUtcMs(ms: number): number {
-  const d = new Date(ms);
-  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime();
+/**
+ * When a run reached its ending. The save gives the local time without its time zone, and the PC may
+ * have changed zone since: an episode would change with it. So it is worked out from the save alone,
+ * as the earliest time it may be: after the last main quest before it, dated in UTC, and no further
+ * from the local time than a time zone goes, at the same minute, since most of them differ by whole
+ * hours. That is the right time when the ending comes less than an hour after the quest.
+ */
+export function endedAtMs({ ending, quests }: RunState): number | undefined {
+  if (!ending) return undefined;
+  const { localMs } = ending;
+  const before = quests.filter((q) => MAIN_QUEST.test(q.id) && q.state !== "active" && q.updatedAtMs <= localMs + MAX_BEHIND_UTC_MS);
+  const earliest = Math.max(localMs - MAX_AHEAD_OF_UTC_MS, ...before.map((q) => q.updatedAtMs));
+  return earliest + ((localMs - earliest + MAX_AHEAD_OF_UTC_MS) % HOUR_MS);
 }
 
 /** The structures of a list; one that is something else is an error, not one less. */
@@ -168,9 +183,9 @@ function endingOf(dates: [string, GvasValue][]): RunState["ending"] {
   const reached = dates.flatMap(([name, at]) => {
     const id = ENDING.exec(name)?.[1];
     if (!id || ticksOf(at, name) === 0n) return [];
-    return [{ id, atMs: localToUtcMs(ticksToMs(ticksOf(at, name))) }];
+    return [{ id, localMs: ticksToMs(ticksOf(at, name)) }];
   });
-  return reached.sort((a, b) => b.atMs - a.atMs)[0];
+  return reached.sort((a, b) => b.localMs - a.localMs)[0];
 }
 
 function lastCampOf(player: GvasProps): string | undefined {
@@ -198,7 +213,7 @@ export function withoutCarried(state: RunState, before: RunState | undefined): R
   if (!before) return state;
   const scenes = new Set(before.scenes);
   const milestones = new Set(before.milestones);
-  const isSameEnding = state.ending?.id === before.ending?.id && state.ending?.atMs === before.ending?.atMs;
+  const isSameEnding = state.ending?.id === before.ending?.id && state.ending?.localMs === before.ending?.localMs;
   return {
     ...state,
     scenes: state.scenes.filter((scene) => !scenes.has(scene)),

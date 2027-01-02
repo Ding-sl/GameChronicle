@@ -99,7 +99,7 @@ const actor = ({ lastCamp }: RunState) => props(name("SoundEventAlias", lastCamp
 /** A `StellarBladeSave00.sav`. */
 export function saveFile({ savedAtMs, startedAtMs, playtimeSec, cycle = 0, state, before, absent = [] }: SaveFixture): Uint8Array {
   const count = (n: number) => new Writer().i32(n).done();
-  const endings = (run: RunState) => (run.ending ? [run.ending] : []).map(({ id, atMs }): [string, Uint8Array] => [`EndingTimeStamp_${id}`, ticks(localMs(atMs))]);
+  const endings = (run: RunState) => (run.ending ? [run.ending] : []).map(({ id, localMs }): [string, Uint8Array] => [`EndingTimeStamp_${id}`, ticks(localMs)]);
   const body = props(
     map("DataMap_int32", "StrProperty", "IntProperty", [
       ["PlayTime", count(playtimeSec)],
