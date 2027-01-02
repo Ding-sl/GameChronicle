@@ -81,14 +81,12 @@ const subfolders = async (io: Io, path: string) => (await listDirSafe(io, path))
 
 /** The same dialogue, shorter where an episode has more of it than the writing service reads. */
 function withFittingEpisodes(data: CharacterData): CharacterData {
-  /** By key; null for a conversation left out. */
-  const fitted = new Map<string, DialogueEntry | null>();
+  const fitted = new Map<string, DialogueEntry>();
   for (const { entries } of buildEpisodes(data)) {
-    for (const { key } of entries) fitted.set(key, null);
     for (const entry of fittingEntries(entries, MAX_EPISODE_CHARS)) fitted.set(entry.key, entry);
   }
-  const fit = (entry: DialogueEntry) => (fitted.has(entry.key) ? (fitted.get(entry.key) ?? []) : entry);
-  const historyBySave = new Map([...data.historyBySave].map(([file, entries]) => [file, entries.flatMap(fit)]));
+  const fit = (entry: DialogueEntry) => fitted.get(entry.key) ?? entry;
+  const historyBySave = new Map([...data.historyBySave].map(([file, entries]) => [file, entries.map(fit)]));
   return { ...data, historyBySave };
 }
 
