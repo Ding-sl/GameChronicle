@@ -207,10 +207,10 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
   given so that the text does not present them as waiting, with the instruction not to
   reveal a death the player may not know of. They stay out of what a server's model sums up
   first, so they always reach it whole.
-- Levels are optional (CONTROL Resonant, Crimson Desert and Galactic Racer have none):
+- Levels are optional (CONTROL Resonant, Crimson Desert, Galactic Racer and The Long Dark have none):
   prompts and interface leave them out. A level lower than the one before (the next game
-  of a series) starts the episode at its own first level. So is the playtime (Crimson Desert and Galactic
-  Racer have none): episodes then have no
+  of a series) starts the episode at its own first level. So is the playtime (Crimson Desert, Galactic
+  Racer and The Long Dark have none): episodes then have no
   duration. A transcript header without date nor place has no bracket.
 - Dialogue language: `loadCharacter` receives the writing language, for games whose lines
   come from the game's texts rather than from the saves (Galactic Racer); only entry keys
