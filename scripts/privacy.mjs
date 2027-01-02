@@ -9,7 +9,7 @@
 //   folders there; that file never leaves this machine;
 // - what the app itself holds on this PC, when it is used here: the folders and games of
 //   its settings, the ids of its parties, and any run of words of its chronicles, notes and
-//   tasks.
+//   tasks, unless it is part of a name in the modules' own tables, where the app took it from.
 //
 // It also fails when git holds a file it was told to ignore.
 //
@@ -29,6 +29,9 @@ const APP_DATA = join(process.env.APPDATA ?? "", "dev.local.gamechronicle");
 const PRIVATE_TEXT_FILES = new Set(["chronicle.json", "notes.json", "todos.json", "dismissed.json"]);
 /** Shorter runs of words are found in any text. */
 const PRIVATE_RUN_WORDS = 6;
+const NAME_TABLE = /^src\/core\/games\/[^/]+\/tables\//;
+/** A longer text is no proper name. */
+const MAX_NAME_WORDS = 8;
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -83,6 +86,12 @@ function words(text) {
 function wordRuns(text) {
   const list = words(text);
   return list.slice(PRIVATE_RUN_WORDS - 1).map((_, i) => list.slice(i, i + PRIVATE_RUN_WORDS).join(" "));
+}
+
+/** Runs of words wholly inside one name of a table; what its comments quote is no name. */
+function nameRuns(table) {
+  const texts = [...table.matchAll(/\/\*[\s\S]*?\*\/|\/\/.*|"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text ?? "");
+  return new Set(texts.filter((text) => words(text).length <= MAX_NAME_WORDS).flatMap(wordRuns));
 }
 
 /** Ids of the parties the app knows on this PC, and the runs of words of their texts. */
@@ -143,7 +152,8 @@ for (const file of committableFiles()) {
   const bytes = readFileSync(file);
   if (bytes.includes(0)) continue; // binary
   const text = bytes.toString("utf8");
-  for (const run of new Set(wordRuns(text).filter((r) => parties.runs.has(r)))) {
+  const names = NAME_TABLE.test(file) ? nameRuns(text) : new Set();
+  for (const run of new Set(wordRuns(text).filter((r) => parties.runs.has(r) && !names.has(r)))) {
     console.log(`${file}: words of a text of the app "${run}"`);
     findings += 1;
   }
