@@ -86,7 +86,7 @@ before it.
   game took them back. Playtime and deaths are counted from the end of the run before. Only the run
   just before counts: when no save of it is known, even if one of an earlier run is, the
   first episode says that part of what it lists, of the deaths and of the playtime may come from an
-  earlier run. **No save in New Game+ has been seen yet**: this follows the format, and is not checked.
+  earlier run, and its duration is not counted in the journey. **No save in New Game+ has been seen yet**: this follows the format, and is not checked.
 
 ### Ids
 

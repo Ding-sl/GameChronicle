@@ -2,17 +2,17 @@ import { groupChapters } from "../core/chapters";
 import type { ChronicleView, EpisodeView } from "../core/chronicle";
 import type { Language } from "../core/language";
 import { visibleThreads } from "../core/threads";
+import { episodePlaytimeSec } from "../core/timeline";
 import { formatDate, formatDateTime, formatDuration, type Messages } from "./i18n";
 
 /** Quotes a note line by line, so a note on several lines stays in its block. */
 const quote = (text: string) => text.trim().split(/\r?\n/).map((line) => `> ${line}`).join("\n");
 
 function episodeBlock(ep: EpisodeView, note: string | undefined, level: string, t: Messages, language: Language): string {
+  const playtimeSec = episodePlaytimeSec(ep);
   const meta = [
     formatDate(ep.endRealMs, language),
-    ...(ep.playtimeStartSec !== undefined && ep.playtimeEndSec !== undefined
-      ? [t.episode.playtime(formatDuration(ep.playtimeEndSec - ep.playtimeStartSec, t))]
-      : []),
+    ...(playtimeSec !== undefined ? [t.episode.playtime(formatDuration(playtimeSec, t))] : []),
     ...(ep.levelStart !== undefined && ep.levelEnd !== undefined ? [t.episode.levels(ep.levelStart, ep.levelEnd)] : []),
     ...(ep.locations.length > 0 ? [ep.locations.join(" → ")] : []),
   ].join(" · ");

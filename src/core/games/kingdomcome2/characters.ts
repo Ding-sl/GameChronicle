@@ -4,7 +4,7 @@
  * docs/kingdom-come-2.md#characters.
  */
 import { warn } from "../../warnings";
-import { childOf, descendants, parseXml, scanXml, type Attributes } from "./xml";
+import { childOf, descendants, parseXml, scanXml, type Attributes } from "../xml";
 import type { ZipArchive } from "./zip";
 
 const CHARACTERS = "Libs/Tables/skald/skald_character.xml";

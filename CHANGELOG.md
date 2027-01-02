@@ -12,6 +12,18 @@ What changes for players, version by version. The numbers follow
 - The copies of your saves are safer, for every game: a copy that is interrupted, or made just as
   the game writes a new save, no longer takes the place of a good one. The save is copied the next
   time. A copy cut short earlier is made again if the game still has the save.
+- "Journey", in a chronicle, shows the playthrough at a glance: the time played, the current level,
+  a table of the episodes with their date, duration, level and places, and every place where you
+  saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
+  Wars Galactic Racer do not have it: their saves give nothing to show there.
+- A duration just under an hour no longer shows as "60 min".
+- "Save copies", in each game's settings, shows the space the copies of its saves take, and "Clean
+  up the copies" removes those the story no longer needs. The app first checks that no episode,
+  quest or place changes, then tells you how much would go and asks; the files go to the recycle
+  bin. Only some games have copies to spare: Skyrim above all, and also Crimson Desert, Kingdom
+  Come: Deliverance II and Star Wars Galactic Racer. The game must be installed.
+- The app no longer copies files its story does not use: Skyrim's `.skse` files whose save is gone,
+  and the run in progress of Star Wars Galactic Racer.
 - New game: Kingdom Come: Deliverance II (Steam version). The recap tells the conversations
   held, with the game's own lines, the quests, what Henry wrote in his journal and the places;
   the quests under way show in their panel. One playthrough per folder of saves. The game
@@ -26,6 +38,24 @@ What changes for players, version by version. The numbers follow
   quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
   you played before the first copy of the save is told too, one episode per session, from the
   dates of the quests. Each New Game+ is a playthrough of its own.
+- New game: The Long Dark. A survival is told from the game's own journal, day after day: the places
+  you entered, your injuries and illnesses, the rest, then the animals killed, the documents you carry and
+  the missions. WINTERMUTE's episodes 1 to 4 are told from their missions, without dialogue. The notes
+  you type in the journal are part of the story, which means they are sent to the writing service: an
+  option in the game's settings keeps them on your PC. Everything played before the first copy of a save
+  is one prologue episode. How a survival ended is told from the record the game keeps, which has not
+  been tried on a real one yet.
+- The diagnostics you copy no longer name a Skyrim mod whose file cannot be read; the screen still does.
+- New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
+  characters, with the game's own lines and your answers, the quests with the entries of your
+  journal, the places you set foot in, your skills, traits and background; the quests under way
+  show in their panel, contracts and activities in one line each. Going through the Unity goes on
+  with the same playthrough. Deaths, the companions' affinity and the powers are not read yet.
+- New game: Baldur's Gate 3. The recap tells the conversations you answer in, with the game's own
+  lines, your choices and your dice rolls, and the great scenes of the story; the quests and the
+  journal, with a quest panel; the places, the companions who join you and the main enemies
+  defeated. One playthrough per campaign. Saves are large, so the app only copies the ones the story
+  needs. Tried with saves of the game's first versions on Steam; early access is not supported.
 - New game: Elden Ring. The recap tells the bosses defeated, the regions in the order of the
   journey, the Sites of Grace, the weapons, talismans and key items, the level and your deaths. The
   saves of ELDEN RING Reforged and Seamless Co-op are read too, as playthroughs of their own.

@@ -365,7 +365,13 @@ export function createEldenRingModule(
         ...info,
         location: from && !bosses ? placeOf(from.state, language) : undefined,
       }));
-      return { character: summaryOf(partie, language), saves, historyBySave: new Map() };
+      return {
+        character: summaryOf(partie, language),
+        saves,
+        historyBySave: new Map(),
+        // The counter runs on from a run that no save shows.
+        ...(partie.cycle > 0 && !partie.before ? { isPlaytimeStartUnknown: true } : {}),
+      };
     },
 
     async readProgress(io, characterId, saveFiles, language): Promise<Map<string, ProgressItem[]>> {

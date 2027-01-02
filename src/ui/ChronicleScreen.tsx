@@ -20,7 +20,8 @@ import { isServiceError } from "../core/errors";
 import type { CorrectionDraft } from "../core/history";
 import type { Io } from "../core/io";
 import { activeQuests } from "../core/journal";
-import type { Language } from "../core/language";
+import { hasJourney } from "../core/journey";
+import { LEGACY_WRITING_LANGUAGE, type Language } from "../core/language";
 import { matchesAll, queryWords } from "../core/search";
 import { isLocalWriter, isServer, writerName, type Writer } from "../core/services";
 import { saveNotes, type Chronicle, type Notes } from "../core/store";
@@ -34,6 +35,7 @@ import { errorText, formatDateTime } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { IconButton } from "./IconButton";
 import { BookLoader, Loading } from "./Loading";
+import { JourneySection } from "./JourneySection";
 import { Modal } from "./Modal";
 import { progressLabel } from "./progressLabel";
 import { QuestPanel } from "./QuestPanel";
@@ -463,6 +465,7 @@ export function ChronicleScreen({
     id: ep.id,
     number: ep.number,
     title: ep.text?.title ?? t.chronicle.untitledInline,
+    language: ep.text && (ep.text.language ?? LEGACY_WRITING_LANGUAGE),
   }));
   const latestEpisodeId = view.episodes[view.episodes.length - 1]?.id;
   const isInTodos = (text: string) => todos.todos.some((todo) => todo.text === text.trim());
@@ -712,6 +715,9 @@ export function ChronicleScreen({
             <div className="chronicle-rest">
               <div hidden={isSearching}>
                 <TodoSection controls={todoControls} episodes={episodeChoices} onGoToEpisode={goToEpisode} />
+                {hasJourney(view.episodes) && (
+                  <JourneySection episodes={view.episodes} choices={episodeChoices} onGoToEpisode={goToEpisode} />
+                )}
               </div>
 
               {isSearching ? (

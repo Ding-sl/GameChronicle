@@ -24,6 +24,7 @@ export const fr = {
     confirm: "Arrêter et quitter",
     stopping: "Arrêt de la mise à jour avant de quitter…",
     afterImport: "Fin de l'import avant de quitter…",
+    afterCleanUp: "Fin du nettoyage des copies avant de quitter…",
   },
   background: {
     about: (game: string, text: string) => `${game} : ${text}`,
@@ -277,6 +278,22 @@ export const fr = {
     editSaveAria: (n: number) => `Enregistrer l'épisode ${n}`,
     editCancelAria: (n: number) => `Annuler la modification de l'épisode ${n}`,
     corrected: (n: number) => `Épisode ${n} corrigé`,
+  },
+  journey: {
+    title: "Parcours",
+    period: "Période racontée",
+    dates: (start: string, end: string) => `du ${start} au ${end}`,
+    playtime: "Temps de jeu",
+    byCounter: (duration: string) => `${duration}, d'après le compteur du jeu`,
+    withoutUnknown: (n: number) => count(n, `(sans ${n} épisode dont la durée n'est pas connue)`, `(sans ${n} épisodes dont la durée n'est pas connue)`),
+    level: "Niveau actuel",
+    savePlaces: "Lieux des sauvegardes",
+    caption: "Épisode par épisode, du plus ancien au plus récent",
+    columns: { episode: "Épisode", date: "Date", duration: "Durée", level: "Niveau" },
+    levelRange: (start: number, end: number) => `de ${start} à ${end}`,
+    unknown: "non connu",
+    placesTitle: "Lieux de tes sauvegardes",
+    placesHelp: "Là où le jeu te situe à chaque sauvegarde, dans l'ordre où ces lieux apparaissent. Tu as pu en visiter d'autres.",
   },
   quests: {
     title: "Quêtes en cours",
@@ -554,6 +571,31 @@ export const fr = {
     autoUpdate: "Mettre à jour la chronique automatiquement",
     autoUpdateHelp:
       "Le récit s'écrit à l'ouverture d'une chronique et à la fermeture du jeu. Sinon, il ne s'écrit que lorsque tu appuies sur « Mettre à jour ». Les sauvegardes sont copiées dans les deux cas.",
+    held: "Un import ou un nettoyage des copies est en cours : attends qu'il se termine.",
+  },
+  backups: {
+    title: "Copies des sauvegardes",
+    size: (size: string) => `Les copies des sauvegardes de ce jeu occupent ${size}.`,
+    none: "Aucune copie pour l'instant : la première se fait à l'ouverture d'une chronique.",
+    help:
+      "Le récit s'écrit à partir de ces copies. Le nettoyage cherche celles dont il n'a plus besoin, puis demande ton accord avant de les retirer.",
+    clean: "Nettoyer les copies",
+    checking: "Vérification des copies… Cela peut prendre une minute.",
+    allNeeded: "Rien à retirer : le récit de ce jeu a besoin de toutes ses copies.",
+    nothing: "Rien à retirer : le récit a besoin de ces copies, ou le jeu a encore les sauvegardes et elles seraient copiées de nouveau.",
+    unchecked:
+      "Rien n'est retiré : l'application n'a pas pu vérifier que le récit resterait le même. Il faut que le jeu soit installé et que toutes ses sauvegardes se lisent.",
+    someUnchecked: "Les copies d'autres parties n'ont pas pu être vérifiées : elles restent en place.",
+    confirmTitle: (game: string) => `Nettoyer les copies de ${game} ?`,
+    summary: (n: number, size: string) =>
+      `${count(n, `${n} fichier (${size}) dont le récit n'a pas besoin ira`, `${n} fichiers (${size}) dont le récit n'a pas besoin iront`)} à la corbeille. Les épisodes, les quêtes et les lieux restent les mêmes : l'application vient de le vérifier.`,
+    lost: "Ces sauvegardes ne pourront plus être remises dans le jeu.",
+    recycleBin: "La place ne sera libérée qu'une fois la corbeille de Windows vidée.",
+    changed: "Les copies ont changé entre-temps et rien n'a été retiré : voici ce qui peut l'être maintenant.",
+    confirm: "Mettre à la corbeille",
+    working: "Nouvelle vérification, puis envoi à la corbeille…",
+    done: (n: number, size: string) =>
+      `${count(n, `${n} fichier (${size}) envoyé`, `${n} fichiers (${size}) envoyés`)} à la corbeille. Vide-la pour libérer la place.`,
   },
   transfer: {
     title: "Sauvegarde des données",

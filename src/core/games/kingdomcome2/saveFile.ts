@@ -2,8 +2,8 @@
  * Kingdom Come: Deliverance II saves (`.whs`): an XML description, then the game's state in
  * zlib blocks. See docs/kingdom-come-2.md#saves.
  */
+import { detached, parseXml, scanXml, type Attributes } from "../xml";
 import { inflate } from "../zlib";
-import { detached, parseXml, scanXml, type Attributes } from "./xml";
 
 const MAGIC = 0xffffffff;
 /** In place of a block's packed size: the block is stored as it is. */

@@ -22,7 +22,9 @@
  *   gamesettings  open Skyrim's settings from its hub tile: actions bar in view at the top and
  *             the end of the page, scroll padding alone and with another bar kept hidden, audit,
  *             the same in a narrow window, screenshot without the folders in the temp folder; a change left with
- *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved)
+ *             "Annuler" is not kept, the focus goes back to the icon (nothing is saved); the save
+ *             copies: their size, then "Nettoyer les copies" up to its dialog, audited and
+ *             cancelled (nothing goes to the recycle bin)
  *   quickaccess  open the app settings, follow each link of "Accès rapide" (focus, position,
  *             actions bar in view), audit, scroll padding with a long error, screenshot in the temp folder; again in a
  *             narrow window, where it goes above the sections; leaves without saving
@@ -321,8 +323,8 @@ const scenarios = {
         document.activeElement?.blur();
         return ok;
       })()`),
-      // Expected: contents open, quests closed, the to-do list and the latest episode open,
-      // every other episode closed.
+      // Expected: contents open, quests closed, the to-do list open, the journey closed, the
+      // latest episode open, every other episode closed.
       expanded: await app.evaluate(
         `[...document.querySelectorAll('.disclosure')].map((b) => b.getAttribute('aria-expanded') === 'true' ? 1 : 0).join('')`,
       ),
@@ -340,6 +342,37 @@ const scenarios = {
         setTimeout(() => resolve({ opened, closedAgain: panel.hidden, focusKept: document.activeElement === b }), 100);
       }, 100));
     })()`);
+    // Journey: opened, audited, then the link of its first row to that episode.
+    report.journey = await app.evaluate(`(() => {
+      const b = document.querySelector('#journey-heading .disclosure');
+      if (!b) return 'no journey';
+      const panel = document.getElementById('journey-content');
+      const wasClosed = panel.hidden;
+      b.click();
+      return new Promise((resolve) => setTimeout(() => {
+        const table = panel.querySelector('table');
+        resolve({
+          wasClosed,
+          opened: !panel.hidden,
+          named: !!table.caption?.textContent,
+          columns: [...table.tHead.rows[0].cells].map((c) => c.scope).join(' '),
+          rowHeaders: [...table.tBodies[0].rows].every((r) => r.cells[0].tagName === 'TH' && r.cells[0].scope === 'row'),
+          isOverflowing: panel.scrollWidth > panel.clientWidth,
+        });
+      }, 100));
+    })()`);
+    if (report.journey !== "no journey") {
+      report.journeyAudit = JSON.parse(await app.evaluate(A11Y_AUDIT));
+      report.journeyLink = await app.evaluate(`(() => {
+        const opened = (n) => document.querySelector('#episode-' + n + ' .disclosure')?.getAttribute('aria-expanded') === 'true';
+        document.querySelector('#journey-content tbody .link').click();
+        return new Promise((resolve) => setTimeout(() => {
+          const result = { focus: document.activeElement?.id, opened: opened(1) };
+          document.querySelector('#journey-heading .disclosure').click();
+          resolve(result);
+        }, 100));
+      })()`);
+    }
     // Search: type a word of the latest episode title, check the filter, then Escape.
     report.search = await app.evaluate(`(() => {
       const input = document.getElementById('chronicle-search');
@@ -494,7 +527,7 @@ const scenarios = {
     if (versionsOpened) {
       await wait(200);
       report.versionsDialog = {
-        modal: await app.evaluate(`!!document.querySelector('.versions-dialog')?.matches(':modal')`),
+        modal: await app.evaluate(`!!document.querySelector('.versions-dialog[open]')?.matches(':modal')`),
         focus: await app.evaluate(`document.activeElement?.tagName`),
         audit: JSON.parse(await app.evaluate(A11Y_AUDIT)),
       };
@@ -733,9 +766,9 @@ const scenarios = {
         const dataDir = await invoke('plugin:path|resolve_directory', { directory: 14 });
         const dir = dataDir + '\\\\smoke-trash-test';
         await invoke('write_text', { path: dir + '\\\\note.txt', text: 'smoke' });
-        await invoke('move_to_trash', { paths: [dir] });
+        await invoke('move_to_trash', { paths: [dir], gameFolders: {} });
         const gone = !(await invoke('path_exists', { path: dir }));
-        const refused = await invoke('move_to_trash', { paths: ['C:\\\\Windows'] }).then(() => 'accepted!', (e) => String(e));
+        const refused = await invoke('move_to_trash', { paths: ['C:\\\\Windows'], gameFolders: {} }).then(() => 'accepted!', (e) => String(e));
         const outside = dataDir + '-smoke-test\\\\note.txt';
         const refusedWrite = await invoke('write_text', { path: outside, text: 'smoke' }).then(() => 'accepted!', (e) => String(e));
         const refusedCopy = await invoke('copy_file', { src: dataDir + '\\\\config.json', dst: outside, seen: { size: 0, mtimeMs: 0 } }).then(() => 'accepted!', (e) => String(e));
@@ -793,6 +826,34 @@ const scenarios = {
       })())`);
     };
     const autoUpdate = `document.querySelector('.settings input[type=checkbox]')`;
+    /** Up to the question only: never answers yes. */
+    const checkCleanUp = async () => {
+      const card = `document.getElementById('backups-heading').parentElement`;
+      const button = `${card}.querySelector('button')`;
+      // Shown once the copies are measured.
+      const size = `${card}.querySelector('p:not(.muted, .status, .error)')?.textContent`;
+      await app.waitFor(`!!${size}`, 30_000);
+      if ((await app.evaluate(size)).startsWith("Aucune copie")) {
+        console.log("clean-up: skipped, there is no copy yet; button locked:", await app.evaluate(`${button}.getAttribute('aria-disabled')`));
+        return;
+      }
+      await app.waitFor(`${button}.getAttribute('aria-disabled') === 'false'`, 30_000);
+      await app.evaluate(`${button}.focus(); ${button}.click()`);
+      await wait(200);
+      console.log("clean-up focus kept:", await app.evaluate(`document.activeElement === ${button}`));
+      await app.waitFor(`${button}.getAttribute('aria-disabled') === 'false'`, 300_000);
+      console.log("clean-up:", await app.evaluate(`JSON.stringify((() => {
+        const d = document.querySelector('dialog[open]');
+        return d
+          ? { role: d.getAttribute('role'), named: !!d.getAttribute('aria-labelledby'), described: !!d.getAttribute('aria-describedby'), focus: document.activeElement?.textContent }
+          : { status: ${card}.querySelector('[role=status]').textContent };
+      })())`));
+      if (!(await app.evaluate(`!!document.querySelector('dialog[open]')`))) return;
+      console.log("clean-up audit:", JSON.parse(await app.evaluate(A11Y_AUDIT)));
+      await app.evaluate(`document.querySelector('dialog[open] button.ghost').click()`);
+      await wait(200);
+      console.log("clean-up focus after cancel:", await app.evaluate(`document.activeElement?.textContent`));
+    };
     const checkLayout = async (label) => {
       console.log(`${label}, top:`, await layout("top"));
       console.log(`${label}, end:`, await layout("end"));
@@ -820,6 +881,7 @@ const scenarios = {
     writeFileSync(file, Buffer.from(shot.data, "base64"));
     console.log("screenshot:", file);
     await app.send("Emulation.clearDeviceMetricsOverride");
+    await checkCleanUp();
 
     const before = await app.evaluate(`${autoUpdate}.checked`);
     await app.evaluate(`${autoUpdate}.click()`);

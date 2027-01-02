@@ -676,6 +676,7 @@ describe("timeline", () => {
     expect((await episodes(first))[0].ids).toContain("finished");
     const [again] = await episodes(second);
     expect(again).toMatchObject({ playtimeStartSec: 0, playtimeEndSec: 2 * HOUR });
+    expect(again.isPlaytimeUnknown).toBeUndefined();
     // Bosses were taken back, so the one there was beaten again; graces, regions and items were not.
     expect(again.told).toEqual(["Deaths of the character since the start of this New Game+: 3 in all", "Defeated Margit, the Fell Omen, in Stormveil Castle", "Weapon: Black Knife"]);
   });
@@ -686,14 +687,16 @@ describe("timeline", () => {
     const [, third] = await ids();
     const [only] = await episodes(third);
     expect(only.ids).toEqual(expect.arrayContaining(["start-unknown", "deaths-300", "area-limgrave", `grace-${GRACE}`, "weapon-dagger"]));
-    expect(only.playtimeEndSec).toBe(200 * HOUR);
+    expect(only).toMatchObject({ playtimeEndSec: 200 * HOUR, isPlaytimeUnknown: true });
     expect(only.told[0]).toContain("may come from an earlier run");
   });
 
   it("says so when the run before a New Game+ is not known", async () => {
-    const { ids, episodes } = await played([[T0, { ...NEW_HERO, cycle: 1 }]]);
-    const [only] = await episodes((await ids())[0]);
-    expect(only.ids.slice(0, 2)).toEqual(["start-unknown", "deaths-2"]);
+    const { ids, episodes } = await played([[T0, { ...NEW_HERO, cycle: 1 }], [T0 + DAY, { ...NEW_HERO, cycle: 1, playtimeSec: NEW_HERO.playtimeSec + HOUR }]]);
+    const [start, next] = await episodes((await ids())[0]);
+    expect(start.ids.slice(0, 2)).toEqual(["start-unknown", "deaths-2"]);
+    // The counter also holds the run before; what is played since is known.
+    expect([start.isPlaytimeUnknown, next.isPlaytimeUnknown]).toEqual([true, undefined]);
   });
 
   describe("the past", () => {

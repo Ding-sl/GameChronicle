@@ -7,6 +7,9 @@
  * wstring player name, u32 level, wstring location, wstring playtime "hhh.mm.ss",
  * wstring race EditorID, ... (wstring = u16 length + cp1252 bytes).
  */
+import type { FormTables } from "../bethesda/forms";
+import { decodeHexName, parseNamePlaytime, parseNameTime } from "../bethesda/saveName";
+import { decodeText } from "../bethesda/strings";
 import { decodeLz4Block } from "./compression";
 
 const NAME_RE =
@@ -24,42 +27,18 @@ export interface SaveName {
   level: number;
 }
 
-export function decodeHexName(hex: string): string {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return decodeText(bytes);
-}
-
-/** UTF-8 when valid, Windows-1252 otherwise (Skyrim writes either depending on the mod). */
-export function decodeText(bytes: Uint8Array): string {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
-  }
-}
-
 /** Parses a save base name (without extension); null when it is not a save. */
 export function parseSaveName(base: string): SaveName | null {
   const m = NAME_RE.exec(base);
   if (!m) return null;
-  const t = m[7];
-  const realTimeMs = new Date(
-    Number(t.slice(0, 4)),
-    Number(t.slice(4, 6)) - 1,
-    Number(t.slice(6, 8)),
-    Number(t.slice(8, 10)),
-    Number(t.slice(10, 12)),
-    Number(t.slice(12, 14)),
-  ).getTime();
   return {
     base,
     kind: m[1],
     characterId: m[3],
     characterName: decodeHexName(m[4]),
     cell: m[5],
-    realTimeMs,
-    playtimeSec: Number(m[6].slice(0, -2)) * 3600 + Number(m[6].slice(-2)) * 60,
+    realTimeMs: parseNameTime(m[7]),
+    playtimeSec: parseNamePlaytime(m[6]),
     level: Number(m[8]),
   };
 }
@@ -94,16 +73,8 @@ export function parseSaveHeader(bytes: Uint8Array): SaveHeader {
   return { playerName, level, location, playtimeSec: parsePlaytime(playtime) };
 }
 
-/** What resolving a form reference of this save needs: its load order and form id table. */
-export interface SaveTables {
-  plugins: string[];
-  lightPlugins: string[];
-  /** Form ids that RefIDs of type 0 point to (1-based index). */
-  formIds: Uint32Array;
-}
-
 /** The decompressed body of a save, with where its change forms start. */
-export interface SaveBody extends SaveTables {
+export interface SaveBody extends FormTables {
   body: Uint8Array;
   changeFormsAt: number;
   changeFormCount: number;
