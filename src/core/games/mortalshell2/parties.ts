@@ -136,7 +136,8 @@ export function readRun(parties: Partie[], partie: Partie): Run {
   const before = runBefore(parties, partie);
   // A New Game+ given up to go on with the run before leads to none of the later states, nor does one
   // the player came back from, by loading an older one: the start is, since then, of the least playtime.
-  const lastBeforeMs = before?.saves[before.saves.length - 1].savedAtMs ?? 0;
+  const lastMs = partie.saves[partie.saves.length - 1].savedAtMs;
+  const lastBeforeMs = before?.saves.filter((s) => s.savedAtMs < lastMs).pop()?.savedAtMs ?? 0;
   const sinceThen = read.filter((s) => s.savedAtMs > lastBeforeMs);
   const start = [...(sinceThen.length > 0 ? sinceThen : read)].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0];
   const atStart = start?.save;
@@ -198,7 +199,7 @@ export function readRun(parties: Partie[], partie: Partie): Run {
     storyTags,
     carried,
     isStartUnknown,
-    isPlaytimeStartUnknown: isStartUnknown || (before !== undefined && !before.saves[before.saves.length - 1].save),
+    isPlaytimeStartUnknown: isStartUnknown || mayBeEnd.some((s) => !s.save),
     ...(isFinished && last?.save ? { finishedAt: saveId(last) } : {}),
   };
 }

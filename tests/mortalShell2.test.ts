@@ -409,6 +409,13 @@ describe("Mortal Shell II module", () => {
       expect((await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.map((i) => i.id)).toContain("start-unknown");
     });
 
+    it("gives no playtime when a damaged copy may be its end", async () => {
+      const { io, game } = setup({ "WorldState_0.sav": after(600), "WorldState_Backup_0_0.sav": SECOND });
+      io.files.set(`${BACKUP}\\slot-0\\${SECOND.savedAtSec + 60}-WorldState_0.sav`, saveFile(SECOND).subarray(0, 200));
+      const [episode] = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+      expect([episode.isUnreadable, episodePlaytimeSec(episode)]).toEqual([undefined, undefined]);
+    });
+
     it("does not when the last save known is of a way the player gave up", async () => {
       const givenUp = { ...SECOND, playtimeSec: SECOND.playtimeSec + 0.5 * HOUR };
       const saves = { "WorldState_0.sav": after(2 * HOUR, 5 * HOUR), "WorldState_Backup_0_1.sav": givenUp };
@@ -435,6 +442,24 @@ describe("Mortal Shell II module", () => {
       const goneBack = { ...SECOND, savedAtSec: SECOND.savedAtSec + 5 * HOUR, playtimeSec: SECOND.playtimeSec + 300, deaths: 7 };
       const saves = { "WorldState_0.sav": goneBack, "WorldState_Backup_0_0.sav": after(600), "WorldState_Backup_0_1.sav": SECOND };
       expect(await startOf(saves)).toEqual({ isKnown: true, playtimeSec: 600, deaths: "1" });
+    });
+
+    it("still does once the player has gone back to the run before again", async () => {
+      const givenUp = { ...NEW_GAME_PLUS, savedAtSec: FIRST.savedAtSec + HOUR, playtimeSec: FIRST.playtimeSec + 600, deaths: 5 };
+      const again = after(360);
+      const goneBack = { ...SECOND, savedAtSec: SECOND.savedAtSec + 5 * HOUR, playtimeSec: SECOND.playtimeSec + 300, deaths: 7 };
+      const { io, game } = setup({
+        "WorldState_0.sav": goneBack,
+        "WorldState_Backup_0_0.sav": again,
+        "WorldState_Backup_0_1.sav": SECOND,
+        "WorldState_Backup_0_2.sav": givenUp,
+        "WorldState_Backup_0_3.sav": FIRST,
+      });
+      const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+      expect(episodePlaytimeSec(episodes[episodes.length - 1])).toBe(360);
+      const file = fileOf(again, "slot-0-ng1");
+      const deaths = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.find((i) => i.id.startsWith("deaths"));
+      expect(deaths?.text).toBe("Deaths of the player since the start of this run: 1");
     });
 
     it("goes by the first save that leads to the last one", async () => {
@@ -639,14 +664,19 @@ describe("Mortal Shell II module", () => {
     it("does not wait for a copy of the run before made once the New Game+ was given up", async () => {
       const goneBack = (sec: number) => ({ ...SECOND, savedAtSec: NEW_GAME_PLUS.savedAtSec + sec, playtimeSec: SECOND.playtimeSec + sec });
       const locked = goneBack(600);
-      const { io, game } = setup({ "WorldState_0.sav": goneBack(1200), "WorldState_Backup_0_0.sav": NEW_GAME_PLUS });
-      for (const save of [SECOND, locked]) io.files.set(copyOf(save), saveFile(save));
-      const readBytes = io.readBytes;
-      io.readBytes = async (path, ...range) => {
-        if (path === copyOf(locked)) throw new Error("locked");
-        return readBytes(path, ...range);
-      };
-      expect(buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable)).toEqual([undefined]);
+      const laterSaves: Record<string, SaveFixture>[] = [{ "WorldState_0.sav": goneBack(1200) }, {}];
+      for (const later of laterSaves) {
+        const { io, game } = setup({ ...later, "WorldState_Backup_0_0.sav": NEW_GAME_PLUS });
+        for (const save of [SECOND, locked]) io.files.set(copyOf(save), saveFile(save));
+        const readBytes = io.readBytes;
+        io.readBytes = async (path, ...range) => {
+          if (path === copyOf(locked)) throw new Error("locked");
+          return readBytes(path, ...range);
+        };
+        const [episode, ...others] = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+        expect(others).toEqual([]);
+        expect([episode.isUnreadable, episodePlaytimeSec(episode)]).toEqual([undefined, NEW_GAME_PLUS.playtimeSec - SECOND.playtimeSec]);
+      }
     });
 
     it("leaves it waiting too when that copy is not the last one, which the player gave up", async () => {
