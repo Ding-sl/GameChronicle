@@ -131,7 +131,10 @@ describe("Baldur's Gate 3", () => {
       ],
     });
     const asLaezel = await told({ hero: "Lae'zel", party: [party[0]] });
-    expect(asLaezel.said[1]).toEqual([true, `${answer} Lae'zel. (Dice roll, Persuasion: failure)`]);
+    expect(asLaezel.said.slice(1)).toEqual([
+      [true, `${answer} Lae'zel. (Dice roll, Persuasion: failure)`],
+      [true, "(Look under the bell tower.)"],
+    ]);
   });
 
   it("gives the texts in the writing language, to a man or a woman, with the same keys", async () => {

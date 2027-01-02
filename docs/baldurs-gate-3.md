@@ -65,7 +65,7 @@ its region (`DLOG_LevelName`) and its lines:
 | `DLogLine_SpeakerIdentity`, `DLogLine_AddressedSpeakerIdentity` | 0 for a man, 1 for a woman |
 | `RollIsSuccess`, `RollIsPassive`, `RollAbility`, `RollSkill` | on a line whose text id is `s_HandleUnknown`: the result of a die |
 
-The player may have a companion talk to somebody, or answer for the one who is spoken to: these lines
+The player may have a companion talk to somebody, or answer for a companion who is spoken to: these lines
 have the color of the player's too. They stay the player's choice, and say who speaks: "(spoken by
 <companion>)". The template tells them apart, unless it is that of the origin character the player is.
 
@@ -265,7 +265,8 @@ among tens of thousands, and nothing there says which enemies matter.
   same goes for Honour mode. A version not known is refused, with a warning.
 - Early access is not supported.
 - No save of a playthrough as the Dark Urge, or as an origin character, was tried. An origin
-  character whose name the game translates is only recognised when they are the first of the party.
+  character whose name the game translates is only recognised when they are the first of the party;
+  otherwise their own answers are told as those of a companion, and the companion's as theirs.
 - The companions' approval, inspiration and the state of the romances are not read; the
   conversations tell of them.
 - Fights, deaths of other characters, companions who die or leave: not told.

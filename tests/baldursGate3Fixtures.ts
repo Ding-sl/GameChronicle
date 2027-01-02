@@ -307,8 +307,9 @@ const step = (id: string, textId: string, title = "ls::TranslatedStringRepositor
 const quest = (id: string, title: string, steps: string, isVisible = true) =>
   xmlNode("Quest", attribute("QuestID", id) + translated("QuestTitle", title) + attribute("QuestVisiblity", isVisible ? "True" : "False"), steps);
 
-const origin = (name: string, template: string, title: string) =>
-  xmlNode("Origin", attribute("Name", name) + attribute("GlobalTemplate", template) + translated("DisplayName", title));
+/** A character the player makes has no template. */
+const origin = (name: string, template: string | null, title: string) =>
+  xmlNode("Origin", attribute("Name", name) + (template === null ? "" : attribute("GlobalTemplate", template)) + translated("DisplayName", title));
 
 export const QUESTS = lsx(
   quest("MILL_Bell", "q_bell", step("Ask", "s_ask") + step("Seen", "s_seen") + step("Hidden", "s_empty") + step("Done", "s_done", "q_bell2")) +
@@ -332,7 +333,7 @@ export const GUSTAV: Record<string, Uint8Array | string> = {
   ),
 };
 export const SHARED: Record<string, Uint8Array | string> = {
-  "Public/Shared/Origins/Origins.lsx": lsx(origin("Laezel", LAEZEL, "n_laezel")),
+  "Public/Shared/Origins/Origins.lsx": lsx(origin("Laezel", LAEZEL, "n_laezel") + origin("Generic", null, "n_brynja")),
   "Public/Shared/ClassDescriptions/ClassDescriptions.lsx": lsx(
     xmlNode("ClassDescription", attribute("Name", "Bard") + translated("DisplayName", "c_bard")) +
       xmlNode("ClassDescription", attribute("Name", "LoreCollege") + translated("DisplayName", "c_lore")),
