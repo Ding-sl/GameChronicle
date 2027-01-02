@@ -304,7 +304,7 @@ deaths, as with a save rotated out before any backup.
   changes are left out of the prompt, and so are the deaths of the session and of the next one.
 - Ordinary enemies have no name, or share it: the chronicle does not count them.
 - The boss of a dungeon may be missed when its name is also that of another NPC; conversely, an
-  ordinary enemy passes for somebody when no other NPC has its name. Removing a mod may leave
+  ordinary enemy passes for somebody when no other NPC has its name. Removing a mod, or damaging one, may leave
   such a name to a single victim, whose episode is then written again once.
 - Exploration without dialogue (dungeons) leaves only quest changes, locations, playtime and
   the victims with a name.

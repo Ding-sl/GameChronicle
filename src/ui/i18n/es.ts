@@ -537,7 +537,7 @@ export const es: Messages = {
       areas: {
         saves: "Algunas partidas guardadas son ilegibles: faltan en el relato.",
         dialogue: "Algunos diálogos son ilegibles: faltan en el relato.",
-        names: "No se encontraron algunos nombres de personajes o lugares.",
+        names: "No se encontraron algunos nombres: pueden faltar personajes, lugares, misiones o muertes.",
         quests: "Algunas misiones son ilegibles: faltan en el relato.",
         progress: "El progreso del juego solo se lee en parte: el relato puede olvidar algo.",
         texts: "Algunos textos del juego son ilegibles: el relato será menos preciso.",

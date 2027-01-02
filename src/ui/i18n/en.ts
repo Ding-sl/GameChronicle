@@ -531,7 +531,7 @@ export const en: Messages = {
       areas: {
         saves: "Some saves cannot be read: they are missing from the story.",
         dialogue: "Some dialogue cannot be read: it is missing from the story.",
-        names: "Some character or place names could not be found.",
+        names: "Some names could not be found: characters, places, quests or deaths may be missing.",
         quests: "Some quests cannot be read: they are missing from the story.",
         progress: "The game's progress is only partly readable: the story may leave some of it out.",
         texts: "Some of the game's texts cannot be read: the story will be less precise.",

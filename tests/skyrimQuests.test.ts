@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GameNames } from "../src/core/games/skyrim/names";
 import { nameQuests, readQuestStates, readRawJournals } from "../src/core/games/skyrim/quests";
 import { formatJournal, formatQuestChanges } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import type { Quest } from "../src/core/types";
-import { changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
+import { withWarnings, type Warning } from "../src/core/warnings";
+import { bsa, changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const QUEST = 8;
 const CHANGED = 0x2 | 0x80000000 | 0x20000000; // flags, stages, objectives
@@ -85,6 +86,113 @@ describe("nameQuests", () => {
     expect(await nameQuests(raw, names)).toEqual([
       { id: "fjell.esp|802", name: "La chèvre perdue", status: "active", objectives: ["Trouve la chèvre"] },
     ]);
+  });
+
+  const cutShort = (bytes: Uint8Array) => bytes.subarray(0, bytes.length - 1);
+  const localized = plugin(["Skyrim.esm"], FLAG_LOCALIZED, record("QUST", 0x01000802, sub("FULL", u32(1))));
+  it.each([
+    ["a plugin", "Fjell.esp", { [`${data}\\Fjell.esp`]: cutShort(plugin(["Skyrim.esm"], 0, record("QUST", 0x01000802, sub("FULL", zstr("Lost Goat"))))) }],
+    ["a table of texts", "Fjell_french.strings", {
+      [`${data}\\Fjell.esp`]: localized,
+      [`${data}\\Strings\\Fjell_french.strings`]: cutShort(stringsFile([[1, "La chèvre perdue"]])),
+    }],
+  ])("loses only the quests of a mod when %s of it is damaged, and warns once", async (_what, damaged, files) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const names = (await GameNames.open(gameIo(files), { dataDir: data, language: "french" }))!;
+    const raw = await readQuestStates(questSave());
+    const warnings: Warning[] = [];
+    await withWarnings((w) => warnings.push(w), async () => {
+      for (const _save of ["A", "B"]) expect((await nameQuests(raw, names)).map((q) => q.name)).toEqual(["Avant l'aube"]);
+    });
+    expect(warnings.map((w) => [w.area, w.subject])).toEqual([["names", damaged]]);
+    vi.restoreAllMocks();
+  });
+
+  describe("with a damaged file", () => {
+    beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
+    afterEach(() => void vi.restoreAllMocks());
+    const DSD = `${data}\\SKSE\\Plugins\\DynamicStringDistributor\\Fjell.esp\\fr.json`;
+    const active = [{ plugin: "Fjell.esp", objectId: 0x802, flags: ENABLED, objectives: [[10, 1], [20, 1]] as [number, number][] }];
+    const mod = plugin(["Skyrim.esm"], FLAG_LOCALIZED, record("QUST", 0x01000802, [
+      ...sub("FULL", u32(1)), ...sub("QOBJ", u16(10)), ...sub("NNAM", u32(2)), ...sub("QOBJ", u16(20)), ...sub("NNAM", u32(3)),
+    ]));
+    const table = stringsFile([[1, "La chèvre perdue"], [2, "Trouve la chèvre"], [3, "Ramène-la"]]);
+    const open = async (io: ReturnType<typeof gameIo>) => (await GameNames.open(io, { dataDir: data, language: "french" }))!;
+    const LOST_GOAT = { id: "fjell.esp|802", name: "La chèvre perdue", status: "active", objectives: ["Trouve la chèvre", "Ramène-la"] };
+
+    it("keeps a quest without the objectives that cannot be read", async () => {
+      const dsd = JSON.stringify([
+        { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue" },
+        { form_id: "00000802|Fjell.esp", type: "QUST NNAM", index: 20, string: "Ramène-la" },
+      ]);
+      const names = await open(gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Strings\\Fjell_french.strings`]: cutShort(table), [DSD]: dsd }));
+      expect(await nameQuests(active, names)).toEqual([{ ...LOST_GOAT, objectives: ["Ramène-la"] }]);
+    });
+
+    it("finds the names again once it is repaired", async () => {
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Strings\\Fjell_french.strings`]: cutShort(table) });
+      const names = await open(io);
+      expect(await nameQuests(active, names)).toEqual([]);
+      await nameQuests(await readQuestStates(questSave()), names);
+      await names.save();
+      io.files.set(`${data}\\Strings\\Fjell_french.strings`, table);
+      expect(await nameQuests(active, await open(io))).toEqual([LOST_GOAT]);
+    });
+
+    it("finds the texts of a mod in its own archive when that of the interface is damaged", async () => {
+      const io = gameIo({
+        [`${data}\\Fjell.esp`]: mod,
+        [`${data}\\Skyrim - Interface.bsa`]: new Uint8Array(200),
+        [`${data}\\Fjell.bsa`]: bsa("strings", "fjell_french.strings", table),
+      });
+      const warnings: Warning[] = [];
+      expect(await withWarnings((w) => warnings.push(w), async () => nameQuests(active, await open(io)))).toEqual([LOST_GOAT]);
+      expect(warnings.map((w) => w.subject)).toEqual(["Skyrim - Interface.bsa"]);
+    });
+
+    it("finds the names again once the only archive with them is repaired", async () => {
+      const archive = `${data}\\Skyrim - Interface.bsa`;
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [archive]: new Uint8Array(200) });
+      const names = await open(io);
+      expect(await nameQuests(active, names)).toEqual([]);
+      await nameQuests(await readQuestStates(questSave()), names);
+      await names.save();
+      io.files.set(archive, bsa("strings", "fjell_french.strings", table));
+      expect(await nameQuests(active, await open(io))).toEqual([LOST_GOAT]);
+    });
+
+    it("passes over the entries of a translation it does not understand", async () => {
+      const understood = { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue", index: null };
+      const told = async (...entries: unknown[]) => {
+        const warnings: Warning[] = [];
+        const names = await open(gameIo({ [DSD]: JSON.stringify([...entries, understood]) }));
+        const quests = await withWarnings((w) => warnings.push(w), () => nameQuests(active, names));
+        return { names: quests.map((q) => q.name), warned: warnings.map((w) => w.subject) };
+      };
+      expect(await told({ form_id: 802, type: "QUST FULL", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: ["fr.json"] });
+      // Of a kind that is never read: nothing is missing.
+      expect(await told(null, "?", 5, { form_id: 802, type: "INFO NAM1", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: [] });
+    });
+
+    it("names the file that cannot be read, not the mod that asks for it", async () => {
+      const healthy = plugin(["Skyrim.esm", "Fjell.esp"], 0, record("NPC_", 0x02000900, sub("TPLT", u32(0x01000300))));
+      const npc = { plugin: "Healthy.esp", objectId: 0x900 };
+      const fjell = plugin(["Skyrim.esm"], 0, record("NPC_", 0x01000300, sub("FULL", zstr("Torvald"))));
+      const files = { [`${data}\\Healthy.esp`]: healthy, [`${data}\\Fjell.esp`]: fjell, [DSD]: "[]" };
+      const subjects = async (io: ReturnType<typeof gameIo>) => {
+        const warnings: Warning[] = [];
+        expect(await withWarnings((w) => warnings.push(w), async () => (await open(io)).name(npc))).toBeUndefined();
+        return warnings.map((w) => w.subject);
+      };
+      expect(await subjects(gameIo({ ...files, [`${data}\\Fjell.esp`]: cutShort(fjell) }))).toEqual(["Fjell.esp"]);
+      const io = gameIo(files);
+      const readText = io.readText;
+      io.readText = async (path) => {
+        if (path === DSD) throw new Error("locked");
+        return readText(path);
+      };
+      expect(await subjects(io)).toEqual(["fr.json"]);
+    });
   });
 });
 
