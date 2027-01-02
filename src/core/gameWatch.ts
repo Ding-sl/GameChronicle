@@ -37,8 +37,7 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
     exits.delete(gameId);
   };
   const waitForExit = (gameId: string) => exits.set(gameId, setTimeout(() => void confirmExit(gameId), AFTER_EXIT_MS));
-  /** Returns the games whose state could not be known. */
-  const check = async (): Promise<ReadonlySet<string>> => {
+  const scan = async (): Promise<ReadonlySet<string>> => {
     const found = new Set<string>();
     const unknown = new Set<string>();
     const watched = games();
@@ -52,12 +51,22 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
       }
     }
     if (!isWatching) return unknown;
-    const isWatched = (gameId: string) => watched.some(({ id }) => id === gameId);
+    // The list may have changed during the checks: a game taken off it is no longer watched.
+    const stillThere = games();
+    const isWatched = (gameId: string) => [watched, stillThere].every((list) => list.some(({ id }) => id === gameId));
+    for (const gameId of [...found].filter((id) => !isWatched(id))) found.delete(gameId);
     for (const gameId of [...exits.keys()].filter((id) => found.has(id) || !isWatched(id))) cancelExit(gameId);
     for (const gameId of closedGames(running, found).filter(isWatched)) waitForExit(gameId);
     running = found;
     onChecked?.(running);
     return unknown;
+  };
+  let lastScan: Promise<unknown> = Promise.resolve();
+  /** Returns the games whose state could not be known. One scan at a time: a slow one must not undo what the next has seen. */
+  const check = (): Promise<ReadonlySet<string>> => {
+    const next = lastScan.then(scan);
+    lastScan = next;
+    return next;
   };
   /** The game may have been started again since the last check. */
   const confirmExit = async (gameId: string) => {
