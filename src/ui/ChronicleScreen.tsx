@@ -297,7 +297,7 @@ export function ChronicleScreen({
         if (e instanceof UpdateCancelled) {
           notice?.cancelled();
           setStatus(isCorrection ? t.chronicle.correctionStopped : errorText(t, e));
-          setView(await loadView(io, game, characterId, writingLanguage));
+          await loadView(io, game, characterId, writingLanguage).then(setView, showError);
         } else {
           notice?.failed(e);
           setError(e);
@@ -318,7 +318,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed, showError],
   );
 
   // The game closing while the chronicle is open: write its last session right away, or
