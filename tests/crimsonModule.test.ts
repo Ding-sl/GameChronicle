@@ -248,9 +248,14 @@ describe("Crimson Desert module", () => {
   it("reads the clock again when the save changed after its lobby, and trusts files left alone in any order", async () => {
     const { io, game } = setup();
     const id = `slot100_${T0 + 2 * HOUR + 60}`;
-    const dates: Record<string, number> = { "slot100\\lobby.save": Date.now() - 60_000 };
+    const dates: Record<string, number> = {};
     datedIo(io, dates);
     const clockOf = async () => (await game.loadCharacter(io, "kliff")).saves.map((s) => [s.file, s.gameClockSec]);
+    // Long ago, or by a clock that was ahead.
+    for (const date of [Date.now() - 60_000, Date.now() + DAY * 1000]) {
+      dates["slot100\\lobby.save"] = date;
+      expect(await createCrimsonModule(io, { saveDir: SAVES, gameDir: "M:\\none", backupRoot: BACKUP }).loadCharacter(io, "kliff")).toMatchObject({ saves: [{ gameClockSec: 9100 }] });
+    }
     expect(await clockOf()).toEqual([[id, 9100]]);
     io.files.set(`${SAVES}\\76500000000000000\\slot100\\save.save`, saveFile({ fieldTimeMs: 9_500_000 }));
     dates["slot100\\save.save"] = Date.now();

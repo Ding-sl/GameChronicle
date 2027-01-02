@@ -153,7 +153,7 @@ interface FoundSave {
  * The game writes the lobby, then the save. Only told just after: once copied elsewhere and back, the
  * files of a slot may keep dates in any order.
  */
-const isHalfWritten = (save: DirEntry, lobby: DirEntry) => save.mtimeMs < lobby.mtimeMs && Date.now() - lobby.mtimeMs < SETTLE_MS;
+const isHalfWritten = (save: DirEntry, lobby: DirEntry) => save.mtimeMs < lobby.mtimeMs && Math.abs(Date.now() - lobby.mtimeMs) < SETTLE_MS;
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
