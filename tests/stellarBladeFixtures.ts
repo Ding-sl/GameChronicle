@@ -214,12 +214,15 @@ export function sceneArchive(paks: string, name: string, scenes: Record<string, 
   return { [`${paks}\\${name}.utoc`]: utoc, [`${paks}\\${name}.ucas`]: ucas };
 }
 
-/** The game's archives: scenes by their path under `SB/Content/`, and the texts. */
-export function gameFiles(paks: string, scenes: Record<string, SceneFixture>, texts: Record<string, Record<string, string>>): Record<string, Uint8Array> {
+type TextTables = Record<string, Record<string, string>>;
+
+/** The game's archives: scenes by their path under `SB/Content/`, and the texts in English and in French. */
+export function gameFiles(paks: string, scenes: Record<string, SceneFixture>, texts: TextTables, french = texts): Record<string, Uint8Array> {
   return {
     ...sceneArchive(paks, "pakchunk0-WindowsNoEditor", scenes),
     [`${paks}\\pakchunk0-WindowsNoEditor.pak`]: pakFile([
       { path: "SB/Content/Localization/Game/en/Game.locres", data: locresFile(texts, 4), oodleBlockSize: 4096 },
+      { path: "SB/Content/Localization/Game/fr/Game.locres", data: locresFile(french, 4), oodleBlockSize: 4096 },
     ]),
   };
 }

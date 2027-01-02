@@ -4,6 +4,7 @@ import { pastSessions } from "../src/core/games/stellarblade/pastSessions";
 import { endedAtMs, readSave, type RunState } from "../src/core/games/stellarblade/saveFile";
 import { readSceneAsset } from "../src/core/games/stellarblade/sceneAsset";
 import { loadScenes } from "../src/core/games/stellarblade/scenes";
+import type { Language } from "../src/core/language";
 import { formatTranscript } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import { filesIo } from "./skyrimFixtures";
@@ -587,6 +588,36 @@ describe("Stellar Blade module", () => {
     await expect(game.loadCharacter(io, RUN, "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path: copy } });
     io.readBytes = readBytes;
     expect((await game.loadCharacter(io, RUN, "en")).saves.map((s) => s.file)).toContain(fileOf(RUN, SAVE_1.savedAtMs));
+  });
+
+  it.each([
+    ["no boss", {}],
+    ["two bosses by one name", { Char_M_Gorilla_Name: "Poing", Char_M_Crab_Name: "Poing" }],
+  ])("tells the same things in every language when one translates %s", async (_case, bosses) => {
+    const { io, game } = setup({ [LIVE]: SAVE_2 });
+    const french = {
+      ...TEXTS,
+      // No translation of the answer, of the document nor of a place; a line the English texts do not have.
+      StringTable_Seq: { [EVE]: "EVE", [PILOT]: "Brynja", Seq_Landing_01: "On a atterri.", Seq_Landing_02: "Où ?", Seq_Landing_NoText: "Hein ?", Seq_Stay_02: "Bien." },
+      StringTable_Records: {},
+      StringTable_Activity: { Activity_SD_PlayableArea_Activity_Name: "Zone d'atterrissage" },
+      CharacterStringTable: bosses,
+    };
+    const english = { ...TEXTS, CharacterStringTable: { ...TEXTS.CharacterStringTable, Char_M_Crab_Name: "Pincer" } };
+    for (const [path, bytes] of Object.entries(gameFiles(PAKS, SCENES, english, french))) io.files.set(path, bytes);
+    const told = async (language: Language) => {
+      const data = await game.loadCharacter(io, RUN, language);
+      const progress = await game.readProgress!(io, RUN, data.saves.map((s) => s.file), language);
+      const entries = [...data.historyBySave.values()].flat();
+      const items = [...progress.values()].flat();
+      return { keys: [entries.map((e) => e.key), items.map((i) => i.id)], text: [formatTranscript(entries), ...items.map((i) => i.text)].join("\n") };
+    };
+    const [en, fr] = [await told("en"), await told("fr")];
+    expect(fr.keys).toEqual(en.keys);
+    expect(fr.text).toContain("On a atterri.");
+    expect(fr.text).toContain("I stay.");
+    expect(fr.text).toContain('Found the document "A Letter"');
+    expect(fr.text).not.toContain("Hein ?");
   });
 
   it("reads the texts again once the game was updated", async () => {
