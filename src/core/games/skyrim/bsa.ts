@@ -1,9 +1,5 @@
 /**
- * Localized texts: .strings tables and the BSA archives that hold them.
- *
- * .strings: u32 count, u32 data size, count x (u32 id, u32 offset into data), then the
- * data, null-terminated strings (the .dlstrings and .ilstrings variants, not needed for
- * names, prefix each with a u32 length).
+ * Files inside BSA archives, which hold the localized texts.
  *
  * BSA (versions 104 and 105): 36-byte header ("BSA\0", u32 version, u32 header size,
  * u32 archive flags, u32 folder count, u32 file count, u32 folder names length, u32 file
@@ -12,9 +8,9 @@
  * (u64 hash, u32 size, u32 offset); then the file names block (zstrings).
  */
 import type { Io } from "../../io";
+import { decodeText } from "../bethesda/strings";
 import { inflate } from "../zlib";
 import { decodeLz4Frame } from "./compression";
-import { decodeText } from "./saveFile";
 
 const BSA_HEADER_SIZE = 36;
 const BSA_SSE_VERSION = 105;
@@ -24,20 +20,6 @@ const ARCHIVE_COMPRESSED = 0x4;
 const ARCHIVE_EMBED_NAMES = 0x100;
 const SIZE_COMPRESSION_TOGGLE = 0x40000000;
 const SIZE_MASK = 0x3fffffff;
-
-export function parseStrings(bytes: Uint8Array): Map<number, string> {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const count = view.getUint32(0, true);
-  const dataStart = 8 + count * 8;
-  const out = new Map<number, string>();
-  for (let i = 0; i < count; i++) {
-    const id = view.getUint32(8 + i * 8, true);
-    const start = dataStart + view.getUint32(12 + i * 8, true);
-    const end = bytes.indexOf(0, start);
-    out.set(id, decodeText(bytes.subarray(start, end < 0 ? bytes.length : end)));
-  }
-  return out;
-}
 
 export interface BsaEntry {
   /** Lower-case "folder\file" path. */

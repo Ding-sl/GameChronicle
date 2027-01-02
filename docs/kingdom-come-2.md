@@ -58,7 +58,7 @@ for the next run. A copy of another size than its save is made again. A save who
 is not understood is copied under the time of its file, as `<save>_<seconds>.unknown.whs`, for a
 later version to read. A copy that cannot be opened leaves its whole episode as it is; without
 its description, its hours played are estimated from the nearest save, which keeps the session
-in one piece. A damaged copy in the middle of a session does not hold its episode back: the saves
+in one piece; they are not shown as time played. A damaged copy in the middle of a session does not hold its episode back: the saves
 after it hold the same dialogue.
 
 ## Scripts
@@ -125,6 +125,11 @@ and the two quests played as him from end to end say it in their journal entries
 - **Quest panel**: the quests the journal has entries for and the game gives a name to, with
   the objectives still open. They end when the save lists them as completed or failed.
 - What happened before the oldest save left is told in the first episode.
+
+The [clean-up of the copies](architecture.md#clean-up) removes the copies no episode is made from:
+those of a branch abandoned by loading an older save, and those of a session where nothing was
+played, once the game no longer has them. Every save of an episode stays: a conversation's time is
+the earliest one found among them.
 
 ## Known gaps
 

@@ -50,6 +50,20 @@ describe("activeQuests", () => {
 /** Nothing told before: the start of the playthrough. */
 const NO_STORY = { chapters: [], episodes: [] };
 
+describe("level in the episode prompt", () => {
+  const character = { id: "0A1B2C3D", name: "Brynja", level: 12, lastPlayedMs: 0, saveCount: 2 };
+  const promptAt = (levelStart?: number, levelEnd?: number) =>
+    episodePrompt("Skyrim", character, { ...episode(2), levelStart, levelEnd }, NO_STORY, undefined, "fr");
+
+  it("says how it changed, or the only one known", () => {
+    expect(promptAt(9, 12)).toContain(", level 9 → 12.");
+    expect(promptAt(12, 12)).toContain(", level 12.");
+    // The session before may not say it.
+    expect(promptAt(undefined, 12)).toContain(", level 12.");
+    expect(promptAt(9, undefined)).not.toContain(", level");
+  });
+});
+
 describe("episode prompt of the character creation", () => {
   const character = { id: "0A1B2C3D", name: "Brynja", level: 1, lastPlayedMs: 0, saveCount: 2 };
   const started = [quest("A", "active", ["a1"])];

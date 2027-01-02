@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { ChapterGroup } from "../core/chapters";
 import type { EpisodeView } from "../core/chronicle";
+import { LEGACY_WRITING_LANGUAGE } from "../core/language";
 import type { StoredChapter } from "../core/store";
 import { CollapsibleHeading } from "./CollapsibleHeading";
+import { EpisodeTitle, TitledText } from "./EpisodeTitle";
 import { useI18n } from "./i18n/context";
 import type { EpisodeChoice } from "./useTodos";
 
@@ -24,16 +26,13 @@ export function TableOfContents({ chapters, chapterTexts, episodes, onGoToChapte
   const [isOpen, setIsOpen] = useState(true);
 
   const episodeItems = (numbers: number[]) =>
-    [...numbers].reverse().map((number) => {
-      const title = episodes.find((ep) => ep.number === number)?.title ?? t.chronicle.untitledInline;
-      return (
-        <li key={number}>
-          <button className="link" onClick={() => onGoToEpisode(number)}>
-            {t.todos.episodeOption(number, title)}
-          </button>
-        </li>
-      );
-    });
+    [...numbers].reverse().map((number) => (
+      <li key={number}>
+        <button className="link" onClick={() => onGoToEpisode(number)}>
+          <EpisodeTitle number={number} episode={episodes.find((ep) => ep.number === number)} />
+        </button>
+      </li>
+    ));
 
   return (
     <nav className="card toc" aria-labelledby="toc-title">
@@ -46,11 +45,19 @@ export function TableOfContents({ chapters, chapterTexts, episodes, onGoToChapte
         ) : chapters.length > 1 ? (
           <ul className="toc-list">
             {[...chapters].reverse().map((chapter) => {
-              const title = chapterTexts?.[chapter.number]?.title;
+              const text = chapterTexts?.[chapter.number];
               return (
                 <li key={chapter.number}>
                   <button className="link toc-chapter" onClick={() => onGoToChapter(chapter.number)}>
-                    {title ? t.chapters.titled(chapter.number, title) : t.chapters.number(chapter.number)}
+                    {text?.title ? (
+                      <TitledText
+                        text={(title) => t.chapters.titled(chapter.number, title)}
+                        title={text.title}
+                        language={text.language ?? LEGACY_WRITING_LANGUAGE}
+                      />
+                    ) : (
+                      t.chapters.number(chapter.number)
+                    )}
                   </button>
                   <ul className="toc-list">{episodeItems(chapter.episodes.map((ep) => ep.number))}</ul>
                 </li>

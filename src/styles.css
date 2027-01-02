@@ -519,7 +519,8 @@ html:has(.settings-actions:not([hidden] *)) {
   margin-top: 0;
 }
 
-.settings-actions .error {
+.settings-actions .error,
+.settings-actions .muted {
   margin: 0 0 0.5rem;
 }
 
@@ -1592,6 +1593,125 @@ mark {
   /* Long quest names wrap inside the narrow column. */
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* "Parcours": its own width decides whether the rows are stacked (JourneySection.tsx). */
+#journey-content {
+  container-type: inline-size;
+}
+
+.journey table {
+  width: 100%;
+  margin: 1rem 0;
+  border-collapse: collapse;
+}
+
+.journey caption {
+  padding-bottom: 0.375rem;
+  color: var(--muted);
+  text-align: left;
+}
+
+.journey th,
+.journey td {
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+/* As columns, dates, durations and levels stay in one piece; the title and the places share the rest. */
+@container (width > 38rem) {
+  .journey td:not(:last-child) {
+    white-space: nowrap;
+  }
+}
+
+.journey tbody th {
+  font-weight: normal;
+}
+
+.journey button.link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.journey h3 {
+  margin: 1rem 0 0.25rem;
+}
+
+.journey-places,
+.journey-places ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.journey-places > li {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.journey-places ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+/* Too narrow for the columns: each episode becomes a block, each value beside its label. */
+@container (width <= 38rem) {
+  .journey table,
+  .journey tbody,
+  .journey tr,
+  .journey tbody th {
+    display: block;
+  }
+
+  .journey caption {
+    display: block;
+  }
+
+  /* Out of sight, not gone: screen readers still name each value by its column. */
+  .journey thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .journey tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .journey tbody th,
+  .journey td {
+    padding: 0.125rem 0;
+    border-bottom: none;
+  }
+
+  .journey td {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  /* The empty alternative keeps the label from being read a second time. */
+  .journey td::before {
+    content: attr(data-label) / "";
+    color: var(--muted);
+  }
+}
+
+/* Small window with large text: each label goes above its value. */
+@container (width <= 20rem) {
+  .journey td,
+  .journey .game-facts div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 /* Modal dialogs (Modal.tsx): quest details, confirmations. */

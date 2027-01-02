@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cleanUp, planCleanUp } from "../src/core/cleanup";
 import { createGalacticRacerModule } from "../src/core/games/galacticracer";
 import { dialogueEntries, progressItems } from "../src/core/games/galacticracer/progress";
 import { readProfile } from "../src/core/games/galacticracer/saveFile";
@@ -173,28 +174,25 @@ function setup(profile: ProfileFixture, mtimeSec: number) {
 }
 
 describe("Galactic Racer module", () => {
-  it("lists one partie, Shade, and copies the profile and the run", async () => {
+  it("lists one partie, Shade, and copies the profile, without the run nothing reads", async () => {
     const { io, game } = setup(PROFILE, T0);
     expect((await game.listCharacters(io)).map((c) => [c.id, c.name, c.saveCount])).toEqual([["shade", "Shade", 1]]);
-    expect(await game.backup(io, "shade")).toMatchObject({ copied: 2, skipped: 0 });
-    expect(io.files.has(`${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`)).toBe(true);
-    expect(io.files.has(`${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`)).toBe(true);
-    expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 2 });
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 1, skipped: 0 });
+    expect([...io.files.keys()].filter((p) => p.startsWith(BACKUP))).toEqual([`${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`]);
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 1 });
   });
 
   it("makes a state's copy again when the game replaced it meanwhile, or when it was cut short", async () => {
     const { io, game } = setup(PROFILE, T0);
     const copy = `${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`;
-    for (const name of ["GriffinRun.0.6.sav", "GriffinSave.6.sav"]) {
-      replaceAsCopied(io, name);
-      expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 2 });
-      expect(io.files.has(copy)).toBe(false);
-    }
-    expect(await game.backup(io, "shade")).toMatchObject({ copied: 2, skipped: 0 });
+    replaceAsCopied(io, "GriffinSave.6.sav");
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 0, skipped: 1 });
+    expect(io.files.has(copy)).toBe(false);
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 1, skipped: 0 });
 
     const whole = io.files.get(copy)!;
     io.files.set(copy, whole.subarray(0, 20));
-    expect(await game.backup(io, "shade")).toMatchObject({ copied: 2, skipped: 0 });
+    expect(await game.backup(io, "shade")).toMatchObject({ copied: 1, skipped: 0 });
     expect(io.files.get(copy)).toEqual(whole);
   });
 
@@ -217,6 +215,32 @@ describe("Galactic Racer module", () => {
     const progress = await game.readProgress!(io, "shade", data.saves.map((s) => s.file), "ru");
     const before = new Set(progress.get(`griffin_${T0}`)!.map((p) => p.id));
     expect(progress.get(`griffin_${T0 + 7200}`)!.filter((p) => !before.has(p.id)).map((p) => p.id)).toEqual(["runs-finished-4"]);
+  });
+
+  it("cleans up the runs that earlier versions copied", async () => {
+    const { io, game } = setup(PROFILE, T0);
+    await game.backup(io, "shade");
+    const run = `${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`;
+    io.files.set(run, new Uint8Array(7));
+    expect(await planCleanUp(io, () => game, "en")).toEqual({ files: new Map([[run, 7]]), isIncomplete: false });
+    // Without the game's texts, the conversations could not be seen to change.
+    delete (io as { decompressOodle?: unknown }).decompressOodle;
+    const unread = createGalacticRacerModule(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
+    expect(await planCleanUp(io, () => unread, "en")).toEqual({ files: new Map(), isIncomplete: true });
+  });
+
+  it("removes nothing when a profile that stays is damaged between the question and the answer", async () => {
+    const { io, game } = setup(PROFILE, T0);
+    await game.backup(io, "shade");
+    const run = `${BACKUP}\\shade\\${T0}-GriffinRun.0.6.sav`;
+    io.files.set(run, new Uint8Array(7));
+    io.moveToTrash = async (paths) => paths.forEach((path) => io.files.delete(path));
+    const createGame = () => createGalacticRacerModule(io, { saveDir: SAVES, gameDir: GAME, backupRoot: BACKUP });
+    const plan = await planCleanUp(io, createGame, "en");
+    expect([...plan.files.keys()]).toEqual([run]);
+    io.files.set(`${BACKUP}\\shade\\${T0}-GriffinSave.6.sav`, new Uint8Array(4));
+    expect(await cleanUp(io, createGame, plan, "en")).toEqual({ files: new Map(), isIncomplete: true });
+    expect(io.files.has(run)).toBe(true);
   });
 
   it("keeps the dialogue out, not the saves, when the texts cannot be read", async () => {
