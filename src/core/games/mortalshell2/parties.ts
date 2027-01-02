@@ -134,9 +134,11 @@ function withWaitingSessions(infos: SaveInfo[], waiting: Set<string>): SaveInfo[
 export function readRun(parties: Partie[], partie: Partie): Run {
   const read = partie.saves.filter(isRead);
   const before = runBefore(parties, partie);
+  /** The newest state, but for those that will never be read. */
+  const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
   // A New Game+ given up to go on with the run before leads to none of the later states, nor does one
   // the player came back from, by loading an older one: the start is, since then, of the least playtime.
-  const lastMs = partie.saves[partie.saves.length - 1].savedAtMs;
+  const lastMs = (last ?? partie.saves[0]).savedAtMs;
   const lastBeforeMs = before?.saves.filter((s) => s.savedAtMs < lastMs).pop()?.savedAtMs ?? 0;
   const sinceThen = read.filter((s) => s.savedAtMs > lastBeforeMs);
   const start = [...(sinceThen.length > 0 ? sinceThen : read)].sort((a, b) => a.save.playtimeSec - b.save.playtimeSec)[0];
@@ -189,7 +191,6 @@ export function readRun(parties: Partie[], partie: Partie): Run {
     storyTags.set(file, known);
   }
 
-  const last = partie.saves.filter((s) => s.save || s.isWaiting).pop();
   const isEndUnseen = atEnd === undefined || startSec - atEnd.playtimeSec > MAX_UNSEEN_END_SEC;
   const isStartUnknown = partie.cycle > 0 && (before?.cycle !== partie.cycle - 1 || isEndUnseen);
   const isFinished = parties.some((p) => isSameGame(p, partie) && p.cycle > partie.cycle);

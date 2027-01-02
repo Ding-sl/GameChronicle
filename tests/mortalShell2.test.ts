@@ -448,18 +448,25 @@ describe("Mortal Shell II module", () => {
       const givenUp = { ...NEW_GAME_PLUS, savedAtSec: FIRST.savedAtSec + HOUR, playtimeSec: FIRST.playtimeSec + 600, deaths: 5 };
       const again = after(360);
       const goneBack = { ...SECOND, savedAtSec: SECOND.savedAtSec + 5 * HOUR, playtimeSec: SECOND.playtimeSec + 300, deaths: 7 };
-      const { io, game } = setup({
-        "WorldState_0.sav": goneBack,
-        "WorldState_Backup_0_0.sav": again,
-        "WorldState_Backup_0_1.sav": SECOND,
-        "WorldState_Backup_0_2.sav": givenUp,
-        "WorldState_Backup_0_3.sav": FIRST,
-      });
-      const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
-      expect(episodePlaytimeSec(episodes[episodes.length - 1])).toBe(360);
-      const file = fileOf(again, "slot-0-ng1");
-      const deaths = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.find((i) => i.id.startsWith("deaths"));
-      expect(deaths?.text).toBe("Deaths of the player since the start of this run: 1");
+      const damaged = after(900, 6 * HOUR);
+      // Begun a third time or not, by a copy that will never be read.
+      for (const thirdTime of [[], [damaged]]) {
+        const { io, game } = setup({
+          "WorldState_0.sav": goneBack,
+          "WorldState_Backup_0_0.sav": again,
+          "WorldState_Backup_0_1.sav": SECOND,
+          "WorldState_Backup_0_2.sav": givenUp,
+          "WorldState_Backup_0_3.sav": FIRST,
+        });
+        for (const save of thirdTime) {
+          io.files.set(`${BACKUP}\\slot-0-ng1\\${save.savedAtSec}-WorldState_0.sav`, saveFile(save).subarray(0, 200));
+        }
+        const file = fileOf(again, "slot-0-ng1");
+        const episode = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).find((e) => e.saves.some((s) => s.file === file));
+        expect(episodePlaytimeSec(episode!)).toBe(360);
+        const deaths = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!.find((i) => i.id.startsWith("deaths"));
+        expect(deaths?.text).toBe("Deaths of the player since the start of this run: 1");
+      }
     });
 
     it("goes by the first save that leads to the last one", async () => {
