@@ -18,6 +18,7 @@ import {
   scanInstalledGames,
 } from "../src/core/games/installed";
 import { createKingdomCome2Module } from "../src/core/games/kingdomcome2";
+import { createMassEffectModule } from "../src/core/games/masseffect";
 import type { GameRegistry } from "../src/core/io";
 import type { AppConfig } from "../src/core/store";
 import { type Warning, withWarnings } from "../src/core/warnings";
@@ -161,6 +162,27 @@ describe("scanInstalledGames", () => {
     ];
     for (const copy of copies) {
       const { supported: found } = await classifyInstalledGames(io, [copy], [createKingdomCome2Module(io)]);
+      expect([...found], copy.source).toEqual(supported);
+    }
+  });
+
+  it.each([
+    ["the original Mass Effect 2", "Binaries\\MassEffect2.exe", []],
+    ["the original Mass Effect 3", "Binaries\\Win32\\MassEffect3.exe", []],
+    ["the Legendary Edition", "Game\\ME3\\Binaries\\Win64\\MassEffect3.exe", ["mass-effect-legendary-edition"]],
+  ])("tells the Legendary Edition from the games it gathers: %s", async (_what, exe, supported) => {
+    const io = setup();
+    const installDir = "M:\\Games\\Effect";
+    const exePath = `${installDir}\\${exe}`;
+    io.files.set(exePath, new Uint8Array());
+    const copies: InstalledGame[] = [
+      { name: "Effect", source: "steam", steamAppId: "1", installDir, exePath },
+      { name: "Effect", source: "epic", exePath: exePath.replaceAll("\\", "/") },
+      { name: "Effect", source: "windows", exePath },
+      { name: "Effect", source: "manual", installDir },
+    ];
+    for (const copy of copies) {
+      const { supported: found } = await classifyInstalledGames(io, [copy], [createMassEffectModule(io)]);
       expect([...found], copy.source).toEqual(supported);
     }
   });

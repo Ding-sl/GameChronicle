@@ -56,6 +56,7 @@ What changes for players, version by version. The numbers follow
   dates of the quests. Each New Game+ is a playthrough of its own.
 - Star Wars Galactic Racer bought on Steam, Mass Effect Legendary Edition bought elsewhere or added by hand,
   and Crimson Desert added by hand are no longer also listed among the games that are not supported.
+- The original Mass Effect 2 and 3 are no longer taken for the Legendary Edition, whose saves only are read.
 - New game: The Long Dark. A survival is told from the game's own journal, day after day: the places
   you entered, your injuries and illnesses, the rest, then the animals killed, the documents you carry and
   the missions. WINTERMUTE's episodes 1 to 4 are told from their missions, without dialogue. The notes
