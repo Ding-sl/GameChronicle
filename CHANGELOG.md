@@ -50,7 +50,7 @@ What changes for players, version by version. The numbers follow
   been tried on a real one yet.
 - The diagnostics you copy no longer name a Skyrim mod whose file cannot be read; the screen still does.
 - Nor do they hold the number of your Steam or Epic Games account, which some games name a folder of
-  saves after.
+  saves after, nor the name of a Mass Effect character whose notes, tasks or chronicle are damaged.
 - New game: Starfield (Steam version), without any mod. The recap tells the conversations with named
   characters, with the game's own lines and your answers, the quests with the entries of your
   journal, the places you set foot in, your skills, traits and background; the quests under way
