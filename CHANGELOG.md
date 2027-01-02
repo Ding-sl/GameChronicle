@@ -17,6 +17,9 @@ What changes for players, version by version. The numbers follow
   saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
   Wars Galactic Racer do not have it: their saves give nothing to show there.
 - A duration just under an hour no longer shows as "60 min".
+- While a game's files cannot be read, for instance once it is uninstalled, a session too short to
+  be told no longer shows as an episode. The later episodes keep their numbers, and the summaries of
+  the chapters are not written again for nothing.
 - "Save copies", in each game's settings, shows the space the copies of its saves take, and "Clean
   up the copies" removes those the story no longer needs. The app first checks that no episode,
   quest or place changes, then tells you how much would go and asks; the files go to the recycle

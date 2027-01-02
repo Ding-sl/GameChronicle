@@ -266,6 +266,13 @@ async function withDeaths(
   }
 }
 
+/** Tells the episodes that have a text or a note. */
+async function knownEpisodes(io: Io, gameId: string, characterId: string): Promise<(id: string) => boolean> {
+  const { episodes } = await loadChronicle(io, gameId, characterId);
+  const notes = await loadNotes(io, gameId, characterId);
+  return (id) => id in episodes || Boolean(notes[id]?.trim());
+}
+
 /**
  * `language`: of the game texts in the progress items and, for some games, the dialogue and
  * the journal (ids and keys make the hashes).
@@ -277,9 +284,11 @@ export async function loadView(
   language: Language = FALLBACK_LANGUAGE,
 ): Promise<ChronicleView> {
   const data = await game.loadCharacter(io, characterId, language);
-  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data), language);
+  const isKnown = await knownEpisodes(io, game.id, characterId);
+  const withJournal = await withJournals(io, game, characterId, buildEpisodes(data, isKnown), language);
   const withFacts = await withProgress(io, game, characterId, withJournal, language);
   const sources = await withDeaths(io, game, characterId, withFacts);
+  // Read last: the player may type a note or restore a text while the saves are being read.
   const chronicle = await loadChronicle(io, game.id, characterId);
   const notes = await loadNotes(io, game.id, characterId);
   const todos = await loadTodos(io, game.id, characterId);
@@ -553,7 +562,9 @@ async function writeChronicle(
   const hash = await statusHash(view.episodes);
   const isStatusHeld = view.episodes[total - 1]?.isUnreadable === true;
   const wroteStatus =
-    !isStatusHeld && (options.full || written > 0 || (await isStatusOutdated(view.episodes, chronicle.status)));
+    total > 0 &&
+    !isStatusHeld &&
+    (options.full || written > 0 || (await isStatusOutdated(view.episodes, chronicle.status)));
   if (wroteStatus) {
     signal?.throwIfAborted();
     options.onProgress({ step: "status" });

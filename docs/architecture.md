@@ -108,7 +108,7 @@ reports is not shown: with a subscription it is an API-price equivalent, not a c
 | --- | --- |
 | Canonical branch | Walking back from the latest save, keep a save only if its playtime is not above the playtime of every later kept save. Saves of a branch abandoned by reloading drop out. Games without playtime give an in-game clock instead (`gameClockSec`); a save whose clock could not be read is kept. |
 | Sessions | Two consecutive canonical saves are in the same session while `real time between them − playtime between them ≤ 20 min` (`SESSION_BREAK_MS`); without playtime, while they are less than 20 min apart. |
-| Reload-only sessions | Skipped when they add under 2 min of playtime (or of the in-game clock) (`MIN_EPISODE_PLAYTIME_SEC`) and no dialogue. |
+| Reload-only sessions | Skipped when they add under 2 min of playtime (or of the in-game clock) (`MIN_EPISODE_PLAYTIME_SEC`) and no dialogue. One whose dialogue cannot be read is skipped too, unless it has a text or a note, or its playtime is unknown or estimated: it would change the number of every later episode while the game's files are missing. The next episode then waits until the files can be read. |
 | Dialogue attribution | Entries come from the latest canonical history (cumulative). Each entry goes to the first canonical save whose history already contains it. |
 | Episode id | File name of the session's first save; stable as long as the session start does not change. |
 
