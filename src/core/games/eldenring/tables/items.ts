@@ -758,6 +758,12 @@ export const ITEMS = {
     [0x401ea61c, "Abyss"],
   ],
   greatRune: [
+    [0x400000bf, "Godrick's Great Rune"],
+    [0x400000c0, "Radahn's Great Rune"],
+    [0x400000c1, "Morgott's Great Rune"],
+    [0x400000c2, "Rykard's Great Rune"],
+    [0x400000c3, "Mohg's Great Rune"],
+    [0x400000c4, "Malenia's Great Rune"],
     [0x40001fd4, "Godrick's Great Rune"],
     [0x40001fd5, "Radahn's Great Rune"],
     [0x40001fd6, "Morgott's Great Rune"],

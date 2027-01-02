@@ -664,6 +664,18 @@ describe("timeline", () => {
     expect(told[0].ids).toContain("spiritAshes-black-knife-tiche");
   });
 
+  it("tells a Great Rune once, under either of its numbers", async () => {
+    const [AS_WON, OTHER_FORM] = [0x40001fd4, 0x400000bf];
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, held: [AS_WON] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: NEW_HERO.playtimeSec + HOUR, held: [OTHER_FORM] }],
+    ]);
+    const runes = (told: string[]) => told.filter((t) => t.startsWith("Great Rune"));
+    expect((await episodes((await ids())[0])).map((e) => runes(e.told))).toEqual([["Great Rune: Godrick's Great Rune"], []]);
+    const other = await played([[T0, { ...NEW_HERO, held: [OTHER_FORM] }]]);
+    expect(runes((await other.episodes((await other.ids())[0]))[0].told)).toEqual(["Great Rune: Godrick's Great Rune"]);
+  });
+
   it("tells a shield as one, whatever its number", async () => {
     const SHIELD_OF_NIGHT = 0x0148d3b0;
     const { ids, episodes } = await played([[T0, { ...NEW_HERO, weapons: [DAGGER, SHIELD_OF_NIGHT] }]]);

@@ -184,6 +184,7 @@ export const BOSSES: readonly BossRow[] = [
   [1052560800, "Erdtree Avatar", "Mountaintops of the Giants"],
   [1053560800, "Roundtable Knight Vyke", "Mountaintops of the Giants"],
   [1248550800, "Night's Cavalry", "Consecrated Snowfield"],
+  // These three begin with 12, not with the 10 of their tile. Radahn's goes with flag 9130, which the game sets for this victory too; 1052380800 stays unset.
   [1252380800, "Starscourge Radahn", "Caelid"],
   [1252520800, "Fire Giant", "Mountaintops of the Giants"],
   [1254560800, "Borealis the Freezing Fog", "Mountaintops of the Giants"],
