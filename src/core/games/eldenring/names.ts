@@ -48,10 +48,14 @@ const OPEN_WORLD_AREAS: ReadonlyMap<number, string> = new Map([
   [6941, "Ancient Ruins of Rauh"],
 ]);
 
-/** Regions outside a castle, numbered as if they were inside. */
-const REGIONS_AT_THE_GATES: ReadonlyMap<number, string> = new Map([
+/** Regions numbered as if they were in the area next to them, such as those outside a castle's gates. */
+const REGIONS_OF_ANOTHER_AREA: ReadonlyMap<number, string> = new Map([
   [1100011, "Capital Outskirts"],
   [1400011, "Liurnia of the Lakes"],
+  [2101013, "Scaduview"],
+  [6860001, "Midra's Manse"],
+  [6860002, "Midra's Manse"],
+  [6860004, "Midra's Manse"],
 ]);
 
 /**
@@ -74,7 +78,7 @@ const AREA_IN_SHARED_MAP = new Map(
 export function areaOfRegion(region: number): string | undefined {
   const start = Math.floor(region / 1000);
   const map = String(start).padStart(4, "0");
-  const area = REGIONS_AT_THE_GATES.get(region) ?? OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
+  const area = REGIONS_OF_ANOTHER_AREA.get(region) ?? OPEN_WORLD_AREAS.get(start) ?? MAP_PLACES[`${map.slice(0, 2)}_${map.slice(2)}`];
   return area?.includes(SEPARATOR) ? AREA_IN_SHARED_MAP.get(region) : area;
 }
 
