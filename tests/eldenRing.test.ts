@@ -664,6 +664,12 @@ describe("timeline", () => {
     expect(told[0].ids).toContain("spiritAshes-black-knife-tiche");
   });
 
+  it("tells a shield as one, whatever its number", async () => {
+    const SHIELD_OF_NIGHT = 0x0148d3b0;
+    const { ids, episodes } = await played([[T0, { ...NEW_HERO, weapons: [DAGGER, SHIELD_OF_NIGHT] }]]);
+    expect((await episodes((await ids())[0]))[0].told.slice(-2)).toEqual(["Weapon: Dagger", "Shield: Shield of Night"]);
+  });
+
   it("makes a New Game+ another partie, without what it kept", async () => {
     const end = { ...NEW_HERO, playtimeSec: 80 * HOUR, regions: LONG_REGIONS, deaths: 100, flags: [GRACE, MARGIT, GODRICK, RENNALA], weapons: [DAGGER] };
     const { ids, episodes, game, io } = await played([
@@ -715,7 +721,7 @@ describe("timeline", () => {
       const { ids, episodes } = await played([[T0, hero], [T0 + DAY, { ...hero, playtimeSec: 42 * HOUR, level: 12 }]], PAST);
       const [id] = await ids();
       const told = await episodes(id);
-      expect(told.map((e) => bosses(e.ids))).toEqual([[GODRICK, MARGIT], [RENNALA], [], []]);
+      expect(told.map((e) => bosses(e.ids))).toEqual([[MARGIT, GODRICK], [RENNALA], [], []]);
       expect(told.map((e) => e.endRealMs / 1000 - T0)).toEqual([-20 * DAY + HOUR, -10 * DAY, 0, DAY]);
       // How long these sessions were is not known, nor what else was done in them.
       expect(told.map((e) => e.playtimeEndSec)).toEqual([undefined, undefined, undefined, 42 * HOUR]);

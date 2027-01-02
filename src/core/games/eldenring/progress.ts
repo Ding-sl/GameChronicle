@@ -8,7 +8,7 @@ import type { ProgressItem } from "../../types";
 import { areaOfRegion, localName } from "./names";
 import { chainOf, lastOf, type CharacterState, type Partie, type PartiePoint } from "./parties";
 import type { SlotState } from "./saveFile";
-import { BOSSES } from "./tables/bosses";
+import { BOSSES, type BossRow } from "./tables/bosses";
 import { GRACES } from "./tables/graces";
 import { ITEMS } from "./tables/items";
 
@@ -23,6 +23,7 @@ const KIND_LABELS: Record<ItemKind, string> = {
   greatRune: "Great Rune",
   key: "Key item",
 };
+const BOSS_BY_FLAG = new Map(BOSSES.map((boss) => [boss[0], boss]));
 /** What a New Game+ takes back or not: each on its own. */
 const KINDS_TAKEN_BACK = ["boss-", "grace-", "area-"];
 
@@ -48,12 +49,21 @@ const slug = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, "
 
 const inPlace = (name: string, place: string, language: Language) => (name === place ? "" : `, in ${localName(place, language)}`);
 
-function bossItems(isBeaten: (flag: number) => boolean, language: Language): ProgressItem[] {
-  return BOSSES.filter(([flag]) => isBeaten(flag)).map(([flag, name, place, count]) => ({
-    id: `boss-${flag}`,
-    text: `Defeated ${localName(name, language)}${count ? ` (${count} at once)` : ""}${inPlace(name, place, language)}`,
-  }));
-}
+const bossItem = ([flag, name, place, count]: BossRow, language: Language): ProgressItem => ({
+  id: `boss-${flag}`,
+  text: `Defeated ${localName(name, language)}${count ? ` (${count} at once)` : ""}${inPlace(name, place, language)}`,
+});
+
+/** In the order of the table: the save does not say when each was beaten. */
+const beatenBosses = (flags: ReadonlySet<number>, language: Language): ProgressItem[] =>
+  BOSSES.filter(([flag]) => flags.has(flag)).map((boss) => bossItem(boss, language));
+
+/** In the order they were beaten in, which is that of `flags`. */
+const datedBosses = (flags: number[], language: Language): ProgressItem[] =>
+  flags.flatMap((flag) => {
+    const boss = BOSS_BY_FLAG.get(flag);
+    return boss ? [bossItem(boss, language)] : [];
+  });
 
 /** Areas in the order they were first entered: the one thing the save puts in order. */
 function areaItems(regions: readonly number[], language: Language): ProgressItem[] {
@@ -83,7 +93,7 @@ function heldItems(held: SlotState["items"], language: Language): ProgressItem[]
 }
 
 const factsOf = ({ flags, regions, items }: SlotState, language: Language): ProgressItem[] => [
-  ...bossItems((flag) => flags.has(flag), language),
+  ...beatenBosses(flags, language),
   ...areaItems(regions, language),
   ...graceItems(flags, language),
   ...heldItems(items, language),
@@ -155,7 +165,7 @@ export function progressByPoint({ states, before, cycle, isFinished }: Partie, p
   return new Map(
     points.map(({ info, from, bosses, isRest }): [string, ProgressItem[]] => {
       const items = from ? itemsOf(from) : [];
-      if (bosses) return [info.file, [...items, ...bossItems((flag) => bosses.includes(flag), language)]];
+      if (bosses) return [info.file, [...items, ...datedBosses(bosses, language)]];
       return [info.file, from && isRest ? [restOfList(from), ...items] : items];
     }),
   );

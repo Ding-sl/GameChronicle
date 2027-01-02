@@ -114,8 +114,7 @@ and exports. Before 1.0.0, a minor version may break it.
 the pull request, with a module to copy. Two rules matter most:
 
 - A module reads the player's own files and never includes any of the game's: no texts, no
-  images, no data tables. A list of proper names is accepted when the game's files cannot be
-  read ([the rule](docs/adding-a-game.md#before-you-start)).
+  images, no data tables.
 - **A pull request that adds a game does not change the core of the app.** If your game
   needs it to, open a separate pull request for that part first. What counts as the core is
   [in the guide](docs/adding-a-game.md#send-the-pull-request).

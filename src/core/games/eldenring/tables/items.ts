@@ -293,7 +293,6 @@ export const ITEMS = {
     [0x01485e80, "Poisoned Hand"],
     [0x01488590, "Madding Hand"],
     [0x0148aca0, "Golem Fist"],
-    [0x0148d3b0, "Shield of Night"],
     [0x014fb180, "Hookclaws"],
     [0x014fd890, "Venomous Fang"],
     [0x014fffa0, "Bloodhound Claws"],
@@ -409,6 +408,7 @@ export const ITEMS = {
     [0x04156130, "Red Bear's Claw"],
   ],
   shield: [
+    [0x0148d3b0, "Shield of Night"],
     [0x01c9c380, "Buckler"],
     [0x01c9ea90, "Perfumer's Shield"],
     [0x01ca11a0, "Man-Serpent's Shield"],

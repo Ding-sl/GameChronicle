@@ -24,8 +24,7 @@ an existing game's module.
 
 - personal data: saves, character names, access keys, file paths holding a user name, what
   someone has installed or how they play;
-- content taken from a game: texts, images, data tables (a list of proper names is
-  accepted when the game's files cannot be read: `docs/adding-a-game.md`);
+- content taken from a game: texts, images, data tables;
 - anything that writes to a game's folder;
 - a game's module importing from `src/ui`, `src/io`, Tauri or Node, instead of
   going through the `Io` interface;
