@@ -198,6 +198,7 @@ mod tests {
             ("starfield", "Brynja_0A1B2C3D/Save3_0A1B2C3D_4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
             ("starfield", "Brynja_0A1B2C3D/Autosave1_0A1B2C3DM4272796E6A61_000340_20261201100000_3_0_4.sfs".into()),
             ("elden-ring", "sl2/1790000000-0a1b2c3d4e5f6071.sl2".into()),
+            ("elden-ring", "co2/1790000000-0a1b2c3d4e5f6071.co2".into()),
             ("elden-ring", "err/1790000000-0a1b2c3d4e5f6071.err".into()),
             ("baldurs-gate-3", "0a1b2c3d-0a1b-0a1b-0a1b-0a1b2c3d4e5f/QuickSave_7_1790000000_120.lsv".into()),
             ("baldurs-gate-3", "0a1b2c3d-0a1b-0a1b-0a1b-0a1b2c3d4e5f/QuickSave_7_1790000000.unknown.lsv".into()),
