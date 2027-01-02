@@ -11,7 +11,8 @@ export const GAME_POLL_MS = 15_000;
 export const AFTER_EXIT_MS = 20_000;
 
 export interface GameWatch {
-  games: { id: string; processNames: string[] }[];
+  /** The games to watch, asked at each check: a change of the list forgets nothing of those still in it. */
+  games(): { id: string; processNames: string[] }[];
   isProcessRunning(names: string[]): Promise<boolean>;
   /** Called after each check. */
   onChecked?(running: ReadonlySet<string>): void;
@@ -34,7 +35,8 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
   const check = async (): Promise<ReadonlySet<string>> => {
     const found = new Set<string>();
     const unknown = new Set<string>();
-    for (const { id, processNames } of games) {
+    const watched = games();
+    for (const { id, processNames } of watched) {
       try {
         if (await isProcessRunning(processNames)) found.add(id);
       } catch (error) {
@@ -44,8 +46,9 @@ export function watchGames({ games, isProcessRunning, onChecked, onClosed }: Gam
       }
     }
     if (!isWatching) return unknown;
-    for (const gameId of found) cancelExit(gameId);
-    for (const gameId of closedGames(running, found)) waitForExit(gameId);
+    const isWatched = (gameId: string) => watched.some(({ id }) => id === gameId);
+    for (const gameId of [...exits.keys()].filter((id) => found.has(id) || !isWatched(id))) cancelExit(gameId);
+    for (const gameId of closedGames(running, found).filter(isWatched)) waitForExit(gameId);
     running = found;
     onChecked?.(running);
     return unknown;

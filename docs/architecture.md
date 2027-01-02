@@ -53,9 +53,10 @@ interface (`src/core/io.ts`).
    (`cancel_claude`) or the request to the server dropped (`cancel_server_chat`), the snapshot is written back, and `UpdateCancelled` is thrown.
 
 The update runs on "Mettre à jour", and when a chronicle opens and when the game closes while
-the chronicle is open (`watchGames` checks the module's `processNames` every 15 s, then waits
-`AFTER_EXIT_MS`, so that the backup no longer takes the last save for one being written; a game
-started again meanwhile is not updated). The
+the chronicle is open (`watchGames` checks the `processNames` of the enabled games every 15 s, then
+waits `AFTER_EXIT_MS`, so that the backup no longer takes the last save for one being written; a game
+started again meanwhile is not updated; one watch for the whole app, which changes of the settings do
+not start again). The
 last two only write for a game whose automatic update is on (`autoUpdateGames` in the
 config, `isAutoUpdated` in `src/core/activation.ts`, off by default); for the others
 they only copy the saves (`isBackupOnly`), without a notification or a Stop button, and the

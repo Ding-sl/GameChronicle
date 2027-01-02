@@ -15,6 +15,8 @@ export interface ChronicleHandle {
   gameId: string;
   characterId: string;
   update: () => void;
+  /** Its game has closed: continues the chronicle, or only copies the saves. */
+  gameClosed: () => void;
   /** Stops its update under way, if any; the chronicle is restored. */
   stop: () => void;
 }
@@ -93,6 +95,8 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
   const [running, setRunning] = useState<BackgroundRun | null>(null);
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [isStopping, setIsStopping] = useState(false);
+  /** The enabled games that are running, as of the last check. */
+  const [runningGames, setRunningGames] = useState<ReadonlySet<string>>(new Set());
   const controller = useRef<AbortController | null>(null);
   const latest = useRef({ io, games, autoUpdateGames, writer, writingLanguage, startNotice });
   useEffect(() => {
@@ -109,18 +113,24 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     });
   }, []);
 
-  // A game that closes: asked even when its chronicle is on screen, which may be left during
-  // the wait; `run` leaves the party to that screen if it is still there.
+  // One watch for as long as the app runs: started again at each change of the settings, it would
+  // forget the game that has just closed. Asked even when the chronicle is on screen, which may be
+  // left meanwhile; `run` leaves the party to that screen if it is still there.
   useEffect(() => {
     const isProcessRunning = io?.isProcessRunning;
-    const watched = games.flatMap(({ id, processNames }) => (processNames?.length ? [{ id, processNames }] : []));
-    if (!isProcessRunning || watched.length === 0) return;
+    if (!isProcessRunning) return;
     return watchGames({
-      games: watched,
+      games: () =>
+        latest.current.games.flatMap(({ id, processNames }) => (processNames?.length ? [{ id, processNames }] : [])),
       isProcessRunning,
-      onClosed: (gameId) => enqueue({ gameId, isAsked: false, isClosed: true }),
+      onChecked: (found) =>
+        setRunningGames((current) => (current.size === found.size && [...found].every((id) => current.has(id)) ? current : found)),
+      onClosed: (gameId) => {
+        if (chronicle.current?.gameId === gameId) chronicle.current.gameClosed();
+        enqueue({ gameId, isAsked: false, isClosed: true });
+      },
     });
-  }, [io, games, enqueue]);
+  }, [io, chronicle, enqueue]);
 
   const run = useCallback(async ({ gameId, isAsked, isClosed }: Request) => {
     const { io, games, autoUpdateGames, writer, writingLanguage, startNotice } = latest.current;
@@ -211,5 +221,5 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
 
   const dismiss = useCallback(() => setStatus(null), []);
 
-  return { running, status, isStopping, updateLastPlayed, stop, dismiss };
+  return { running, runningGames, status, isStopping, updateLastPlayed, stop, dismiss };
 }
