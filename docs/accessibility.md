@@ -50,7 +50,8 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
   and the reason is a live region of the dialog, as the page behind is out of reach. While it has the
   focus, a button that waits is greyed by its colours and not by its opacity, which would take the focus
   ring below 3:1. Once an update has stopped, "Arrêter" goes away: the focus goes to the chronicle's title,
-  or to "Fermer" in the bar of the app's own updates.
+  or to "Fermer" in the bar of the app's own updates. There, it goes back to "Arrêter" if another update
+  starts, and to the title of the screen once the bar is closed.
 - **Reading order**: the sidebar (search, "Sommaire", "Quêtes en cours") comes right
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents
