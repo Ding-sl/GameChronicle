@@ -161,6 +161,91 @@ describe("nameQuests", () => {
       expect(await nameQuests(active, await open(io))).toEqual([LOST_GOAT]);
     });
 
+    const interfaceArchive = `${data}\\Skyrim - Interface.bsa`;
+    const inArchive = (texts: Uint8Array) => bsa("strings", "fjell_french.strings", texts);
+    const english = stringsFile([[1, "Lost Goat"], [2, "Find the goat"], [3, "Bring it back"]]);
+    const inEnglish = { ...LOST_GOAT, name: "Lost Goat", objectives: ["Find the goat", "Bring it back"] };
+    const questAnd = (string: unknown) => [
+      { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue" },
+      { form_id: "00000802|Fjell.esp", type: "QUST NNAM", index: 10, string },
+      { form_id: "00000802|Fjell.esp", type: "QUST NNAM", index: 20, string: "Ramène-la" },
+    ];
+    const translation = JSON.stringify(questAnd("Trouve la chèvre"));
+    it.each<[string, string, Uint8Array | string, Uint8Array | string, Partial<typeof LOST_GOAT> | null, string?]>([
+      ["a loose table that lacked a text", `${data}\\Strings\\Fjell_french.strings`, stringsFile([[1, "La chèvre perdue"], [3, "Ramène-la"]]), table, { objectives: ["Ramène-la"] }],
+      ["an archive with its list cut short", interfaceArchive, inArchive(table).subarray(0, 70), inArchive(table), null, "Skyrim - Interface.bsa"],
+      ["an archive, the texts of another one used meanwhile", interfaceArchive, new Uint8Array(200), inArchive(table), inEnglish, "Skyrim - Interface.bsa"],
+      ["a translation cut short", DSD, translation.slice(0, -5), translation, inEnglish, "fr.json"],
+      ["a translation that is no list", DSD, "{}", translation, inEnglish, "fr.json"],
+      ["a translation with a malformed entry", DSD, JSON.stringify(questAnd(10)), translation, { objectives: ["Find the goat", "Ramène-la"] }, "fr.json"],
+      ["a translation with an objective without its number", DSD, translation.replace('"index":10,', ""), translation, { objectives: ["Find the goat", "Ramène-la"] }, "fr.json"],
+      ["a translation with an entry without its text", DSD, JSON.stringify(questAnd(null)), translation, { objectives: ["Find the goat", "Ramène-la"] }, "fr.json"],
+      ["a translation with an entry of no record", DSD, translation.replace('"form_id":"00000802|Fjell.esp",', ""), translation, { name: "Lost Goat" }, "fr.json"],
+    ])("follows the repair of %s, and reads nothing again until then", async (what, path, damaged, repaired, meanwhile, warned) => {
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [path]: typeof damaged === "string" ? new TextEncoder().encode(damaged) : damaged });
+      if (!what.includes("list cut")) io.files.set(`${data}\\Fjell.bsa`, inArchive(english));
+      const quests = async () => {
+        const names = await open(io);
+        const found = await nameQuests(active, names);
+        await nameQuests(await readQuestStates(questSave()), names);
+        await names.save();
+        return found;
+      };
+      const warnings: Warning[] = [];
+      const expected = meanwhile ? [{ ...LOST_GOAT, ...meanwhile }] : [];
+      expect(await withWarnings((w) => warnings.push(w), quests)).toEqual(expected);
+      expect(warnings.map((w) => w.subject)).toEqual(warned ? [warned] : []);
+
+      if (meanwhile) {
+        const readBytes = vi.spyOn(io, "readBytes");
+        expect(await quests()).toEqual(expected);
+        expect(readBytes.mock.calls.map(([read]) => read).filter((read) => read.startsWith(data))).toEqual([]);
+        // A name added to the cache meanwhile does not make it forget the damaged file.
+        const names = await open(io);
+        expect(await names.name({ plugin: "Fjell.esp", objectId: 0x999 })).toBeNull();
+        await names.save();
+      }
+
+      io.files.set(path, typeof repaired === "string" ? new TextEncoder().encode(repaired) : repaired);
+      expect(await quests()).toEqual([LOST_GOAT]);
+    });
+
+    it("asks again for the names of a translation out of reach for a moment", async () => {
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Fjell.bsa`]: inArchive(english), [DSD]: translation });
+      const { readText } = io;
+      const quests = async () => {
+        const names = await open(io);
+        const found = await nameQuests(active, names);
+        await nameQuests(await readQuestStates(questSave()), names);
+        await names.save();
+        return found;
+      };
+      io.readText = async (path) => (path === DSD ? null : readText(path));
+      expect(await quests()).toEqual([]);
+      io.readText = readText;
+      expect(await quests()).toEqual([LOST_GOAT]);
+    });
+
+    it("still names the quests when the folder of the loose texts cannot be listed", async () => {
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Fjell.bsa`]: inArchive(table) });
+      const { listDir } = io;
+      io.listDir = async (path) => {
+        if (path === `${data}\\Strings`) throw new Error("Access denied");
+        return listDir(path);
+      };
+      const warnings: Warning[] = [];
+      expect(await withWarnings((w) => warnings.push(w), async () => nameQuests(active, await open(io)))).toEqual([LOST_GOAT]);
+      expect(warnings.map((w) => w.message)).toEqual(["Folder of the loose texts not listed"]);
+    });
+
+    it("says nothing of a text a translation leaves as it is", async () => {
+      const warnings: Warning[] = [];
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Fjell.bsa`]: inArchive(english), [DSD]: JSON.stringify(questAnd("")) });
+      const quests = await withWarnings((w) => warnings.push(w), async () => nameQuests(active, await open(io)));
+      expect(quests).toEqual([{ ...LOST_GOAT, objectives: ["Find the goat", "Ramène-la"] }]);
+      expect(warnings).toEqual([]);
+    });
+
     it("passes over the entries of a translation it does not understand", async () => {
       const understood = { form_id: "00000802|Fjell.esp", type: "QUST FULL", string: "La chèvre perdue", index: null };
       const told = async (...entries: unknown[]) => {

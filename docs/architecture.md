@@ -268,7 +268,7 @@ and the diagnostics show it. `message` must hold nothing personal.
 | `…\<gameId>\<characterId>\chronicle.json` | `episodes[id] = { title, summary, sourceHash, generatedAt, language, model, promptVersion, correction?, deaths? }` (`correction`: the player's `{ title, summary }`; `deaths`: ids of those it was written with), `status` (same `language` and `deaths`), `chapters[number]` (same fields as an episode), `history[id]` = up to 5 earlier texts of the episode, newest first |
 | `…\<gameId>\<characterId>\notes.json` | `{ [episodeId]: text }`, never written by the update |
 | `…\.window-state.json` | window size, position, maximized state (window-state plugin) |
-| `…\cache\skyrim-se-names.json` | resolved NPC, place and quest names, objective texts; rebuilt when the game's plugins change ([skyrim.md](skyrim.md#data-folder-and-cache)) |
+| `…\cache\skyrim-se-names.json` | resolved NPC, place and quest names, objective texts; rebuilt when the game's plugins, archives or translations change ([skyrim.md](skyrim.md#data-folder-and-cache)) |
 | `…\cache\skyrim-se-journals-<characterId>.json` | raw quest states per save read, never invalidated ([skyrim.md](skyrim.md#cache)) |
 | `…\cache\skyrim-se-deaths-<characterId>.json` | dead actors per save read, never invalidated ([skyrim.md](skyrim.md#deaths)) |
 | `…\cache\control-resonant-facts.json` | CONTROL Resonant fact names by key, harvested from the game's level bundles; rebuilt when its archives change ([control-resonant.md](control-resonant.md#world-facts)) |

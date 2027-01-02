@@ -39,17 +39,20 @@ export interface BsaDirectory {
 export function bsaDirectorySize(header: Uint8Array): number {
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
   const version = view.getUint32(4, true);
+  const flags = view.getUint32(12, true);
   const folders = view.getUint32(16, true);
   const files = view.getUint32(20, true);
-  const folderNames = view.getUint32(24, true);
-  const fileNames = view.getUint32(28, true);
+  const folderNames = flags & ARCHIVE_DIR_NAMES ? folders + view.getUint32(24, true) : 0;
+  const fileNames = flags & ARCHIVE_FILE_NAMES ? view.getUint32(28, true) : 0;
   const folderRecord = version === BSA_SSE_VERSION ? 24 : 16;
-  return BSA_HEADER_SIZE + folders * folderRecord + folders + folderNames + files * 16 + fileNames;
+  return BSA_HEADER_SIZE + folders * folderRecord + folderNames + files * 16 + fileNames;
 }
 
 export function parseBsaDirectory(bytes: Uint8Array): BsaDirectory {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (decodeText(bytes.subarray(0, 3)) !== "BSA") throw new Error("invalid BSA archive");
+  // A file missing from a list cut short is not one the archive does without.
+  if (bytes.length < bsaDirectorySize(bytes)) throw new Error("BSA archive cut short");
   const version = view.getUint32(4, true);
   const flags = view.getUint32(12, true);
   const folders = view.getUint32(16, true);
@@ -74,6 +77,7 @@ export function parseBsaDirectory(bytes: Uint8Array): BsaDirectory {
   if (!(flags & ARCHIVE_FILE_NAMES)) return { version, flags, entries };
   for (const record of records) {
     const end = bytes.indexOf(0, p);
+    if (end < 0) throw new Error("BSA archive cut short");
     const path = `${record.folder}\\${decodeText(bytes.subarray(p, end))}`.toLowerCase();
     p = end + 1;
     entries.set(path, {
@@ -93,6 +97,7 @@ export async function readBsaFile(io: Io, archive: string, path: string): Promis
   const entry = directory.entries.get(path.toLowerCase());
   if (!entry) return null;
   let data = await io.readBytes(archive, entry.size, entry.offset);
+  if (data.length < entry.size) throw new Error("BSA archive cut short");
   if (directory.flags & ARCHIVE_EMBED_NAMES) data = data.subarray(1 + data[0]);
   if (!entry.isCompressed) return data;
   const size = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true);
