@@ -1,6 +1,6 @@
 import { isSameQuestState } from "./journal";
 import { mayComeBack, type DismissedThread } from "./threads";
-import type { EpisodeSource } from "./timeline";
+import { episodePlaytimeSec, type EpisodeSource } from "./timeline";
 import type { Language } from "./language";
 import type { CharacterSummary, Death, DialogueEntry, ProgressItem, Quest } from "./types";
 
@@ -228,10 +228,8 @@ function describeEpisode(ep: EpisodeSource): string {
       : ep.levelStart === undefined || ep.levelStart === ep.levelEnd
         ? `, level ${ep.levelEnd}`
         : `, level ${ep.levelStart} → ${ep.levelEnd}`;
-  const playtime =
-    ep.playtimeStartSec === undefined || ep.playtimeEndSec === undefined
-      ? ""
-      : `, about ${formatPlaytime(ep.playtimeEndSec - ep.playtimeStartSec)} of play`;
+  const playtimeSec = episodePlaytimeSec(ep);
+  const playtime = playtimeSec === undefined ? "" : `, about ${formatPlaytime(playtimeSec)} of play`;
   return [
     `Episode ${ep.number}, played on ${date}${playtime}${levels}.`,
     ep.locations.length > 0

@@ -17,6 +17,8 @@ What changes for players, version by version. The numbers follow
   saved, with links to the episodes. It is closed at first, below "To do". Crimson Desert and Star
   Wars Galactic Racer do not have it: their saves give nothing to show there.
 - A duration just under an hour no longer shows as "60 min".
+- When your saves do not tell how long an episode lasted, the recap is no longer given a duration that may
+  be wrong. Texts already written stay as they are.
 - While a game's files cannot be read, for instance once it is uninstalled, a session too short to
   be told no longer shows as an episode. The later episodes keep their numbers, and the summaries of
   the chapters are not written again for nothing.
