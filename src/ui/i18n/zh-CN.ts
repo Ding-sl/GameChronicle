@@ -405,6 +405,7 @@ export const zhCN: Messages = {
     title: "撰写服务",
     help: "负责撰写各集。更改不会重写已有的集数：如需重写，请使用“全部重新生成”。",
     label: "服务",
+    waitToChange: "正在使用当前服务进行更新：请等待更新完成后再更改。",
     names: {
       claude: "Claude（通过 Claude Code）",
       lmstudio: "LM Studio（本地模型）",

@@ -106,6 +106,8 @@ export default function App() {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [isBusy, setIsBusy] = useState(false);
+  /** The settings are being saved: an update started now would go on with the former ones. */
+  const [isSaving, setIsSaving] = useState(false);
   const [scan, setScan] = useState<HubScan | null>(null);
   /** An import replaces data, or a clean-up removes copies: nothing else may write or read them. */
   const [held, setHeld] = useState<HeldBy | null>(null);
@@ -230,7 +232,7 @@ export default function App() {
     writingLanguage,
     chronicle: chronicleHandle,
     openGame: screen.kind === "game" && screen.characterId ? screen.key : null,
-    isBlocked: isBusy || isHeld || isQuitting,
+    isBlocked: isBusy || isHeld || isSaving || isQuitting,
     startNotice,
   });
   /** An update is under way, on the chronicle's screen or on the app's own. */
@@ -353,10 +355,15 @@ export default function App() {
 
   /** Paths may have changed: rebuild the game modules; the current screen finds its game by id. */
   const saveSettings = async (next: AppConfig) => {
-    await saveConfig(io, next);
-    const nextGames = createGames(io, next, resolveLanguages(next, systemLanguages()).uiLanguage);
-    setContext({ io, config: next, games: nextGames });
-    closeOverlay();
+    setIsSaving(true);
+    try {
+      await saveConfig(io, next);
+      const nextGames = createGames(io, next, resolveLanguages(next, systemLanguages()).uiLanguage);
+      setContext({ io, config: next, games: nextGames });
+      closeOverlay();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   /** A module of its own for the clean-up, whose names are in the language its chronicles are read in. */
@@ -522,7 +529,7 @@ export default function App() {
                 isGameRunning={background.runningGames.has(game.id)}
                 onBusyChange={setIsBusy}
                 // Nor does it copy saves while copies go to the recycle bin.
-                otherUpdate={background.running?.game.name ?? (isHeld ? game.name : null)}
+                otherUpdate={background.running?.game.name ?? (isHeld || isSaving ? game.name : null)}
                 onProgress={setScreenProgress}
                 onOpenGameSettings={(from) => openOverlay({ kind: "game-settings", game }, from)}
                 onOpenDiagnostics={(from) => openOverlay({ kind: "diagnostics" }, from)}

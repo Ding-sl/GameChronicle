@@ -421,6 +421,7 @@ export const ptBR: Messages = {
     help:
       "O que escreve os episódios. Uma mudança não reescreve os episódios existentes: use “Regenerar tudo” para isso.",
     label: "Serviço",
+    waitToChange: "Há uma atualização em andamento com o serviço atual: espere ela terminar para mudá-lo.",
     names: {
       claude: "Claude (com o Claude Code)",
       lmstudio: "LM Studio (modelo local)",

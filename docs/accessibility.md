@@ -212,7 +212,9 @@ Done:
   reached with Tab clear of both bars (WCAG 2.4.11). Checked by
   `npm run smoke -- quickaccess` and `npm run smoke -- gamesettings`. In a game's settings, Save
   waits during an update, and Cancel too during an import or a clean-up: they stay focusable
-  (`aria-disabled`), with the reason as their description.
+  (`aria-disabled`), with the reason as their description. In the app's settings, Save waits during an
+  update when the writing service was changed, and so does the button that agrees to send texts outside
+  the PC.
 - Search in the app settings: the same field as the chronicle's (label, scope as
   description, Ctrl+F, Escape, count announced once typing pauses). Settings and
   sections left out are `hidden`, never unmounted, so their values stay; the quick

@@ -424,6 +424,7 @@ export const fr = {
     help:
       "Ce qui rédige les épisodes. Un changement ne réécrit pas les épisodes existants : utilise « Tout régénérer » pour cela.",
     label: "Service",
+    waitToChange: "Une mise à jour est en cours avec le service actuel : attends qu'elle se termine pour en changer.",
     names: {
       claude: "Claude (avec Claude Code)",
       lmstudio: "LM Studio (modèle local)",
