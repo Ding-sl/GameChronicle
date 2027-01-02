@@ -1879,6 +1879,12 @@ button.link[aria-disabled="true"] {
   cursor: default;
 }
 
+@media (forced-colors: active) {
+  button.link[aria-disabled="true"] {
+    color: GrayText;
+  }
+}
+
 /* Reached from a task link: show where the focus landed. */
 .collapsible:focus-visible {
   outline-offset: 4px;
