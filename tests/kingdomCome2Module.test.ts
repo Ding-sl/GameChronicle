@@ -471,6 +471,13 @@ describe("Kingdom Come: Deliverance II", () => {
 
     it("leaves out that of a branch given up, where the same encounter was met again later", async () => {
       const onTheRoad = "valley/eventPlaces/herald";
+      expect(
+        await toldInOneSession(
+          { played: met },
+          { played: { [TALK]: { seq1: 100 }, [onTheRoad]: { seq1: 250 }, [ENCOUNTER]: { seq1: 400 } } },
+          { played: { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } } },
+        ),
+      ).toEqual([`${TALK}/seq1`, `${ENCOUNTER}/seq1`, `${SMITH}/seq1`]);
       const shared = { [TALK]: { seq1: 100 }, [SMITH]: { seq1: 300 } };
       const keys = await toldInOneSession(
         { played: { ...shared, [ENCOUNTER]: { seq1: 200, seq2: 310 }, "lastStand/pray": { seq1: 305 } } },
