@@ -617,6 +617,25 @@ describe("Mortal Shell II module", () => {
       expect(episodes.map((e) => [e.isUnreadable, episodePlaytimeSec(e)])).toEqual([[true, undefined]]);
     });
 
+    it("leaves a New Game+ begun twice waiting while the first copy of the second time cannot be read", async () => {
+      const again = (hours: number, sec: number) => ({ ...NEW_GAME_PLUS, savedAtSec: SECOND.savedAtSec + hours * HOUR, playtimeSec: SECOND.playtimeSec + sec });
+      const givenUp = { ...NEW_GAME_PLUS, savedAtSec: FIRST.savedAtSec + HOUR, playtimeSec: FIRST.playtimeSec + 600 };
+      const locked = again(1, 360);
+      const { io, game } = setup({ "WorldState_0.sav": again(5, 2 * HOUR), "WorldState_Backup_0_0.sav": givenUp });
+      const lockedCopy = `${BACKUP}\\slot-0-ng1\\${locked.savedAtSec}-WorldState_0.sav`;
+      for (const save of [FIRST, SECOND]) io.files.set(copyOf(save), saveFile(save));
+      io.files.set(lockedCopy, saveFile(locked));
+      const waiting = async () => buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable ?? false);
+      const readBytes = io.readBytes;
+      io.readBytes = async (path, ...range) => {
+        if (path === lockedCopy) throw new Error("locked");
+        return readBytes(path, ...range);
+      };
+      expect(await waiting()).toEqual([true, true, true]);
+      io.readBytes = readBytes;
+      expect(await waiting()).toEqual([false, false, false]);
+    });
+
     it("leaves it waiting too when that copy is not the last one, which the player gave up", async () => {
       const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
       const older = { ...SECOND, savedAtSec: SECOND.savedAtSec - 120, deaths: 4 };
