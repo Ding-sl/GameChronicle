@@ -15,6 +15,8 @@ const IN_PROGRESS = /_Progress$/;
 /** Dates of the endings, one property for each; 0 for one that was not reached. */
 const ENDING = /^EndingTimeStamp_(.+)$/;
 const DOCUMENT = /^Ach_Album_Unlock_Item_/;
+const MAIN_QUEST = /^Quest_Epic_/;
+const HOUR_MS = 60 * 60 * 1000;
 
 export type QuestState = "active" | "completed" | "ended";
 
@@ -38,7 +40,8 @@ export interface RunState {
   camps: string[];
   /** Camp of the last rest. */
   lastCamp?: string;
-  ending?: { id: string; atMs: number };
+  /** `localMs`: the local time the save gives, read as if it were UTC. See `endedAtMs`. */
+  ending?: { id: string; localMs: number };
 }
 
 export interface StellarBladeSave {
@@ -54,10 +57,19 @@ export interface StellarBladeSave {
   before?: RunState;
 }
 
-/** The game writes some dates in local time: `ms` is one, read as if it were UTC. */
-function localToUtcMs(ms: number): number {
-  const d = new Date(ms);
-  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime();
+/**
+ * When a run reached its ending. The save gives the local time without its time zone, and the PC may
+ * have changed zone since: an episode would change with it. The last main quest, dated in UTC, is
+ * completed shortly before the ending: it is placed in the hour that follows, at the minute of the
+ * local time, since time zones differ by whole hours but for a few.
+ */
+export function endedAtMs({ ending, quests }: RunState): number | undefined {
+  if (!ending) return undefined;
+  const settled = quests.filter((q) => q.state !== "active" && q.updatedAtMs > 0);
+  const main = settled.filter((q) => MAIN_QUEST.test(q.id));
+  const last = Math.max(0, ...(main.length > 0 ? main : settled).map((q) => q.updatedAtMs));
+  if (last === 0) return ending.localMs;
+  return last + ((((ending.localMs - last) % HOUR_MS) + HOUR_MS) % HOUR_MS);
 }
 
 /** The structures of a list; one that is something else is an error, not one less. */
@@ -168,9 +180,9 @@ function endingOf(dates: [string, GvasValue][]): RunState["ending"] {
   const reached = dates.flatMap(([name, at]) => {
     const id = ENDING.exec(name)?.[1];
     if (!id || ticksOf(at, name) === 0n) return [];
-    return [{ id, atMs: localToUtcMs(ticksToMs(ticksOf(at, name))) }];
+    return [{ id, localMs: ticksToMs(ticksOf(at, name)) }];
   });
-  return reached.sort((a, b) => b.atMs - a.atMs)[0];
+  return reached.sort((a, b) => b.localMs - a.localMs)[0];
 }
 
 function lastCampOf(player: GvasProps): string | undefined {
@@ -198,7 +210,7 @@ export function withoutCarried(state: RunState, before: RunState | undefined): R
   if (!before) return state;
   const scenes = new Set(before.scenes);
   const milestones = new Set(before.milestones);
-  const isSameEnding = state.ending?.id === before.ending?.id && state.ending?.atMs === before.ending?.atMs;
+  const isSameEnding = state.ending?.id === before.ending?.id && state.ending?.localMs === before.ending?.localMs;
   return {
     ...state,
     scenes: state.scenes.filter((scene) => !scenes.has(scene)),

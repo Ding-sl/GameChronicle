@@ -117,7 +117,8 @@ The save dates its quests and keeps its scenes and its achievements in order, so
 before the oldest save known is not one prologue: `pastSessions.ts` cuts it into sessions.
 
 1. The quests completed or lost and the ending are sorted by date. Three hours without any start another
-   session.
+   session. The save gives the ending in local time without its time zone, and the PC may have another
+   one since: the ending is placed in the hour after the last main quest, dated in UTC, at the same minute.
 2. Each completed quest is found in the list of scenes, by the scene that ends it for the main quests and by its
    name in the scenes for the others, and in the achievements by `Complete_Quest_<quest>`.
 3. Each session takes both lists up to the last of its quests. What comes between two sessions goes to

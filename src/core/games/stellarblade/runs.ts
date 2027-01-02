@@ -6,7 +6,7 @@
 import { canonicalChain, MIN_EPISODE_PLAYTIME_SEC, SESSION_BREAK_MS, splitSessions } from "../../timeline";
 import type { SaveInfo } from "../../types";
 import { pastSessions } from "./pastSessions";
-import { withoutCarried, type RunState, type StellarBladeSave } from "./saveFile";
+import { endedAtMs, withoutCarried, type RunState, type StellarBladeSave } from "./saveFile";
 
 /** A state of a run, real or worked out. */
 export interface RunPoint {
@@ -133,7 +133,7 @@ function hasMore(end: RunState, last: RunState): boolean {
 
 /** How a run ended, from the New Game+ that followed: after its last save, when some are known. */
 function endPoint(id: string, state: RunState, clock: number, last?: RunPoint["info"]): RunPoint {
-  const endedMs = Math.max(last?.realTimeMs ?? 0, state.ending?.atMs ?? 0, ...state.quests.map((q) => q.updatedAtMs));
+  const endedMs = Math.max(last?.realTimeMs ?? 0, endedAtMs(state) ?? 0, ...state.quests.map((q) => q.updatedAtMs));
   // Of the session of the last save, what is known of its playtime stays true.
   const isSameSession = last !== undefined && endedMs - last.realTimeMs <= SESSION_BREAK_MS;
   const time = isSameSession ? { playtimeSec: last.playtimeSec, gameClockSec: last.gameClockSec } : { gameClockSec: clock };

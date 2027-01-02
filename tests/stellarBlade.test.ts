@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createStellarBladeModule } from "../src/core/games/stellarblade";
 import { pastSessions } from "../src/core/games/stellarblade/pastSessions";
-import { readSave, type RunState } from "../src/core/games/stellarblade/saveFile";
+import { endedAtMs, readSave, type RunState } from "../src/core/games/stellarblade/saveFile";
 import { readSceneAsset } from "../src/core/games/stellarblade/sceneAsset";
 import { loadScenes } from "../src/core/games/stellarblade/scenes";
 import { formatTranscript } from "../src/core/prompts";
@@ -161,7 +161,7 @@ describe("Stellar Blade save", () => {
   });
 
   it("takes off what a New Game+ kept of the run before", () => {
-    const ending = { id: "SaveLily", atMs: at(26) };
+    const ending = { id: "SaveLily", localMs: at(26) };
     const before: RunState = { ...SECOND_DAY, ending };
     const state = runState({
       scenes: [...SECOND_DAY.scenes, "TS_Landing_Leave"],
@@ -196,7 +196,7 @@ describe("Stellar Blade save", () => {
   });
 
   it("refuses a save whose ending before a New Game+ cannot be read", () => {
-    const ended = { ...SECOND_DAY, ending: { id: "SaveLily", atMs: at(26) } };
+    const ended = { ...SECOND_DAY, ending: { id: "SaveLily", localMs: at(26) } };
     const again = saveFile({ savedAtMs: at(30), startedAtMs: at(29), playtimeSec: 13_000, cycle: 1, state: ended, before: ended });
     expect(() => readSave(withUnread(again, "EndingTimeStamp_SaveLily"))).toThrow("EndingTimeStamp_SaveLily");
   });
@@ -319,13 +319,22 @@ describe("Stellar Blade sessions before the oldest save", () => {
 
 describe("Stellar Blade sessions with an ending or a quest lost", () => {
   it("tells them in the session they happened in", () => {
-    const ending = { id: "SaveLily", atMs: at(26) };
+    const ending = { id: "SaveLily", localMs: at(25.75) };
     const lost = { ...quest("Quest_Sub_018", at(25.5)), state: "ended" as const };
     const state = runState({ ...SECOND_DAY, quests: [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), lost], ending });
     const [first, second, ...others] = pastSessions(state, at(100));
     expect(others).toEqual([]);
     expect([first.state.ending, first.state.quests.length]).toEqual([undefined, 1]);
-    expect([second.endMs, second.state.ending, second.state.quests[2]]).toEqual([at(26), ending, lost]);
+    expect([second.endMs, second.state.ending, second.state.quests[2]]).toEqual([at(25.75), ending, lost]);
+  });
+
+  it("dates the ending the same in every time zone, after the last main quest", () => {
+    const quests = [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), quest("Quest_Sub_018", at(25.9))];
+    for (const offset of [-11, -5, 0, 9, 14]) {
+      expect(endedAtMs(runState({ quests, ending: { id: "SaveLily", localMs: at(25.75 + offset) } }))).toBe(at(25.75));
+    }
+    // Half an hour off: not the right time, but the same one wherever the save is read.
+    expect(endedAtMs(runState({ quests, ending: { id: "SaveLily", localMs: at(25.75 + 5.5) } }))).toBe(at(25.25));
   });
 });
 
@@ -566,7 +575,13 @@ describe("Stellar Blade module", () => {
   });
 
   describe("New Game+", () => {
-    const END = runState({ ...SECOND_DAY, scenes: [...SECOND_DAY.scenes, "Subtitle_Quest_Sub_018_01"], ending: { id: "SaveLily", atMs: at(27) } });
+    const END = runState({
+      ...SECOND_DAY,
+      quests: [...SECOND_DAY.quests, quest("Quest_Epic_13", at(26.5))],
+      scenes: [...SECOND_DAY.scenes, "Subtitle_Quest_Sub_018_01"],
+      // Written far from UTC.
+      ending: { id: "SaveLily", localMs: at(27 + 9) },
+    });
     const AGAIN: SaveFixture = {
       savedAtMs: at(28.5),
       startedAtMs: at(28),

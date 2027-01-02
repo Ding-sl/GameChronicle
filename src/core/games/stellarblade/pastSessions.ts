@@ -3,7 +3,7 @@
  * quest, and lists the scenes and the achievements in the order they came. See
  * docs/stellar-blade.md#sessions-before-the-first-copy.
  */
-import type { RunState, SavedQuest } from "./saveFile";
+import { endedAtMs, type RunState, type SavedQuest } from "./saveFile";
 
 /** Two dates further apart than this belong to two sessions. */
 const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
@@ -98,11 +98,12 @@ interface DatedSession {
 }
 
 /** Cut where hours went by without a quest finished, or lost, nor an ending. */
-function datedSessions({ quests, ending }: RunState): DatedSession[] {
-  const dated: { atMs: number; quest?: SavedQuest }[] = quests
+function datedSessions(state: RunState): DatedSession[] {
+  const dated: { atMs: number; quest?: SavedQuest }[] = state.quests
     .filter((q) => q.state !== "active" && q.updatedAtMs > 0 && TOLD_QUEST.test(q.id))
     .map((quest) => ({ atMs: quest.updatedAtMs, quest }));
-  if (ending) dated.push({ atMs: ending.atMs });
+  const endedMs = endedAtMs(state);
+  if (endedMs !== undefined) dated.push({ atMs: endedMs });
   const sessions: DatedSession[] = [];
   for (const { atMs, quest } of dated.sort((a, b) => a.atMs - b.atMs)) {
     let session = lastOf(sessions);
@@ -128,6 +129,7 @@ export function pastSessions(state: RunState, savedAtMs: number): PastSession[] 
         .map((quest) => ({ positions: positionsOf(quest.id), session }))
         .filter(({ positions }) => positions.length > 0),
     );
+  const endedMs = endedAtMs(state) ?? Number.POSITIVE_INFINITY;
   const scenesReached = reachedBySession(anchorsIn((quest) => scenePositions(quest, state.scenes)), sessions.length);
   const milestonesReached = reachedBySession(
     anchorsIn((quest) => state.milestones.flatMap((m, i) => (m === `Complete_Quest_${quest}` ? [i] : []))),
@@ -141,7 +143,7 @@ export function pastSessions(state: RunState, savedAtMs: number): PastSession[] 
       scenes: state.scenes.slice(0, scenesReached[i]),
       milestones: state.milestones.slice(0, milestonesReached[i]),
       camps: [],
-      ...(state.ending && state.ending.atMs <= endMs ? { ending: state.ending } : {}),
+      ...(endedMs <= endMs ? { ending: state.ending } : {}),
     },
   }));
 }
