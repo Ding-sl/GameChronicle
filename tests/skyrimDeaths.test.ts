@@ -3,7 +3,7 @@ import { nameDeaths, readDeadActors, withoutKinds, type RawDeath } from "../src/
 import { createSkyrimModule } from "../src/core/games/skyrim/index";
 import { GameNames } from "../src/core/games/skyrim/names";
 import { withWarnings, type Warning } from "../src/core/warnings";
-import { changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
+import { bsa, changeForm, FLAG_LOCALIZED, filesIo, hold, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const ACTOR = 1;
 const MOVED = 0x2;
@@ -185,6 +185,33 @@ describe("nameDeaths", () => {
     expect(warnings.map((w) => w.subject)).toEqual(["Skyrim_english.strings"]);
     io.files.set(strings, table);
     expect(await told()).toEqual(["Torvald"]);
+    vi.restoreAllMocks();
+  });
+});
+
+describe("names of victims read while an archive is out of reach", () => {
+  it("decides again which ones are their own", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const interfaceArchive = `${data}\\Skyrim - Interface.bsa`;
+    const inArchive = (...names: string[]) =>
+      bsa("strings", "fjell_english.strings", stringsFile(names.map((name, i): [number, string] => [i + 1, name])));
+    const io = filesIo({
+      [`${data}\\Skyrim.esm`]: skyrim(),
+      [`${data}\\Fjell.esp`]: plugin(["Skyrim.esm"], FLAG_LOCALIZED, [1, 2, 3].flatMap((n) => record("NPC_", 0x01000300 + n, sub("FULL", u32(n))))),
+      [interfaceArchive]: inArchive("Torvald", "Bandit", "Bandit"),
+      [`${data}\\Fjell.bsa`]: inArchive("Villager", "Villager", "Robber"),
+    });
+    const told = async () => {
+      const names = (await GameNames.open(io, { dataDir: data, language: "english" }))!;
+      const found = [];
+      for (const objectId of [0x301, 0x302, 0x303]) found.push(await names.properName({ plugin: "Fjell.esp", objectId }));
+      await names.save();
+      return found;
+    };
+    const release = hold(io, interfaceArchive);
+    expect(await told()).toEqual([null, null, "Robber"]);
+    release();
+    expect(await told()).toEqual(["Torvald", null, null]);
     vi.restoreAllMocks();
   });
 });

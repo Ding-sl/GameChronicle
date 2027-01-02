@@ -5,7 +5,7 @@ import { formatJournal, formatQuestChanges } from "../src/core/prompts";
 import { buildEpisodes } from "../src/core/timeline";
 import type { Quest } from "../src/core/types";
 import { withWarnings, type Warning } from "../src/core/warnings";
-import { bsa, changeForm, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
+import { bsa, changeForm, FLAG_LOCALIZED, filesIo, hold, plugin, record, save, stringsFile, sub, u16, u32, zstr } from "./skyrimFixtures";
 
 const QUEST = 8;
 const CHANGED = 0x2 | 0x80000000 | 0x20000000; // flags, stages, objectives
@@ -210,6 +210,25 @@ describe("nameQuests", () => {
       expect(await quests()).toEqual([LOST_GOAT]);
     });
 
+    it("uses the texts of another archive only while that of the interface is out of reach", async () => {
+      // The last objective is missing there.
+      const partial = stringsFile([[1, "Lost Goat"], [2, "Find the goat"]]);
+      const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [interfaceArchive]: inArchive(table), [`${data}\\Fjell.bsa`]: inArchive(partial) });
+      const quests = async () => {
+        const names = await open(io);
+        const found = await nameQuests(active, names);
+        await nameQuests(await readQuestStates(questSave()), names);
+        await names.save();
+        return found;
+      };
+      const release = hold(io, interfaceArchive);
+      const warnings: Warning[] = [];
+      expect(await withWarnings((w) => warnings.push(w), quests)).toEqual([{ ...inEnglish, objectives: ["Find the goat"] }]);
+      expect(warnings.map((w) => w.subject)).toEqual(["Skyrim - Interface.bsa"]);
+      release();
+      expect(await quests()).toEqual([LOST_GOAT]);
+    });
+
     it("asks again for the names of a translation out of reach for a moment", async () => {
       const io = gameIo({ [`${data}\\Fjell.esp`]: mod, [`${data}\\Fjell.bsa`]: inArchive(english), [DSD]: translation });
       const { readText } = io;
@@ -254,7 +273,10 @@ describe("nameQuests", () => {
         const quests = await withWarnings((w) => warnings.push(w), () => nameQuests(active, names));
         return { names: quests.map((q) => q.name), warned: warnings.map((w) => w.subject) };
       };
-      expect(await told({ form_id: 802, type: "QUST FULL", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: ["fr.json"] });
+      for (const form_id of [802, "", "00000802", "00000802|", "|Fjell.esp", "goat|Fjell.esp", "00000802|Fjell.esp|goat"]) {
+        const entry = { form_id, type: "QUST FULL", string: "?" };
+        expect(await told(entry), String(form_id)).toEqual({ names: ["La chèvre perdue"], warned: ["fr.json"] });
+      }
       // Of a kind that is never read: nothing is missing.
       expect(await told(null, "?", 5, { form_id: 802, type: "INFO NAM1", string: "?" })).toEqual({ names: ["La chèvre perdue"], warned: [] });
     });

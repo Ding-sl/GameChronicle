@@ -164,6 +164,11 @@ keyed by plugin and object id (and by EditorID for place names). The cache is dr
 and the archives of `Data`, the loose tables of texts (name, size, date), the dates of the DSD folders or the
 language change; a miss reads the plugins it needs (Skyrim.esm is about 240 MB) once.
 
+A name or text that could not be read is not kept, and is looked for again the next time. So is one of
+`<plugin>.bsa` read while `Skyrim - Interface.bsa` cannot be opened, held by another program for instance: the
+one that comes first may say otherwise. A damaged archive reads the same until it changes, and the cache is
+then dropped anyway.
+
 A DSD file repaired in place leaves the date of its folder alone, and going through all of them each time
 could take long: only those that could not be read whole are noted in the cache, with their size and date,
 and looked at each time. The cache is dropped once one of them has changed.

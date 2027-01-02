@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DialogueEntry } from "../src/core/types";
 import { parsePlugin, readRecord } from "../src/core/games/bethesda/plugin";
 import { parseStrings } from "../src/core/games/bethesda/strings";
@@ -6,7 +6,7 @@ import { readBsaFile } from "../src/core/games/skyrim/bsa";
 import { decodeLz4Block, decodeLz4Frame } from "../src/core/games/skyrim/compression";
 import { GameNames, refIdToForm, resolveDialogueNames } from "../src/core/games/skyrim/names";
 import { parseSaveTables } from "../src/core/games/skyrim/saveFile";
-import { bsa, compressed, FLAG_LOCALIZED, filesIo, plugin, record, save, stringsFile, sub, text, u32, zstr } from "./skyrimFixtures";
+import { bsa, compressed, FLAG_LOCALIZED, filesIo, hold, plugin, record, save, stringsFile, sub, text, u32, zstr } from "./skyrimFixtures";
 
 describe("LZ4", () => {
   it("decodes literals and overlapping matches in a block", () => {
@@ -144,6 +144,27 @@ describe("GameNames.placeNames", () => {
     reads = 0;
     await others!.placeNames(["FjellWorld"]);
     expect(reads).toBe(0);
+  });
+
+  it("names a place from another archive only while that of the interface is out of reach", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const io = setup();
+    const interfaceArchive = `${data}\\Skyrim - Interface.bsa`;
+    const inArchive = (name: string) => bsa("strings", "fjell_french.strings", stringsFile([[1, name]]));
+    io.files.set(`${data}\\Fjell.esp`, plugin(["Skyrim.esm"], FLAG_LOCALIZED, record("WRLD", 0x01000901, [...sub("EDID", zstr("FjellWorld")), ...sub("FULL", u32(1))])));
+    io.files.set(interfaceArchive, inArchive("Le Fjell"));
+    io.files.set(`${data}\\Fjell.bsa`, inArchive("The Fell"));
+    const place = async () => {
+      const names = (await GameNames.open(io, sources))!;
+      const found = await names.placeNames(["FjellWorld", "Nowhere"]);
+      await names.save();
+      return [...found];
+    };
+    const release = hold(io, interfaceArchive);
+    expect(await place()).toEqual([["FjellWorld", "The Fell"], ["Nowhere", null]]);
+    release();
+    expect(await place()).toEqual([["FjellWorld", "Le Fjell"], ["Nowhere", null]]);
+    vi.restoreAllMocks();
   });
 
   it("answers from its cache without scanning the plugins again", async () => {
