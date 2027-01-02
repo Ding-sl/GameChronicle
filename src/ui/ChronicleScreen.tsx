@@ -46,7 +46,6 @@ import { TodoSection } from "./TodoSection";
 import type { NoticeTarget, UpdateNotice } from "./updateNotice";
 import type { ChronicleHandle, ProgressStatus } from "./useBackgroundUpdates";
 import { useDismissedThreads } from "./useDismissedThreads";
-import { useGameExit } from "./useGameExit";
 import { useTodos, type EpisodeChoice, type TodoControls } from "./useTodos";
 
 /**
@@ -84,6 +83,8 @@ interface Props {
   writingLanguage: Language;
   /** Texts are written on opening and when the game closes; otherwise only the saves are copied then. */
   isAutoUpdate: boolean;
+  /** The game is running, as of the last check. */
+  isGameRunning: boolean;
   /** Lets the app lock navigation while an update runs or waits. */
   onBusyChange: (isBusy: boolean) => void;
   /** The game an update of the app's own is writing, if any: this screen's updates wait for it. */
@@ -94,7 +95,7 @@ interface Props {
   onOpenGameSettings: (from: HTMLElement) => void;
   /** Opens the diagnostics; `from` gets the focus back. */
   onOpenDiagnostics: (from: HTMLElement) => void;
-  /** Lets the app ask this screen to update or stop (notification area icon, quitting). */
+  /** Lets the app ask this screen to update or stop (notification area icon, game closed, quitting). */
   onHandle: (handle: ChronicleHandle | null) => void;
   /** The Windows notification of an update. */
   startNotice: (target: NoticeTarget) => UpdateNotice;
@@ -115,6 +116,7 @@ export function ChronicleScreen({
   writer,
   writingLanguage,
   isAutoUpdate,
+  isGameRunning,
   onBusyChange,
   otherUpdate,
   onProgress,
@@ -321,14 +323,6 @@ export function ChronicleScreen({
     [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed, showError],
   );
 
-  // The game closing while the chronicle is open: write its last session right away, or
-  // only copy its saves when the chronicle is written on demand.
-  const isGameRunning = useGameExit(
-    io,
-    game.processNames,
-    () => void runUpdate(false, isAutoUpdate ? "auto" : "copy"),
-  );
-
   const stop = useCallback(() => {
     stopCount.current++;
     setPending(null);
@@ -340,9 +334,18 @@ export function ChronicleScreen({
   }, [t]);
 
   useEffect(() => {
-    onHandle({ gameId: game.id, characterId, update: () => void runUpdate(false), stop });
+    onHandle({
+      gameId: game.id,
+      characterId,
+      update: () => void runUpdate(false),
+      // Its last session is written right away, or its saves only copied when it is written on demand.
+      // Queued rather than run from here: the app's own update may have started since the last render.
+      gameClosed: () => setPending((current) => mergePending(current, false, isAutoUpdate ? "auto" : "copy")),
+      isBusy: () => controller.current !== null,
+      stop,
+    });
     return () => onHandle(null);
-  }, [game.id, characterId, runUpdate, stop, onHandle]);
+  }, [game.id, characterId, isAutoUpdate, runUpdate, stop, onHandle]);
 
   // The app's own update, or the copy, is over: the one that waited runs now.
   useEffect(() => {

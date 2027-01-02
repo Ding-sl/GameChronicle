@@ -229,6 +229,7 @@ export default function App() {
     writer,
     writingLanguage,
     chronicle: chronicleHandle,
+    openGame: screen.kind === "game" && screen.characterId ? screen.key : null,
     isBlocked: isBusy || isHeld || isQuitting,
     startNotice,
   });
@@ -518,6 +519,7 @@ export default function App() {
                 writer={writer}
                 writingLanguage={writingLanguage}
                 isAutoUpdate={isAutoUpdated(config, game.id)}
+                isGameRunning={background.runningGames.has(game.id)}
                 onBusyChange={setIsBusy}
                 // Nor does it copy saves while copies go to the recycle bin.
                 otherUpdate={background.running?.game.name ?? (isHeld ? game.name : null)}
