@@ -17,6 +17,9 @@ const ENDING = /^EndingTimeStamp_(.+)$/;
 const DOCUMENT = /^Ach_Album_Unlock_Item_/;
 const MAIN_QUEST = /^Quest_Epic_/;
 const HOUR_MS = 60 * 60 * 1000;
+/** The time zones go from UTC-12 to UTC+14. */
+const MAX_BEHIND_UTC_MS = 12 * HOUR_MS;
+const MAX_AHEAD_OF_UTC_MS = 14 * HOUR_MS;
 
 export type QuestState = "active" | "completed" | "ended";
 
@@ -59,17 +62,17 @@ export interface StellarBladeSave {
 
 /**
  * When a run reached its ending. The save gives the local time without its time zone, and the PC may
- * have changed zone since: an episode would change with it. The last main quest, dated in UTC, is
- * completed shortly before the ending: it is placed in the hour that follows, at the minute of the
- * local time, since time zones differ by whole hours but for a few.
+ * have changed zone since: an episode would change with it. So it is worked out from the save alone,
+ * as the earliest time it may be: after the last main quest before it, dated in UTC, and no further
+ * from the local time than a time zone goes, at the same minute, since most of them differ by whole
+ * hours. That is the right time when the ending comes less than an hour after the quest.
  */
 export function endedAtMs({ ending, quests }: RunState): number | undefined {
   if (!ending) return undefined;
-  const settled = quests.filter((q) => q.state !== "active" && q.updatedAtMs > 0);
-  const main = settled.filter((q) => MAIN_QUEST.test(q.id));
-  const last = Math.max(0, ...(main.length > 0 ? main : settled).map((q) => q.updatedAtMs));
-  if (last === 0) return ending.localMs;
-  return last + ((((ending.localMs - last) % HOUR_MS) + HOUR_MS) % HOUR_MS);
+  const { localMs } = ending;
+  const before = quests.filter((q) => MAIN_QUEST.test(q.id) && q.state !== "active" && q.updatedAtMs <= localMs + MAX_BEHIND_UTC_MS);
+  const earliest = Math.max(localMs - MAX_AHEAD_OF_UTC_MS, ...before.map((q) => q.updatedAtMs));
+  return earliest + ((localMs - earliest + MAX_AHEAD_OF_UTC_MS) % HOUR_MS);
 }
 
 /** The structures of a list; one that is something else is an error, not one less. */

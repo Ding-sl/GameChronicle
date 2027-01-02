@@ -319,7 +319,7 @@ describe("Stellar Blade sessions before the oldest save", () => {
 
 describe("Stellar Blade sessions with an ending or a quest lost", () => {
   it("tells them in the session they happened in", () => {
-    const ending = { id: "SaveLily", localMs: at(25.75) };
+    const ending = { id: "SaveLily", localMs: at(25.75 + 9) };
     const lost = { ...quest("Quest_Sub_018", at(25.5)), state: "ended" as const };
     const state = runState({ ...SECOND_DAY, quests: [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), lost], ending });
     const [first, second, ...others] = pastSessions(state, at(100));
@@ -328,13 +328,30 @@ describe("Stellar Blade sessions with an ending or a quest lost", () => {
     expect([second.endMs, second.state.ending, second.state.quests[2]]).toEqual([at(25.75), ending, lost]);
   });
 
-  it("dates the ending the same in every time zone, after the last main quest", () => {
+  describe("date of the ending", () => {
     const quests = [...FIRST_DAY.quests, quest("Quest_Epic_02", at(25)), quest("Quest_Sub_018", at(25.9))];
-    for (const offset of [-11, -5, 0, 9, 14]) {
-      expect(endedAtMs(runState({ quests, ending: { id: "SaveLily", localMs: at(25.75 + offset) } }))).toBe(at(25.75));
-    }
-    // Half an hour off: not the right time, but the same one wherever the save is read.
-    expect(endedAtMs(runState({ quests, ending: { id: "SaveLily", localMs: at(25.75 + 5.5) } }))).toBe(at(25.25));
+    /** The date worked out, in hours, for an ending the PC dated in a time zone so far from UTC. */
+    const dated = (endedAt: number, offset: number, state = quests) =>
+      (endedAtMs(runState({ quests: state, ending: { id: "SaveLily", localMs: at(endedAt + offset) } }))! - at(0)) / (at(1) - at(0));
+
+    it("is the same in every time zone, in the hour after the last main quest", () => {
+      for (const offset of [-12, -5, 0, 9, 14]) expect(dated(25.75, offset)).toBe(25.75);
+      // Half an hour off: not the right time, but the same one wherever the save is read.
+      expect(dated(25.75, 5.5)).toBe(25.25);
+    });
+
+    it("leaves it in its own session when it comes a day later, or when the quest was done again since", () => {
+      for (const offset of [-5, 0, 2, 9]) {
+        const nextDay = dated(48.75, offset);
+        expect(nextDay).toBeGreaterThan(25 + 3);
+        expect(nextDay).toBeLessThanOrEqual(48.75);
+        expect(dated(25.75, offset, [...quests, quest("Quest_Epic_13", at(70))])).toBe(25.75);
+      }
+    });
+
+    it("needs no quest with a date", () => {
+      for (const offset of [-5, 0, 9]) expect(Math.abs(dated(25.75, offset, []) - 25.75)).toBeLessThan(24);
+    });
   });
 });
 
@@ -618,6 +635,15 @@ describe("Stellar Blade module", () => {
       expect(episodes.map((e) => e.endRealMs)).toEqual([at(1), at(25.5), at(27)]);
       expect(formatTranscript(episodes[2].entries)).toBe("Unknown voice\n  Meow?");
       expect((await told(RUN))[2]).toEqual(['Finished the story, with the ending "A New Day"']);
+    });
+
+    it("tells in an episode of its own an ending reached the day after the last save", async () => {
+      const ended = { ...END, ending: { id: "SaveLily", localMs: at(50.5 + 2) } };
+      const again = { ...AGAIN, savedAtMs: at(52), startedAtMs: at(51), before: ended, state: { ...AGAIN.state, ending: ended.ending } };
+      const { io, game, told } = setup({ [LIVE]: again, [OLD]: { ...SAVE_2, savedAtMs: at(26.9) } });
+      const episodes = buildEpisodes(await game.loadCharacter(io, RUN, "en"));
+      expect(episodes.map((e) => e.id)).toEqual([fileOf(RUN, at(1)), fileOf(RUN, at(26.9)), expect.stringMatching(/-end$/)]);
+      expect((await told(RUN)).map((items) => items.includes('Finished the story, with the ending "A New Day"'))).toEqual([false, false, true]);
     });
 
     it("leaves out what the player gave up by loading an older save before it", async () => {

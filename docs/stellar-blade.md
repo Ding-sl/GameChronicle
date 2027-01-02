@@ -118,7 +118,8 @@ before the oldest save known is not one prologue: `pastSessions.ts` cuts it into
 
 1. The quests completed or lost and the ending are sorted by date. Three hours without any start another
    session. The save gives the ending in local time without its time zone, and the PC may have another
-   one since: the ending is placed in the hour after the last main quest, dated in UTC, at the same minute.
+   one since. It is placed at the earliest time the save allows: after the last main quest before
+   it, dated in UTC, no more than 14 hours before the local time, and at the same minute.
 2. Each completed quest is found in the list of scenes, by the scene that ends it for the main quests and by its
    name in the scenes for the others, and in the achievements by `Complete_Quest_<quest>`.
 3. Each session takes both lists up to the last of its quests. What comes between two sessions goes to
@@ -163,6 +164,9 @@ A session without any of these dates leaves no trace: it is told with the next o
 ## Known gaps
 
 - What the player wears and carries is not told.
+- The ending is dated too early when it comes more than an hour after the last main quest, by less than
+  a day, and by less than an hour in the few time zones that do not differ from UTC by whole hours.
+  Its session may then be told with the one before.
 - No count of the player's deaths was found in the save.
 - A scene stopped before its end is told up to its end.
 - A few speakers have no name in the game's texts: their lines are given to an unknown voice.
