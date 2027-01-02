@@ -9,8 +9,8 @@ import { sharedLines, type History } from "./history";
 import type { LoggedDialogue, LoggedLine, PartyMember, Roll, SavedQuest, SaveStory, SaveSummary } from "./saveFile";
 import type { GameTexts } from "./texts";
 
-/** Origin of a character the player made. */
-const CUSTOM_ORIGIN = "Generic";
+/** Origins no companion has: a character the player made, and the Dark Urge. */
+const HERO_ORIGINS = ["generic", "darkurge"];
 /** Quests of an origin character played as the hero; the game fills them in for the others too. */
 const HERO_QUEST = /^ORI_Avatar_([^_]+)/;
 /** What the game writes for a journal entry that is never shown. */
@@ -79,9 +79,18 @@ export interface GameFiles {
   texts: GameTexts;
 }
 
-/** The character the player made, or the first of the party, whom they play. */
-export const heroOf = ({ party }: SaveSummary): PartyMember | undefined =>
-  party.find((member) => member.origin === CUSTOM_ORIGIN) ?? party[0];
+/** "Lae'zel" and "Laezel", "ShadowHeart" and "Shadowheart". */
+const plainName = (name: string) => name.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+/**
+ * Whom the player plays: the character they made or the Dark Urge, else the origin character the
+ * save names as its leader, else the first of the party, where the order says little. A name the
+ * game translates is not looked for: the facts of an episode must not change with the language.
+ */
+export const heroOf = ({ party, hero }: SaveSummary): PartyMember | undefined =>
+  party.find(({ origin }) => HERO_ORIGINS.includes(plainName(origin))) ??
+  party.find(({ origin }) => origin !== "" && plainName(origin) === plainName(hero)) ??
+  party[0];
 
 function cleaned(text: string, hero: string): string {
   return text.replace(ACTION, "($1)").replace(/<br\s*\/?>/g, " ").replace(TAG, "").replace(HERO_NAME, hero).replace(PARAMETER, "…").replace(/\s+/g, " ").trim();
@@ -270,8 +279,7 @@ function journal({ quests }: SaveStory, hero: PartyMember | undefined, data: Gam
   });
 }
 
-/** "ShadowHeart" in the quests, "Shadowheart" in the party. */
-const isSameOrigin = (origin: string, hero: PartyMember | undefined) => hero?.origin.toLowerCase() === origin.toLowerCase();
+const isSameOrigin = (origin: string, hero: PartyMember | undefined) => hero !== undefined && plainName(hero.origin) === plainName(origin);
 
 /** The title, which some steps change. */
 const titleIdOf = ({ saved, quest }: { saved: SavedQuest; quest: GameQuest }): string =>

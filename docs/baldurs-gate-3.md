@@ -45,8 +45,10 @@ A save is a [package](#packages) whose files are [resources](#resources), but fo
 - **Time played**: the game's own clock (`CurrentGameTime`, in seconds) starts over now and then,
   mostly after an update, and the names the game gives to saves follow it. `TotalDurationTimer` only
   goes forward, so it is the one that orders the saves and that the app shows.
-- **Hero**: the party's character of the origin `Generic`, whom the player made, else the
-  first one. Creatures summoned and guests are in the party too, without a class.
+- **Hero**: the party's character of the origin `Generic`, whom the player made, or `DarkUrge`, as
+  no companion has them; else the one whose origin is the name in `LeaderName`; else the first one,
+  although the hero may be anywhere in the list. Creatures summoned and guests are in the party
+  too, without a class.
 
 ### Conversations
 
@@ -258,6 +260,8 @@ among tens of thousands, and nothing there says which enemies matter.
   `SaveInfo.json`: the readers take all that, and this was only tried on files made for the tests. The
   same goes for Honour mode. A version not known is refused, with a warning.
 - Early access is not supported.
+- No save of a playthrough as the Dark Urge, or as an origin character, was tried. An origin
+  character whose name the game translates is only recognised when they are the first of the party.
 - The companions' approval, inspiration and the state of the romances are not read; the
   conversations tell of them.
 - Fights, deaths of other characters, companions who die or leave: not told.
