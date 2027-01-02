@@ -11,6 +11,7 @@ import {
   type ImportPlan,
 } from "../core/transfer";
 import type { GameModule } from "../core/types";
+import { ConfirmActions } from "./ConfirmActions";
 import { errorText, type Messages } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { Modal } from "./Modal";
@@ -95,7 +96,7 @@ export function GameDataTransfer({ io, game, busyReason, onImporting }: Props) {
     });
 
   const confirmImport = () => {
-    if (!pending) return;
+    if (!pending || busyReason !== null) return;
     const { data } = pending;
     setPending(null);
     void run(async () => {
@@ -162,10 +163,12 @@ export function GameDataTransfer({ io, game, busyReason, onImporting }: Props) {
                 <p className="muted">{t.transfer.safetyNote}</p>
               </>
             )}
-            <div className="actions">
-              <button onClick={confirmImport} disabled={busyReason !== null}>{t.transfer.confirm}</button>
-              <button className="ghost" onClick={() => setPending(null)}>{t.common.cancel}</button>
-            </div>
+            <ConfirmActions
+              label={t.transfer.confirm}
+              busyReason={busyReason}
+              onConfirm={confirmImport}
+              onCancel={() => setPending(null)}
+            />
           </>
         )}
       </Modal>

@@ -45,7 +45,9 @@ contrast mode and with reduced motion. Target: WCAG 2.2 level AA, AAA where chea
 - **A button that works in place keeps focus** while it runs: `aria-disabled`, never
   `disabled` ("Lancer le diagnostic", "Tester la connexion", "Nettoyer les copies", the import and
   export of a game's data). So do "Enregistrer" and "Annuler" in a game's settings while an import
-  or a clean-up runs: a line above them gives the reason and describes both buttons.
+  or a clean-up runs: a line above them gives the reason and describes both buttons. The dialogs that
+  confirm an import or a clean-up do the same (`ConfirmActions.tsx`): an update may start while one is open,
+  and the reason is a live region of the dialog, as the page behind is out of reach.
 - **Reading order**: the sidebar (search, "Sommaire", "Quêtes en cours") comes right
   after the header in the DOM, before "Statut", so keyboard, screen reader and
   narrow-window order are the same; the search is a `role="search"` region, the contents

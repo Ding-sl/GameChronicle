@@ -4,6 +4,7 @@ import type { Io } from "../core/io";
 import type { Language } from "../core/language";
 import { backupFiles, totalBytes } from "../core/removal";
 import type { GameModule } from "../core/types";
+import { ConfirmActions } from "./ConfirmActions";
 import { errorText, formatSize } from "./i18n";
 import { useI18n } from "./i18n/context";
 import { Modal } from "./Modal";
@@ -117,10 +118,14 @@ export function BackupSpace({ io, game, createGame, writingLanguage, busyReason,
               <p className="muted">{t.backups.recycleBin}</p>
               {plan.isIncomplete && <p className="muted">{t.backups.someUnchecked}</p>}
             </div>
-            <div className="actions">
-              <button className="danger" onClick={confirm} disabled={isBusy}>{t.backups.confirm}</button>
-              <button ref={cancel} className="ghost" onClick={() => setPlan(null)}>{t.common.cancel}</button>
-            </div>
+            <ConfirmActions
+              label={t.backups.confirm}
+              isDanger
+              busyReason={busyReason}
+              onConfirm={confirm}
+              onCancel={() => setPlan(null)}
+              cancel={cancel}
+            />
           </>
         )}
       </Modal>
