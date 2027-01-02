@@ -22,9 +22,10 @@ const LAUNCHER_EXE = "SWGR.exe";
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 const PROFILE_FILE = /^GriffinSave\.\d+\.sav$/i;
-const RUN_FILE = /^GriffinRun\.\d+\.\d+\.sav$/i;
 /** Backed-up profile: `<save time in seconds>-GriffinSave.<n>.sav`. */
 const BACKUP_PROFILE = /^(\d+)-(GriffinSave\.\d+\.sav)$/i;
+/** The run in progress beside the profile: earlier versions copied it, and nothing reads it. */
+const BACKUP_RUN = /^\d+-GriffinRun\.\d+\.\d+\.sav$/i;
 /**
  * The profile records no playtime: each step of progress (a conversation, an event
  * started, a run ended) counts as this much in-game clock, so that one step is enough for
@@ -129,8 +130,6 @@ interface FoundSave {
   /** `griffin_<save time in seconds>`. */
   id: string;
   profilePath: string;
-  /** The run in progress beside it, when there is one (copied, not read). */
-  runPath?: string;
   realTimeMs: number;
 }
 
@@ -176,22 +175,17 @@ export function createGalacticRacerModule(
     return found;
   }
 
-  /** The newest profile of each folder, with its files. */
-  async function liveSaves(io: Io): Promise<(FoundSave & { profile: DirEntry; run?: DirEntry })[]> {
+  /** The newest profile of each folder. */
+  async function liveSaves(io: Io): Promise<(FoundSave & { profile: DirEntry })[]> {
     const saves = [];
     for (const { dir, entries } of await profileDirs(io)) {
-      const newest = (pattern: RegExp) =>
-        entries.filter((e) => !e.isDir && pattern.test(e.name)).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-      const profile = newest(PROFILE_FILE);
-      const run = newest(RUN_FILE);
+      const profile = entries.filter((e) => !e.isDir && PROFILE_FILE.test(e.name)).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
       if (!profile) continue;
       saves.push({
         id: saveId(Math.floor(profile.mtimeMs / 1000)),
         profilePath: joinPath(dir, profile.name),
-        runPath: run && joinPath(dir, run.name),
         realTimeMs: profile.mtimeMs,
         profile,
-        run,
       });
     }
     return saves;
@@ -301,17 +295,12 @@ export function createGalacticRacerModule(
       const now = Date.now();
       let copied = 0;
       let skipped = 0;
-      for (const { id, profile, run, profilePath, runPath } of await liveSaves(io)) {
-        const copyName = (file: DirEntry) => `${id.replace(/^griffin_/, "")}-${file.name}`;
-        const copyRun = async () => !run || !runPath || (await copySave(io, runPath, joinPath(backupDir, copyName(run)), run));
-        // The profile last: a state counts as backed up once its profile is there, whole.
-        const isCopied = existing.get(copyName(profile)) === profile.size;
-        const isSettled = now - Math.max(profile.mtimeMs, run?.mtimeMs ?? 0) > SETTLE_MS;
-        const isMade =
-          !isCopied && isSettled && (await copyRun()) && (await copySave(io, profilePath, joinPath(backupDir, copyName(profile)), profile));
-        const files = run ? 2 : 1;
-        if (isMade) copied += files;
-        else skipped += files;
+      for (const { id, profile, profilePath } of await liveSaves(io)) {
+        const copyName = `${id.replace(/^griffin_/, "")}-${profile.name}`;
+        const isCopied = existing.get(copyName) === profile.size;
+        const isSettled = now - profile.mtimeMs > SETTLE_MS;
+        if (!isCopied && isSettled && (await copySave(io, profilePath, joinPath(backupDir, copyName), profile))) copied++;
+        else skipped++;
       }
       return { copied, skipped, backupDir };
     },
@@ -353,6 +342,11 @@ export function createGalacticRacerModule(
       const texts = await gameTexts(io, language);
       for (const { save, profile } of read) progress.set(save.id, progressItems(profile, texts));
       return progress;
+    },
+
+    async unneededCopies(io) {
+      const runs = (await listDirSafe(io, backupDir)).filter((e) => !e.isDir && BACKUP_RUN.test(e.name));
+      return { files: runs.map((e) => joinPath(backupDir, e.name)), liveSavesDir: settings.saveDir };
     },
   };
 }

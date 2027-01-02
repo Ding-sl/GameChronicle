@@ -5,7 +5,7 @@ import { loadGameData, namesByTag, plainText } from "../src/core/games/mortalshe
 import { readPackage } from "../src/core/games/mortalshell2/package";
 import { readSave } from "../src/core/games/mortalshell2/saveFile";
 import { formatTranscript } from "../src/core/prompts";
-import { buildEpisodes } from "../src/core/timeline";
+import { buildEpisodes, episodePlaytimeSec } from "../src/core/timeline";
 import {
   dialogueAsset,
   gameFiles,
@@ -354,6 +354,8 @@ describe("Mortal Shell II module", () => {
     const data = await game.loadCharacter(io, "slot-0-ng1", "en");
     expect(data.saves[0].playtimeSec).toBe(4.5 * HOUR);
     expect(buildEpisodes(data)[0].entries).toHaveLength(2);
+    // The counter also has the hours of the runs before.
+    expect(episodePlaytimeSec(buildEpisodes(data)[0])).toBeUndefined();
     const file = fileOf(NEW_GAME_PLUS, "slot-0-ng1");
     const items = (await game.readProgress!(io, "slot-0-ng1", [file], "en")).get(file)!;
     expect(items.map((i) => i.id)).toContain("start-unknown");
@@ -496,6 +498,9 @@ describe("Mortal Shell II module", () => {
       io.files.set(copyOf(FIRST), saveFile(FIRST).subarray(0, 300));
       const data = await game.loadCharacter(io, "slot-0", "en");
       expect(data.saves.map((s) => s.file)).toEqual([FIRST, SECOND, THIRD].map((s) => fileOf(s)));
+      // Its hours are estimated: neither its episode nor the next one has a known duration.
+      expect(data.saves.map((s) => s.isPlaytimeEstimated)).toEqual([true, undefined, undefined]);
+      expect(buildEpisodes(data).map(episodePlaytimeSec)).toEqual([undefined, undefined]);
       expect(buildEpisodes(data).map((e) => [e.id, e.isUnreadable])).toEqual([
         [fileOf(FIRST), true],
         [fileOf(SECOND), true],
@@ -527,7 +532,8 @@ describe("Mortal Shell II module", () => {
         if (path === copyOf(SECOND)) throw new Error("locked");
         return readBytes(path, ...range);
       };
-      expect(buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable)).toEqual([true]);
+      const episodes = buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en"));
+      expect(episodes.map((e) => [e.isUnreadable, episodePlaytimeSec(e)])).toEqual([[true, undefined]]);
     });
   });
 

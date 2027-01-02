@@ -6,6 +6,7 @@ import { CONTROL_ID, createControlModule } from "./control";
 import { createCrimsonModule, CRIMSON_ID } from "./crimson";
 import { createGalacticRacerModule, GALACTIC_RACER_ID } from "./galacticracer";
 import { createKingdomCome2Module, KINGDOM_COME_2_ID } from "./kingdomcome2";
+import { createLongDarkModule, LONG_DARK_ID } from "./longdark";
 import { createMassEffectModule, MASS_EFFECT_ID } from "./masseffect";
 import { createMortalShell2Module, MORTAL_SHELL_2_ID } from "./mortalshell2";
 import { createSkyrimModule } from "./skyrim";
@@ -26,6 +27,7 @@ export function createGames(io: Io, config: AppConfig, uiLanguage: Language = FA
     createKingdomCome2Module(io, config.gameSettings[KINGDOM_COME_2_ID], uiLanguage),
     createMortalShell2Module(io, config.gameSettings[MORTAL_SHELL_2_ID], uiLanguage),
     createStellarBladeModule(io, config.gameSettings[STELLAR_BLADE_ID]),
+    createLongDarkModule(io, config.gameSettings[LONG_DARK_ID], uiLanguage),
     createStarfieldModule(io, config.gameSettings[STARFIELD_ID]),
   ];
 }

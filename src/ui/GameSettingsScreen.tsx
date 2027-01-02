@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { CreateGame } from "../core/cleanup";
+import { isSwitchOn, SWITCH_OFF, SWITCH_ON } from "../core/gameSettings";
 import type { Io } from "../core/io";
+import type { Language } from "../core/language";
 import type { GameModule } from "../core/types";
+import { BackupSpace } from "./BackupSpace";
 import { GameDataTransfer } from "./GameDataTransfer";
 import { errorText } from "./i18n";
 import { useI18n } from "./i18n/context";
@@ -9,29 +13,41 @@ import { SettingsActions } from "./SettingsActions";
 interface Props {
   io: Io;
   game: GameModule;
+  /** The same game anew, for the check of its save copies. */
+  createGame: CreateGame;
+  writingLanguage: Language;
   /** This game's overrides from the config; empty or missing means the default. */
   values: Record<string, string>;
   /** Whether the game's chronicles write themselves, on opening and when the game closes. */
   isAutoUpdate: boolean;
   onSave: (values: Record<string, string>, isAutoUpdate: boolean) => Promise<void>;
-  /** An update or an import is running: no other import meanwhile. */
-  isBusy: boolean;
+  /** An update is running: neither an import nor a clean-up meanwhile. */
+  isUpdating: boolean;
+  /** The same for an import or a clean-up of the copies, which also need the settings to stay as they are. */
+  isHeld: boolean;
   /** Called as an import of the game's data starts, then ends. */
   onImporting: (isRunning: boolean) => void;
+  /** The same for save copies going to the recycle bin. */
+  onCleaning: (isRunning: boolean) => void;
   onClose: () => void;
 }
 
-/** Settings that belong to one game (updates, folders), apart from the app-wide settings. */
-export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isBusy, onImporting, onClose }: Props) {
+/** Settings that belong to one game (updates, options, folders), apart from the app-wide settings. */
+export function GameSettingsScreen({ io, game, createGame, writingLanguage, values, isAutoUpdate, onSave, isUpdating, isHeld, onImporting, onCleaning, onClose }: Props) {
   const { language, t } = useI18n();
   const [draft, setDraft] = useState(values);
   const [isAutoUpdateDraft, setIsAutoUpdateDraft] = useState(isAutoUpdate);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const switches = game.settingFields.filter((field) => field.kind === "switch");
+  const folders = game.settingFields.filter((field) => field.kind !== "switch");
 
   // Announce the new screen and start keyboard navigation from its top.
   useEffect(() => heading.current?.focus(), []);
+
+  const heldReason = isHeld ? t.gameSettings.held : null;
+  const busyReason = heldReason ?? (isUpdating ? t.diagnostics.busy : null);
 
   const save = async () => {
     setIsSaving(true);
@@ -64,9 +80,31 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
         </div>
       </fieldset>
 
+      {switches.length > 0 && (
+        <div className="card">
+          {switches.map((field) => {
+            const helpId = `${game.id}-${field.key}-help`;
+            return (
+              <div key={field.key} className="field">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isSwitchOn(draft[field.key], field.defaultValue)}
+                    onChange={(e) => setDraft({ ...draft, [field.key]: e.target.checked ? SWITCH_ON : SWITCH_OFF })}
+                    aria-describedby={helpId}
+                  />{" "}
+                  {field.label[language]}
+                </label>
+                <span className="muted" id={helpId}>{field.help[language]}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="card">
         <p className="muted">{t.gameSettings.intro}</p>
-        {game.settingFields.map((field) => {
+        {folders.map((field) => {
           const inputId = `${game.id}-${field.key}`;
           const defaultText = field.defaultDescription?.[language] ?? field.defaultValue;
           return (
@@ -89,9 +127,11 @@ export function GameSettingsScreen({ io, game, values, isAutoUpdate, onSave, isB
         })}
       </div>
 
-      <GameDataTransfer io={io} game={game} isBusy={isBusy} onImporting={onImporting} />
+      <BackupSpace io={io} game={game} createGame={createGame} writingLanguage={writingLanguage} busyReason={busyReason} onCleaning={onCleaning} />
 
-      <SettingsActions error={error} isSaving={isSaving} onSave={save} onCancel={onClose} />
+      <GameDataTransfer io={io} game={game} busyReason={busyReason} onImporting={onImporting} />
+
+      <SettingsActions error={error} isSaving={isSaving} lockedReason={heldReason} onSave={save} onCancel={onClose} />
     </section>
   );
 }

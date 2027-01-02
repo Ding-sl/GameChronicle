@@ -225,7 +225,7 @@ function describeEpisode(ep: EpisodeSource): string {
   const levels =
     ep.levelEnd === undefined
       ? ""
-      : ep.levelStart === ep.levelEnd
+      : ep.levelStart === undefined || ep.levelStart === ep.levelEnd
         ? `, level ${ep.levelEnd}`
         : `, level ${ep.levelStart} → ${ep.levelEnd}`;
   const playtime =

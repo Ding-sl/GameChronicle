@@ -11,6 +11,7 @@ import type {
   SaveInfo,
   SettingField,
 } from "../../types";
+import { savesWithoutEss } from "./cleanup";
 import { SKYRIM_COVERAGE } from "./coverage";
 import { nameDeaths, readDeadActors, withoutKinds } from "./deaths";
 import { parseDialogueHistory } from "./dialogueHistory";
@@ -122,7 +123,10 @@ function settingFields(defaults: SkyrimSettings): SettingField[] {
 }
 
 const HISTORY_DIRS = ["DialogueHistory", "ConversationHistory"] as const;
-const SAVE_EXTENSIONS = [".ess", ".skse"];
+const SAVE_EXTENSION = ".ess";
+/** The script data SKSE keeps beside a save. The game never deletes it with the save. */
+const SCRIPT_EXTENSION = ".skse";
+const SAVE_EXTENSIONS = [SAVE_EXTENSION, SCRIPT_EXTENSION];
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 /** Name the game (and Alternate Perspective) gives a character before it is named. */
@@ -137,6 +141,12 @@ interface FoundSave {
 function stripExt(file: string): string {
   return file.replace(/\.[^.]+$/, "");
 }
+
+const extensionOf = (file: string) => file.slice(file.lastIndexOf(".")).toLowerCase();
+
+/** Names of the saves whose .ess is among these files, in lower case and without extension. */
+const essNames = (files: { name: string }[]): Set<string> =>
+  new Set(files.filter((f) => extensionOf(f.name) === SAVE_EXTENSION).map((f) => stripExt(f.name).toLowerCase()));
 
 /** Path of the .ess of each wanted save; none for those the game rotated out before any copy. */
 function essPathsOf(saves: Map<string, FoundSave>, files: string[]): Map<string, string> {
@@ -277,7 +287,7 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
     return null;
   }
 
-  return {
+  const game: GameModule = {
     id: "skyrim-se",
     name: "The Elder Scrolls V: Skyrim",
     tagline: {
@@ -345,8 +355,7 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
       let name = characterId;
       for (const dir of await liveSaveDirs(io)) {
         for (const entry of await listDirSafe(io, dir)) {
-          const ext = entry.name.slice(entry.name.lastIndexOf(".")).toLowerCase();
-          if (entry.isDir || !SAVE_EXTENSIONS.includes(ext)) continue;
+          if (entry.isDir || !SAVE_EXTENSIONS.includes(extensionOf(entry.name))) continue;
           const parsed = parseSaveName(stripExt(entry.name));
           if (parsed?.characterId !== characterId) continue;
           name = parsed.characterName;
@@ -364,15 +373,20 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
 
       const backupDir = await backupDirFor(io, characterId, name);
       const existing = new Map<string, number>();
+      const copies: DirEntry[] = [];
       for (const sub of ["saves", ...HISTORY_DIRS]) {
         for (const e of await listDirSafe(io, joinPath(backupDir, sub))) {
           existing.set(`${sub}/${e.name}`, e.size);
+          if (sub === "saves") copies.push(e);
         }
       }
+      const saves = essNames([...sources.map((s) => s.entry), ...copies]);
 
       let copied = 0;
       let skipped = 0;
       for (const { dir, sub, entry } of sources) {
+        // Script data without its save is of no use.
+        if (extensionOf(entry.name) === SCRIPT_EXTENSION && !saves.has(stripExt(entry.name).toLowerCase())) continue;
         const isSettled = now - entry.mtimeMs > SETTLE_MS;
         if (existing.get(`${sub}/${entry.name}`) === entry.size || !isSettled) {
           skipped++;
@@ -475,5 +489,38 @@ export function createSkyrimModule(paths: BasePaths, overrides: Record<string, s
       await names.save();
       return withoutKinds(deaths);
     },
+
+    async unneededCopies(io, characterId) {
+      const sources = await nameSources(io);
+      if (!sources || !(await GameNames.open(io, sources))) {
+        throw new Error("Skyrim's Data folder not found: quests and deaths cannot be compared");
+      }
+      const data = await game.loadCharacter(io, characterId);
+      const backupDir = await backupDirFor(io, characterId, data.character.name);
+      const savesDir = joinPath(backupDir, "saves");
+      const copies = (await listDirSafe(io, savesDir)).filter((e) => !e.isDir);
+      const live: DirEntry[] = [];
+      for (const dir of await liveSaveDirs(io)) live.push(...(await listDirSafe(io, dir)));
+      const isLive = essNames(live);
+      const isCopied = essNames(copies);
+      const histories = new Set((await listDirSafe(io, joinPath(backupDir, "DialogueHistory"))).map((e) => e.name.toLowerCase()));
+
+      // The dialogue history keeps a save in the timeline once its .ess is gone.
+      const candidates = new Set<string>();
+      for (const [base, save] of await collectSaves(io, characterId)) {
+        const name = base.toLowerCase();
+        if (!isCopied.has(name) || isLive.has(name) || !histories.has(`${name}.json`)) continue;
+        if (data.historyBySave.has(base) && (await readHeader(io, save))) candidates.add(base);
+      }
+      const removed = new Set([...savesWithoutEss(data.saves, candidates)].map((base) => base.toLowerCase()));
+      const isUnneeded = ({ name }: DirEntry) => {
+        const base = stripExt(name).toLowerCase();
+        if (parseSaveName(stripExt(name))?.characterId !== characterId) return false;
+        if (removed.has(base)) return SAVE_EXTENSIONS.includes(extensionOf(name));
+        return extensionOf(name) === SCRIPT_EXTENSION && !isCopied.has(base) && !isLive.has(base);
+      };
+      return { files: copies.filter(isUnneeded).map((e) => joinPath(savesDir, e.name)), liveSavesDir: savesRoot };
+    },
   };
+  return game;
 }

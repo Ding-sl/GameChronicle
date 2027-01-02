@@ -37,6 +37,9 @@ const LOBBY_FILE = "lobby.save";
 const FILES_PER_SAVE = 2;
 /** Backup runs that copied something, in the character's backup folder. */
 const COPIES_FILE = "copies.json";
+/** In the log, in place of the times of earlier runs that could not be read. */
+const LOST_RUNS = null;
+const isRunTime = (entry: unknown): entry is number => Number.isSafeInteger(entry) && (entry as number) > 0;
 const SLOT_DIR = /^slot\d+$/;
 const BACKUP_LOBBY = /^(slot\d+_\d+)-lobby\.save$/;
 
@@ -174,7 +177,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return found;
   }
 
-  /** Live saves with both files. */
+  /** Live saves with both files. A slot that lacks one is left out: the game may be writing it. */
   async function liveSaves(io: Io): Promise<(FoundSave & { save: DirEntry; lobby: DirEntry })[]> {
     const saves = [];
     for (const slot of await slotDirs(io)) {
@@ -229,14 +232,33 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     return [...found.values()].sort((a, b) => a.realTimeMs - b.realTimeMs);
   }
 
+  /** The entries of the copy log; one that is no time stands for those lost with a damaged log. */
+  async function readCopyLog(io: Io): Promise<unknown[]> {
+    const text = await io.readText(joinPath(backupDir, COPIES_FILE));
+    if (text === null) return [];
+    try {
+      const log: unknown = JSON.parse(text);
+      if (Array.isArray(log)) return log;
+      throw new Error("Not a list");
+    } catch (error) {
+      warn("saves", "Crimson Desert copy log not read", error);
+      return [LOST_RUNS];
+    }
+  }
+
   async function copyRuns(io: Io): Promise<number[]> {
     try {
-      const runs = JSON.parse((await io.readText(joinPath(backupDir, COPIES_FILE))) ?? "[]");
-      return Array.isArray(runs) ? runs.filter((t): t is number => typeof t === "number").sort((a, b) => a - b) : [];
+      return (await readCopyLog(io)).filter(isRunTime).sort((a, b) => a - b);
     } catch (error) {
       warn("saves", "Crimson Desert copy log not read", error);
       return [];
     }
+  }
+
+  /** Rank of the backup run that came after a save; the number of runs when none did yet. */
+  function runOf(save: FoundSave, runs: number[]): number {
+    const run = runs.findIndex((t) => save.realTimeMs <= t);
+    return run < 0 ? runs.length : run;
   }
 
   /**
@@ -247,8 +269,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
   function newestPerRun(saves: FoundSave[], runs: number[]): FoundSave[] {
     const newest = new Map<number, FoundSave>();
     for (const save of saves) {
-      const run = runs.findIndex((t) => save.realTimeMs <= t);
-      const group = run < 0 ? runs.length : run;
+      const group = runOf(save, runs);
       const kept = newest.get(group);
       if (!kept || save.realTimeMs >= kept.realTimeMs) newest.set(group, save);
     }
@@ -321,6 +342,9 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     async backup(io): Promise<BackupReport> {
       const existing = new Map((await listDirSafe(io, backupDir)).map((e) => [e.name, e.size]));
       const now = Date.now();
+      // Read before any copy is made: without its run, a copy would pass for one of the next.
+      const log = await readCopyLog(io);
+      const isLogMissing = log.length === 0 && [...existing.keys()].some((name) => BACKUP_LOBBY.test(name));
       let copied = 0;
       let skipped = 0;
       for (const { id, savePath, lobbyPath, save, lobby } of await liveSaves(io)) {
@@ -335,8 +359,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         else skipped += FILES_PER_SAVE;
       }
       if (copied > 0) {
-        const runs = await copyRuns(io);
-        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, now]));
+        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...(isLogMissing ? [LOST_RUNS] : log), now]));
       }
       return { copied, skipped, backupDir };
     },
@@ -375,6 +398,37 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         }
       }
       return progress;
+    },
+
+    async unneededCopies(io) {
+      const log = await readCopyLog(io);
+      const runs = await copyRuns(io);
+      const copies = await backedUpSaves(io);
+      const now = Date.now();
+      // With a time missing or wrong, two runs would pass for one, and the episode of the first would
+      // go. A copy is older than the run that made it: one that no run follows tells of a missing time.
+      const isWhole = log.length > 0 && log.every((t) => isRunTime(t) && t <= now);
+      if (!isWhole || copies.some((save) => runOf(save, runs) === runs.length)) {
+        throw new Error("Crimson Desert copy log not read: the runs cannot be told apart");
+      }
+      const live = await liveSaves(io);
+      // Which save an incomplete or unreadable slot holds is not known: it may be the one of a copy.
+      for (const { dir } of await slotDirs(io)) {
+        const isUsed = (await listDirSafe(io, dir)).some((e) => e.name === SAVE_FILE || e.name === LOBBY_FILE);
+        if (isUsed && !live.some((save) => save.savePath === joinPath(dir, SAVE_FILE))) {
+          throw new Error("A Crimson Desert slot cannot be identified");
+        }
+      }
+      const isLive = new Set(live.map((save) => save.id));
+      const runByCopy = new Map(copies.map((save) => [save, runOf(save, runs)]));
+      const files: string[] = [];
+      for (const newest of newestPerRun(copies, runs)) {
+        // Its elders stay while it cannot be read.
+        if ((await gameClockSec(io, newest)) === undefined) continue;
+        const elders = copies.filter((s) => s !== newest && runByCopy.get(s) === runByCopy.get(newest));
+        files.push(...elders.filter((s) => !isLive.has(s.id)).flatMap((s) => [s.savePath, s.lobbyPath]));
+      }
+      return { files, liveSavesDir: settings.saveDir };
     },
   };
 }

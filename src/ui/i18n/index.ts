@@ -32,6 +32,11 @@ export function formatDate(ms: number, language: Language): string {
   return new Date(ms).toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** A day with its year, for what may span several. */
+export function formatDay(ms: number, language: Language): string {
+  return new Date(ms).toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric" });
+}
+
 export function formatDateTime(ms: number, language: Language): string {
   return new Date(ms).toLocaleString(language, {
     day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
@@ -45,9 +50,9 @@ export function formatElapsed(ms: number, t: Messages): string {
 }
 
 export function formatDuration(sec: number, t: Messages): string {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  return t.common.duration(h, m);
+  // Rounded first: 59 min 40 s make an hour, not "60 min".
+  const minutes = Math.round(sec / 60);
+  return t.common.duration(Math.floor(minutes / 60), minutes % 60);
 }
 
 const SIZE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
