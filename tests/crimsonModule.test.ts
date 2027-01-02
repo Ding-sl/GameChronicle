@@ -238,6 +238,13 @@ describe("Crimson Desert module", () => {
     ]);
   });
 
+  it("reads the clock of a copy at once, whose lobby is written last too", async () => {
+    const { io, game } = setup();
+    await game.backup(io, "kliff");
+    datedIo(io, { "-save.save": Date.now() - 1, "-lobby.save": Date.now() });
+    expect((await game.loadCharacter(io, "kliff")).saves.map((s) => s.gameClockSec)).toEqual([9100]);
+  });
+
   it("reads the clock again when the save changed after its lobby, and trusts files left alone in any order", async () => {
     const { io, game } = setup();
     const id = `slot100_${T0 + 2 * HOUR + 60}`;

@@ -145,13 +145,15 @@ interface FoundSave {
   /** The two files as listed. */
   save: DirEntry;
   lobby: DirEntry;
+  /** A slot of the game's whose lobby is already the new one, and its save still the former one. */
+  isHalfWritten?: boolean;
 }
 
 /**
- * The game writes the lobby, then the save: between the two, the save is still the former one of the slot.
- * Only just after: once copied elsewhere and back, the files may keep dates in any order.
+ * The game writes the lobby, then the save. Only told just after: once copied elsewhere and back, the
+ * files of a slot may keep dates in any order.
  */
-const isBetweenWrites = ({ save, lobby }: FoundSave) => save.mtimeMs < lobby.mtimeMs && Date.now() - lobby.mtimeMs < SETTLE_MS;
+const isHalfWritten = (save: DirEntry, lobby: DirEntry) => save.mtimeMs < lobby.mtimeMs && Date.now() - lobby.mtimeMs < SETTLE_MS;
 
 async function listDirSafe(io: Io, path: string): Promise<DirEntry[]> {
   return (await io.exists(path)) ? io.listDir(path) : [];
@@ -204,6 +206,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
           realTimeMs: info.realTimeMs,
           save,
           lobby,
+          isHalfWritten: isHalfWritten(save, lobby),
         });
       } catch (error) {
         warn("saves", "Crimson Desert lobby not read", error, lobbyPath);
@@ -295,7 +298,7 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
     const key = `${found.id}:${found.save.size}:${found.save.mtimeMs}`;
     if (!clocks.has(key)) {
       try {
-        if (isBetweenWrites(found)) throw new Error("The game is writing it");
+        if (found.isHalfWritten) throw new Error("The game is writing it");
         const fieldTimeMs = readSave(await io.readBytes(found.savePath)).fieldTimeMs;
         if (fieldTimeMs !== undefined) clocks.set(key, Math.floor(fieldTimeMs / 1000));
       } catch (error) {
