@@ -46,7 +46,7 @@ function testIo(files: Record<string, string> = {}): Io {
   return { ...filesIo({ [`${SAVES}\\a.sav`]: "x", ...files }), claudeVersion: async () => "2.1.0", runClaude: async () => ({ ok: true }) };
 }
 
-async function diagnose(io: Io, game: GameModule, enabled = [game.id]): Promise<Record<string, Check[]>> {
+async function sectionsOf(io: Io, game: GameModule, enabled: string[]): Promise<Section[]> {
   const sections: Section[] = [];
   await runDiagnostics(io, {
     writer: CLAUDE,
@@ -56,7 +56,11 @@ async function diagnose(io: Io, game: GameModule, enabled = [game.id]): Promise<
     onStart: () => {},
     onSection: (s) => sections.push(s),
   });
-  return Object.fromEntries(sections.map((s) => [s.id, s.checks]));
+  return sections;
+}
+
+async function diagnose(io: Io, game: GameModule, enabled = [game.id]): Promise<Record<string, Check[]>> {
+  return Object.fromEntries((await sectionsOf(io, game, enabled)).map((s) => [s.id, s.checks]));
 }
 
 const summary = (checks: Check[]) => checks.map((c) => `${c.status} ${c.info.code}`);
@@ -330,6 +334,26 @@ describe("report", () => {
   it("keeps the numbers that name no account", () => {
     const text = "D:\\Backups\\1700000000-ER0000.sl2 D:\\x\\1700000000.json D:\\Crimson\\0012\\1.paz 1700000000 ms";
     expect(redact(text, HOME, [])).toBe(text);
+  });
+
+  it("hides the folder of a partie, which may hold the character's name", async () => {
+    // As Mass Effect names it.
+    const id = "ME1-Brynja00";
+    const game = testGame({
+      listCharacters: async () => [{ ...CHARACTER, id, name: "Brynja Shepard" }],
+      loadCharacter: async () => {
+        throw new AppError({ code: "noSaves", characterId: id });
+      },
+    });
+    const io = testIo({ [`A:\\test\\${id}\\notes.json`]: "nope" });
+    for (const enabled of [[], [game.id]]) {
+      const report = diagnosticsReport(await sectionsOf(io, game, enabled), context);
+      expect(report).toContain("- [problem] appFileUnreadable: A:\\test\\<partie>\\notes.json (invalid JSON)");
+      expect(report).not.toContain("Brynja");
+      if (enabled.length > 0) expect(report).toContain('partieUnreadable: noSaves {"code":"noSaves","characterId":"<partie>"}');
+    }
+    // A chronicle of its own may not exist yet.
+    expect(diagnosticsReport(await sectionsOf(testIo(), game, [game.id]), context)).not.toContain("Brynja");
   });
 
   it("never quotes a damaged file", () => {

@@ -53,7 +53,7 @@ export interface Section {
   /** SERVICE_SECTION, APP_SECTION or a game's id. */
   id: string;
   checks: Check[];
-  /** Names of the parties seen, so the report can leave them out. */
+  /** Names and ids of the parties seen, so the report can leave them out: an id may hold a name. */
   names: string[];
 }
 
@@ -147,6 +147,7 @@ export async function checkService(io: Io, writer: Writer, signal?: AbortSignal)
 
 async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
   const unreadable: Check[] = [];
+  const names: string[] = [];
   const read = async (load: () => Promise<unknown>) => {
     try {
       await load();
@@ -161,12 +162,11 @@ async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
       );
     }
   };
-  let count = 0;
   await read(() => loadConfig(io));
   for (const game of games) {
     await read(async () => {
       for (const id of await storedCharacterIds(io, game.id)) {
-        count++;
+        names.push(id);
         await read(() => loadChronicle(io, game.id, id));
         await read(() => loadNotes(io, game.id, id));
         await read(() => loadTodos(io, game.id, id));
@@ -174,8 +174,8 @@ async function checkApp(io: Io, games: GameModule[]): Promise<Section> {
       }
     });
   }
-  const checks = unreadable.length > 0 ? unreadable : [ok({ code: "appFiles", count })];
-  return { id: APP_SECTION, checks, names: [] };
+  const checks = unreadable.length > 0 ? unreadable : [ok({ code: "appFiles", count: names.length })];
+  return { id: APP_SECTION, checks, names };
 }
 
 // --- Games ----------------------------------------------------------------------------
@@ -220,7 +220,7 @@ async function checkLatestPartie(io: Io, game: GameModule, language: Language, n
     async (): Promise<Check> => {
       try {
         const characters = await game.listCharacters(io);
-        names.push(...characters.map((c) => c.name));
+        names.push(...characters.flatMap((c) => [c.name, c.id]));
         const latest = latestOf(characters);
         if (!latest) return warning({ code: "noPartie" });
         const { character, episodes } = await loadView(io, game, latest.id, language);
