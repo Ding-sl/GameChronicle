@@ -50,6 +50,8 @@ What changes for players, version by version. The numbers follow
   quests, the bosses, the documents, the places and the ending you chose, with a quest panel. What
   you played before the first copy of the save is told too, one episode per session, from the
   dates of the quests. Each New Game+ is a playthrough of its own.
+- Star Wars Galactic Racer bought on Steam, Mass Effect Legendary Edition bought elsewhere or added by hand,
+  and Crimson Desert added by hand are no longer also listed among the games that are not supported.
 - New game: The Long Dark. A survival is told from the game's own journal, day after day: the places
   you entered, your injuries and illnesses, the rest, then the animals killed, the documents you carry and
   the missions. WINTERMUTE's episodes 1 to 4 are told from their missions, without dialogue. The notes

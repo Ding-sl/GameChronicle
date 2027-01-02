@@ -6,6 +6,7 @@
  */
 import { joinPath, type DirEntry, type Io, type ProjectLink, type RequestStore } from "../io";
 import type { GameModule } from "../types";
+import { warn } from "../warnings";
 import { steamLibraries } from "./steam";
 
 /** `installer`: Windows' uninstall list (a game with its own installer); `manual`: added by the user. */
@@ -317,24 +318,56 @@ export async function scanInstalledGames(io: Io, manualGames: ManualGame[] = [])
 }
 
 /** What a module offers to be recognized among installed games. */
-export type GameIdentity = Pick<GameModule, "id" | "steamAppIds" | "processNames">;
+export type GameIdentity = Pick<GameModule, "id" | "steamAppIds" | "processNames" | "isOwnExe">;
 
 const exeName = (path: string) => path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+
+/** Whether an executable is the module's: by its name, and by what the module says of it when another game has the same. */
+async function isExeOf(io: Io, module: GameIdentity, path: string): Promise<boolean> {
+  const isNamed = module.processNames?.some((name) => name.toLowerCase() === exeName(path)) ?? false;
+  return isNamed && ((await module.isOwnExe?.(io, path)) ?? true);
+}
+
+/** Folders of an install folder where games keep their executable, or folders with it. */
+const EXE_FOLDERS = new Set(["bin", "bin64", "game"]);
+/** Followed below those, as in "Game\ME1\Binaries\Win64". */
+const BUILD_FOLDERS = new Set(["binaries", "win64"]);
+
+/**
+ * The files of an install folder among which a game's executable is: its own, those of `EXE_FOLDERS`, of the
+ * folders in them, and of the `BUILD_FOLDERS` of these.
+ */
+async function exeCandidates(io: Io, installDir: string): Promise<string[]> {
+  const paths: string[] = [];
+  const look = async (dir: string, depth: number): Promise<void> => {
+    // Known to be there: `listDirSafe` would take one out of reach for one that is gone.
+    const entries = await io.listDir(dir).catch((error: unknown) => {
+      warn("names", "Folder of an installed game not read: it may be listed as not supported", error, dir);
+      return [];
+    });
+    for (const { name, isDir } of entries) {
+      if (!isDir) paths.push(joinPath(dir, name));
+      else if (depth === 0 ? EXE_FOLDERS.has(name.toLowerCase()) : depth === 1 || BUILD_FOLDERS.has(name.toLowerCase())) {
+        await look(joinPath(dir, name), depth + 1);
+      }
+    }
+  };
+  await look(installDir, 0);
+  return paths;
+}
 
 /** Id of the supported game this installed game is, or null. */
 export async function matchModule(io: Io, game: InstalledGame, modules: GameIdentity[]): Promise<string | null> {
   for (const module of modules) {
     if (game.steamAppId && module.steamAppIds?.includes(game.steamAppId)) return module.id;
-    const exes = (module.processNames ?? []).map((n) => n.toLowerCase());
-    if (game.exePath && exes.includes(exeName(game.exePath))) return module.id;
+    if (game.exePath && (await isExeOf(io, module, game.exePath))) return module.id;
   }
-  // Sources that do not name the module's executable: look for it in the install folder.
-  if (game.installDir && !game.steamAppId) {
-    for (const module of modules) {
-      for (const exe of module.processNames ?? []) {
-        if (await io.exists(joinPath(game.installDir, exe))) return module.id;
-      }
-    }
+  // Not every source names the executable, nor every module its Steam id: look for it in the install folder.
+  const others = game.steamAppId ? modules.filter((module) => !module.steamAppIds?.length) : modules;
+  if (!game.installDir || others.length === 0) return null;
+  const files = await exeCandidates(io, game.installDir);
+  for (const module of others) {
+    for (const path of files) if (await isExeOf(io, module, path)) return module.id;
   }
   return null;
 }

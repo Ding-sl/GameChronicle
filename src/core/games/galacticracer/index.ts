@@ -19,6 +19,7 @@ import { copySave } from "../copySave";
 export const GALACTIC_RACER_ID = "star-wars-galactic-racer";
 const CHARACTER_ID = "shade";
 const LAUNCHER_EXE = "SWGR.exe";
+const STEAM_APP_ID = "4078430";
 /** Files touched more recently than this may still be written by the game. */
 const SETTLE_MS = 15_000;
 const PROFILE_FILE = /^GriffinSave\.\d+\.sav$/i;
@@ -273,6 +274,7 @@ export function createGalacticRacerModule(
       return { ...settings, gameDir: await gameDir(io) };
     },
     processNames: [LAUNCHER_EXE, "SWGR-Win64-Shipping.exe"],
+    steamAppIds: [STEAM_APP_ID],
     installDir: gameDir,
 
     async detect(io) {

@@ -42,6 +42,8 @@ export { KINGDOM_COME_2_ID };
 const STEAM_APP_ID = "1771300";
 const STEAM_FOLDER = "KingdomComeDeliverance2";
 const EXE = "KingdomCome.exe";
+/** A level of the first Kingdom Come: Deliverance only, whose executable has the same name, `Bin\<build>\KingdomCome.exe` too. */
+const FIRST_GAME_LEVEL = ["Data", "Levels", "rataje", "level.pak"];
 const PROBE = ["Data", "Scripts.pak"];
 const HERO = "Henry";
 /** Files touched more recently than this may still be written by the game. */
@@ -383,6 +385,10 @@ export function createKingdomCome2Module(
       return { ...settings, gameDir: await gameDir(io) };
     },
     processNames: [EXE],
+    async isOwnExe(io, path) {
+      const installDir = path.split(/[\\/]/).slice(0, -3).join("\\");
+      return !(await io.exists(joinPath(installDir, ...FIRST_GAME_LEVEL)));
+    },
     steamAppIds: [STEAM_APP_ID],
     async installDir(io) {
       const dir = await gameDir(io);

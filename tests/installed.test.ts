@@ -11,13 +11,16 @@ import {
   classifyInstalledGames,
   folderFromExe,
   folderName,
+  type InstalledGame,
   installFolder,
   nameFromExe,
   requestLink,
   scanInstalledGames,
 } from "../src/core/games/installed";
+import { createKingdomCome2Module } from "../src/core/games/kingdomcome2";
 import type { GameRegistry } from "../src/core/io";
 import type { AppConfig } from "../src/core/store";
+import { type Warning, withWarnings } from "../src/core/warnings";
 import { filesIo } from "./skyrimFixtures";
 
 const STEAM = "C:\\Program Files (x86)\\Steam";
@@ -106,6 +109,82 @@ describe("scanInstalledGames", () => {
     expect(result.installs.get("example-game")?.exePath).toBe("M:\\Games\\Example Game\\ExampleGame.exe");
     expect(result.unsupported).toEqual(["Alan Wake 2", "Other Game", "Portal", "Starfield", "The Witcher 3"]);
     expect(result.unsupportedInstalls.get("Portal")?.steamAppId).toBe("400");
+  });
+
+  it("recognizes a copy by its executable, wherever it was bought", async () => {
+    const io = setup();
+    for (const path of [
+      `${LIBRARY}\\steamapps\\common\\Portal\\Racer.exe`,
+      "M:\\GOG\\Witcher 3\\bin\\Witcher.exe",
+      "F:\\Epic\\AlanWake2\\Bin\\Win64Release\\Knight.exe",
+      "K:\\Ring\\Game\\Ring.exe",
+      "K:\\Desert\\bin64\\Desert.exe",
+      "K:\\Trilogy\\Game\\One\\Binaries\\Win64\\Effect.exe",
+      // Another game's executable, for a module that gives its Steam id.
+      `${LIBRARY}\\steamapps\\common\\Portal\\Wizard.exe`,
+    ]) io.files.set(path, new Uint8Array());
+    const modules = [
+      { id: "wizard", steamAppIds: ["1"], processNames: ["Wizard.exe"] },
+      { id: "racer", processNames: ["Racer.exe", "Racer-Shipping.exe"] },
+      { id: "witcher", steamAppIds: ["2"], processNames: ["witcher.exe"] },
+      { id: "knight", steamAppIds: ["3"], processNames: ["Knight.exe"] },
+      { id: "ring", steamAppIds: ["4"], processNames: ["ring.exe"] },
+      { id: "desert", steamAppIds: ["6"], processNames: ["Desert.exe"] },
+      { id: "effect", steamAppIds: ["5"], processNames: ["Effect.exe"] },
+    ];
+    const added = ["Ring", "Desert", "Trilogy"].map((folder) => ({ name: `My ${folder}`, path: `K:\\${folder}` }));
+    const result = await classifyInstalledGames(io, await scanInstalledGames(io, added), modules);
+    expect([...result.installs].map(([id, { name }]) => [id, name])).toEqual([
+      ["ring", "My Ring"],
+      ["desert", "My Desert"],
+      ["effect", "My Trilogy"],
+      ["racer", "Portal"],
+      ["knight", "Alan Wake 2"],
+      ["witcher", "The Witcher 3"],
+    ]);
+  });
+
+  it.each([
+    ["the first Kingdom Come", "Win64", "rataje", []],
+    ["the first one again, from another store", "Win64MasterMasterEpicPGO", "rataje", []],
+    ["the second", "Win64MasterMasterEpicPGO", "trosecko", ["kingdom-come-2"]],
+  ])("does not take one game for another with the same executable: %s", async (_what, build, level, supported) => {
+    const io = setup();
+    const installDir = "M:\\Games\\Kingdom";
+    const exePath = `${installDir}\\Bin\\${build}\\KingdomCome.exe`;
+    for (const path of [exePath, `${installDir}\\Data\\Levels\\${level}\\level.pak`]) io.files.set(path, new Uint8Array());
+    // By its folder, by the executable its launcher names, or by that alone.
+    const copies: InstalledGame[] = [
+      { name: "Kingdom", source: "gog", installDir },
+      { name: "Kingdom", source: "epic", installDir, exePath: exePath.replaceAll("\\", "/") },
+      { name: "Kingdom", source: "windows", exePath },
+    ];
+    for (const copy of copies) {
+      const { supported: found } = await classifyInstalledGames(io, [copy], [createKingdomCome2Module(io)]);
+      expect([...found], copy.source).toEqual(supported);
+    }
+  });
+
+  it("says which folder it could not read, and still goes through the other games", async () => {
+    const io = setup();
+    const unread = "M:\\GOG\\Witcher 3";
+    io.files.set("F:\\Epic\\AlanWake2\\Knight.exe", new Uint8Array());
+    const games = await scanInstalledGames(io);
+    const listDir = io.listDir.bind(io);
+    io.listDir = async (path) => {
+      if (path === unread) throw new Error("Access denied");
+      return listDir(path);
+    };
+    const warnings: Warning[] = [];
+    const modules = [
+      { id: "witcher", processNames: ["Witcher.exe"] },
+      { id: "knight", processNames: ["Knight.exe"] },
+    ];
+    const result = await withWarnings((warning) => warnings.push(warning), () => classifyInstalledGames(io, games, modules));
+    expect([...result.supported]).toEqual(["knight"]);
+    expect(result.unsupported).toContain("The Witcher 3");
+    expect(warnings.map(({ subject }) => subject)).toEqual([unread]);
+    expect(warnings[0].message).not.toContain("Witcher");
   });
 
   it("still reads the files when the registry is not available", async () => {
