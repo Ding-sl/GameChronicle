@@ -636,6 +636,19 @@ describe("Mortal Shell II module", () => {
       expect(await waiting()).toEqual([false, false, false]);
     });
 
+    it("does not wait for a copy of the run before made once the New Game+ was given up", async () => {
+      const goneBack = (sec: number) => ({ ...SECOND, savedAtSec: NEW_GAME_PLUS.savedAtSec + sec, playtimeSec: SECOND.playtimeSec + sec });
+      const locked = goneBack(600);
+      const { io, game } = setup({ "WorldState_0.sav": goneBack(1200), "WorldState_Backup_0_0.sav": NEW_GAME_PLUS });
+      for (const save of [SECOND, locked]) io.files.set(copyOf(save), saveFile(save));
+      const readBytes = io.readBytes;
+      io.readBytes = async (path, ...range) => {
+        if (path === copyOf(locked)) throw new Error("locked");
+        return readBytes(path, ...range);
+      };
+      expect(buildEpisodes(await game.loadCharacter(io, "slot-0-ng1", "en")).map((e) => e.isUnreadable)).toEqual([undefined]);
+    });
+
     it("leaves it waiting too when that copy is not the last one, which the player gave up", async () => {
       const { io, game } = setup({ "WorldState_0.sav": NEW_GAME_PLUS });
       const older = { ...SECOND, savedAtSec: SECOND.savedAtSec - 120, deaths: 4 };

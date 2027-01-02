@@ -159,8 +159,10 @@ export function readRun(parties: Partie[], partie: Partie): Run {
       : NOTHING_CARRIED;
 
   // What was kept is told by the end of the run before and the start of this one: both must be read,
-  // and a later state of that run may be its end.
-  const mayBeEnd = before?.saves.slice(end ? before.saves.indexOf(end) : 0) ?? [];
+  // and a later state of that run may be its end, unless it is from after that start.
+  const mayBeEnd = (before?.saves.slice(end ? before.saves.indexOf(end) : 0) ?? []).filter(
+    (s) => start !== undefined && s.savedAtMs < start.savedAtMs,
+  );
   // The first state since then, read or not: without it, a later one is taken for the start.
   const firstSince = partie.saves.find((s) => s.savedAtMs > lastBeforeMs) ?? partie.saves[0];
   const isStartWaiting = firstSince.isWaiting || mayBeEnd.some((s) => s.isWaiting);
