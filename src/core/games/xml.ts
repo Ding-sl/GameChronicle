@@ -1,7 +1,7 @@
 /**
- * A small XML scanner for the game's own files: elements and attributes, no text content
- * (none of the files read here uses it, but the string tables, see texts.ts). The core also
- * runs outside a browser, where there is no DOMParser.
+ * A small XML scanner for the games' own files: elements and attributes, no text content,
+ * which the files read this way do not use. The core also runs outside a browser, where there
+ * is no DOMParser.
  */
 const COMMENT = /<!--[\s\S]*?-->/g;
 const TAG = /<(\/?)([^\s\/>?!]+)((?:\s+[^\s=\/>]+\s*=\s*"[^"]*")*)\s*(\/?)>/g;

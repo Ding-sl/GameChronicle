@@ -104,10 +104,10 @@ Rules a module must keep:
   the pull request.
 
 Tools shared by the modules are in `src/core/games/`: Steam folders (`steam.ts`),
-decompression (`lz4.ts`, `zlib.ts`), the saves, archives and texts of Unreal Engine
-games (`unreal/`, see [unreal-engine.md](unreal-engine.md)), and what Bethesda's games have
-in common (`bethesda/`: plugins, texts, references to forms). `Io` also decompresses Oodle
-blocks.
+decompression (`lz4.ts` for blocks and frames, `zlib.ts`, `zstd.ts`), XML (`xml.ts`), the
+saves, archives and texts of Unreal Engine games (`unreal/`, see
+[unreal-engine.md](unreal-engine.md)), and what Bethesda's games have in common
+(`bethesda/`: plugins, texts, references to forms). `Io` also decompresses Oodle blocks.
 
 ### A game whose copies can be cleaned up
 
