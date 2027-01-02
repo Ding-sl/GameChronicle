@@ -63,14 +63,15 @@ describe("journey", () => {
     expect(episodes.map(episodePlaytimeSec)).toEqual([undefined, 2 * HOUR]);
   });
 
-  it("changes nothing but the duration: not the sessions, nor what the texts are written from", () => {
+  it("changes nothing but the duration: not the sessions, nor the rest of what the texts are written from", () => {
     const saves = [save(0, { playtimeSec: HOUR }), save(1, { playtimeSec: 2 * HOUR }), save(24, { playtimeSec: 3 * HOUR })];
     const counted = episodesOf(saves);
     const estimated = buildEpisodes({ ...dataOf(saves.map((s) => ({ ...s, isPlaytimeEstimated: true }))), isPlaytimeStartUnknown: true });
     expect(estimated.map(({ isPlaytimeUnknown, saves: own, ...ep }) => [isPlaytimeUnknown, own.map((s) => s.file), ep])).toEqual(
       counted.map(({ saves: own, ...ep }) => [true, own.map((s) => s.file), ep]),
     );
-    expect(estimated.map(promptOf)).toEqual(counted.map(promptOf));
+    expect(counted.map((ep) => / about .* of play/.exec(promptOf(ep))?.[0])).toEqual([" about 2 h 00 of play", " about 1 h 00 of play"]);
+    expect(estimated.map(promptOf)).toEqual(counted.map((ep) => promptOf(ep).replace(/, about .* of play/, "")));
   });
 
   it("leaves out the total when no duration is known, and gives the level after a new game began", () => {

@@ -541,8 +541,9 @@ The window CSP is `default-src 'self'; connect-src ipc: http://ipc.localhost; â€
   A duration is shown, there, on the episode's card and in the Markdown export, only when the
   game's counter is known at both ends of the episode (`episodePlaytimeSec`): neither after a save
   without one, nor from an estimate (`isPlaytimeEstimated`), nor when the counter also has the
-  hours of an earlier game that is not known (`isPlaytimeStartUnknown`). Estimates still cut the
-  sessions, and these marks change neither the hashes nor the prompts.
+  hours of an earlier game that is not known (`isPlaytimeStartUnknown`). The prompt says nothing of
+  one that is not known either. Estimates still cut the sessions, and these marks do not change the
+  hashes: a text is not written again for its duration.
 - `TodoSection.tsx`: "Ã€ faire" (open tasks, add form linked to the latest episode by
   default, done tasks folded in a `details`). `TodoList.tsx` renders a list of tasks with
   tick, edit, delete (inline confirmation) and moves focus to the next task when the
