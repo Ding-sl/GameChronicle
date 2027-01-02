@@ -5,7 +5,7 @@ import { LANGUAGES, type Localized } from "../src/core/language";
 import { CHAPTER_SCHEMA, EPISODE_SCHEMA, STATUS_SCHEMA } from "../src/core/prompts";
 import { loadChronicle, saveChronicle, saveDismissed, saveNotes, saveTodos, sha256 } from "../src/core/store";
 import { dismissThread } from "../src/core/threads";
-import type { CharacterData, Death, GameModule } from "../src/core/types";
+import type { CharacterData, Death, DialogueEntry, GameModule } from "../src/core/types";
 
 const MIN = 60_000;
 
@@ -337,9 +337,12 @@ describe("chapters", () => {
 
   it("keeps the chapters while the game's files are missing, with a session too short to be told", async () => {
     let isMissing = false;
-    const { saves } = sessions(13);
+    // Two whole chapters: the second would hold other episodes.
+    const { saves } = sessions(24);
     const SHORT = saves[4].file;
-    const short: GameModule = {
+    const EPISODES = 23;
+    const line: DialogueEntry = { key: "hello", gameTime: 1, gameDateLabel: "", lines: [{ isPlayer: false, text: "Hello." }] };
+    const gameOf = (entries: DialogueEntry[]): GameModule => ({
       ...game,
       loadCharacter: async () => ({
         ...data,
@@ -348,24 +351,75 @@ describe("chapters", () => {
           playtimeSec: i < 4 ? s.playtimeSec! : s.playtimeSec! - 570,
           ...(isMissing ? { isDialogueUnreadable: true } : {}),
         })),
+        historyBySave: isMissing ? new Map() : new Map(saves.slice(4).map((s) => [s.file, entries])),
       }),
-    };
+    });
+    const silent = gameOf([]);
     let calls = 0;
     const io = memoryIo(async () => (calls++, answer("e")));
-    await updateChronicle(io, short, "C", { ...base, full: false });
-    expect(calls).toBe(12 + 1 + 1);
+    await updateChronicle(io, silent, "C", { ...base, full: false });
+    expect(calls).toBe(EPISODES + 2 + 1);
     for (isMissing of [true, false]) {
-      const view = await updateChronicle(io, short, "C", { ...base, full: false });
-      expect(view.episodes.map((e) => e.number)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+      const view = await updateChronicle(io, silent, "C", { ...base, full: false });
+      expect(view.episodes.map((e) => e.number)).toEqual(Array.from({ length: EPISODES }, (_, i) => i + 1));
       expect(view.episodes.every((e) => e.id !== SHORT && e.text)).toBe(true);
     }
-    expect(calls).toBe(12 + 1 + 1);
+    expect(calls).toBe(EPISODES + 2 + 1);
 
-    // A note is never hidden.
+    // A note is not hidden.
     isMissing = true;
     await saveNotes(io, game.id, "C", { [SHORT]: "I lost my way." });
-    expect((await loadView(io, short, "C")).episodes.map((e) => e.id)).toContain(SHORT);
+    expect((await loadView(io, silent, "C")).episodes.map((e) => e.id)).toContain(SHORT);
+    await saveNotes(io, game.id, "C", {});
+
+    // Nor is an episode told for its dialogue.
+    isMissing = false;
+    const talking = gameOf([line]);
+    await updateChronicle(io, talking, "C", { ...base, full: false });
+    const told = calls;
+    isMissing = true;
+    const view = await updateChronicle(io, talking, "C", { ...base, full: false });
+    expect(view.episodes).toHaveLength(EPISODES + 1);
+    expect(view.episodes[4]).toMatchObject({ id: SHORT, number: 5, text: { title: "e" }, isOutdated: false });
+    expect(calls).toBe(told);
   });
+
+  it("writes nothing when the only session is too short to be told", async () => {
+    for (const isDialogueUnreadable of [true, false]) {
+      const short: GameModule = {
+        ...game,
+        loadCharacter: async () => ({ ...data, saves: [{ ...data.saves[0], playtimeSec: 60, isDialogueUnreadable }] }),
+      };
+      let calls = 0;
+      const io = memoryIo(async () => (calls++, answer("e")));
+      for (const full of [false, true]) {
+        const view = await updateChronicle(io, short, "C", { ...base, full });
+        expect(view.episodes).toEqual([]);
+        expect(view.chronicle.status).toBeUndefined();
+      }
+      expect(calls).toBe(0);
+    }
+  });
+});
+
+it("shows a text restored and a note typed while the saves are being read", async () => {
+  let title = "v1";
+  const io = memoryIo(async () => answer(title));
+  await updateChronicle(io, game, "C", { ...base, full: true });
+  title = "v2";
+  const before = await updateChronicle(io, game, "C", { ...base, full: true });
+  const notes = { B: "Brynja lied." };
+  const slow: GameModule = {
+    ...game,
+    readDeaths: async () => {
+      await restoreEpisodeVersion(io, "test", "C", before.episodes[0], 0);
+      await saveNotes(io, "test", "C", notes);
+      return new Map();
+    },
+  };
+  const view = await loadView(io, slow, "C");
+  expect(view.episodes.map((e) => e.text?.title)).toEqual(["v1", "v2"]);
+  expect(view.notes).toEqual(notes);
 });
 
 describe("unreadable material", () => {

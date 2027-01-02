@@ -152,7 +152,7 @@ export function buildEpisodes(data: CharacterData, isKnown: (id: string) => bool
       entriesBySession[i].length === 0 &&
       (!isOwnUnreadable || (isClockSure && !isKnown(first.file)));
     if (isReloadOnly) {
-      isGapUnreadable ||= isOwnUnreadable;
+      isGapUnreadable = isOwnUnreadable;
       return;
     }
     // What was not read before the session would look new in it.
