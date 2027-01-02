@@ -107,6 +107,33 @@ describe("Baldur's Gate 3", () => {
     ]);
   });
 
+  it("says when a companion speaks the answer the player chose, unless they are the hero", async () => {
+    const lines: TalkFixture["lines"] = [
+      { text: "t_lost", by: "n_ulf", template: SMITH },
+      { text: "t_find", by: "made_up_while_playing", template: LAEZEL, isPlayer: true },
+      { text: "", roll: { isSuccess: false, ability: 6, skill: 3 } },
+      { text: "t_look", by: "n_brynja", isPlayer: true },
+    ];
+    const party = [{ Origin: "Laezel", Level: 4 }, { Origin: "Generic", Level: 4 }];
+    const told = async (played: Partial<SaveFixture>) => {
+      const { io, game } = setUp({ [savePath("A")]: save({ ...first, talks: [{ ...talk, lines }], ...played }), ...gameFiles() });
+      const [{ speaker, lines: said, key }] = (await episodesOf(io, game))[0].entries;
+      return { speaker, key, said: said.map((l) => [l.isPlayer, l.text]) };
+    };
+    const answer = "I will find it, or my name is not";
+    expect(await told({ party })).toEqual({
+      speaker: "Ulf",
+      key: "MILL_Ulf.lsj:60:0",
+      said: [
+        [false, "The bell is gone. Nobody saw it."],
+        [true, `(spoken by Lae'zel) ${answer} Brynja. (Dice roll, Persuasion: failure)`],
+        [true, "(Look under the bell tower.)"],
+      ],
+    });
+    const asLaezel = await told({ hero: "Lae'zel", party: [party[0]] });
+    expect(asLaezel.said[1]).toEqual([true, `${answer} Lae'zel. (Dice roll, Persuasion: failure)`]);
+  });
+
   it("gives the texts in the writing language, to a man or a woman, with the same keys", async () => {
     const { io, game } = setUp();
     const { historyBySave, saves: found, character } = await game.loadCharacter(io, CAMPAIGN, "fr");

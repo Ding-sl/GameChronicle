@@ -150,8 +150,14 @@ function toldParts(histories: SaveHistory[], data: GameData): Map<string, ToldPa
   return parts;
 }
 
+/** Who the player is: `origin` tells an origin character they play from a companion. */
+export interface Hero {
+  name: string;
+  origin?: string;
+}
+
 /** The dialogue entries of these saves, by their id. The same conversation is written once. */
-export async function dialogueBySave(files: GameFiles, histories: SaveHistory[], hero: string): Promise<Map<string, DialogueEntry[]>> {
+export async function dialogueBySave(files: GameFiles, histories: SaveHistory[], hero: Hero): Promise<Map<string, DialogueEntry[]>> {
   const parts = toldParts(histories, files.data);
   const entries = await dialogueEntries(files, [...parts.values()].flat(), hero);
   const upTo = ({ session, history }: SaveHistory) =>
@@ -159,7 +165,7 @@ export async function dialogueBySave(files: GameFiles, histories: SaveHistory[],
   return new Map(histories.map((save) => [save.id, upTo(save).flatMap((part) => entries.get(part.key) ?? [])]));
 }
 
-async function dialogueEntries({ data, texts }: GameFiles, parts: ToldPart[], hero: string): Promise<Map<string, DialogueEntry>> {
+async function dialogueEntries({ data, texts }: GameFiles, parts: ToldPart[], hero: Hero): Promise<Map<string, DialogueEntry>> {
   const nameId = (line: LoggedLine) => data.nameByTemplate.get(line.template) ?? line.nameId;
   const dialogues = parts.map((part) => part.dialogue);
   const lines = dialogues.flatMap((d) => d.lines);
@@ -168,10 +174,12 @@ async function dialogueEntries({ data, texts }: GameFiles, parts: ToldPart[], he
   const entries = new Map<string, DialogueEntry>();
   const nameOf = (line: LoggedLine) => {
     const name = texts.text(nameId(line));
-    return name && cleaned(name, hero);
+    return name && cleaned(name, hero.name);
   };
+  const heroNameId = data.nameByOrigin.get(hero.origin ?? "");
+  const isCompanion = (line: LoggedLine) => data.nameByTemplate.has(line.template) && data.nameByTemplate.get(line.template) !== heroNameId;
   for (const { key, dialogue, atSec } of parts) {
-    const spoken = toEntry(dialogue.lines, (line) => texts.speech(line), nameOf, hero);
+    const spoken = toEntry(dialogue.lines, (line) => texts.speech(line), nameOf, isCompanion, hero.name);
     if (!spoken) continue;
     entries.set(key, {
       key,
@@ -188,6 +196,7 @@ function toEntry(
   lines: LoggedLine[],
   textOf: (line: LoggedLine) => string | undefined,
   nameOf: (line: LoggedLine) => string | undefined,
+  isCompanion: (line: LoggedLine) => boolean,
   hero: string,
 ): Pick<DialogueEntry, "speaker" | "lines"> | null {
   /** `who` tells apart two characters without a name. */
@@ -201,9 +210,11 @@ function toEntry(
     const name = found || (isNarrator ? UNNAMED_NARRATOR : UNNAMED);
     const who = found || `${line.template}/${line.nameId}`;
     const isSameSpeaker = !isPlayer && !last?.isPlayer && last?.isNarrator === isNarrator && last.who === who;
+    // The player chooses what a companion they control says: the choice is theirs, not the words.
+    const isSpokenFor = isPlayer && found !== undefined && isCompanion(line);
     // The die goes with the answer or the thought it decides; the same speaker going on, with what they said.
     if (last && (line.roll || isSameSpeaker)) last.text += ` ${text}`;
-    else spoken.push({ text, isPlayer: isPlayer || line.roll !== undefined, isNarrator, name, who });
+    else spoken.push({ text: isSpokenFor ? `(spoken by ${name}) ${text}` : text, isPlayer: isPlayer || line.roll !== undefined, isNarrator, name, who });
   }
   if (!lines.some((line) => !line.roll && textOf(line))) return null;
   const heard = spoken.filter((line) => !line.isPlayer);

@@ -25,7 +25,7 @@ import { GameArchives, readGameData, type GameData } from "./gameData";
 import { followHistory, isUnbroken, neededSaves, type History } from "./history";
 import { campaignIdOf, readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
 import { BALDURS_GATE_3_ID, defaultSettings, settingFields, type BaldursGate3Settings } from "./settings";
-import { dialogueBySave, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type ReadSave, type SaveHistory } from "./story";
+import { dialogueBySave, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type Hero, type ReadSave, type SaveHistory } from "./story";
 import { GameTexts } from "./texts";
 
 export { BALDURS_GATE_3_ID };
@@ -394,7 +394,7 @@ export function createBaldursGate3Module(
   }
 
   /** The dialogue up to each save; nothing when the game's files cannot be read. */
-  async function dialogueUpTo(io: Io, told: SaveHistory[], hero: string, language: Language): Promise<Map<string, DialogueEntry[]>> {
+  async function dialogueUpTo(io: Io, told: SaveHistory[], hero: Hero, language: Language): Promise<Map<string, DialogueEntry[]>> {
     try {
       return await withGameFiles(io, language, (files) => dialogueBySave(files, told, hero));
     } catch (error) {
@@ -485,9 +485,10 @@ export function createBaldursGate3Module(
       if (read.length === 0) throw new AppError({ code: "noSaves", characterId });
       const places = await placeNames(io, read.map((s) => s.place), language);
       const character = await characterSummary(io, characterId, read);
+      const last = read.reduce((a, b) => (b.realTimeMs > a.realTimeMs ? b : a));
       // The core leaves the saves of an abandoned branch out: they have no history.
       const { told, isInDoubt } = followSaves(found, isNewestUnread);
-      const historyBySave = await dialogueUpTo(io, told, character.name, language);
+      const historyBySave = await dialogueUpTo(io, told, { name: last.hero, origin: heroOf(last)?.origin }, language);
       const saves = found.map((save): SaveInfo => ({
         ...saveInfo(save, places.get(save.read?.summary.place ?? "")),
         ...(historyBySave.has(save.id) && !isInDoubt.has(save.id) ? {} : { isDialogueUnreadable: true }),

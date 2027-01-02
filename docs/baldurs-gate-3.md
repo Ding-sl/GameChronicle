@@ -65,6 +65,10 @@ its region (`DLOG_LevelName`) and its lines:
 | `DLogLine_SpeakerIdentity`, `DLogLine_AddressedSpeakerIdentity` | 0 for a man, 1 for a woman |
 | `RollIsSuccess`, `RollIsPassive`, `RollAbility`, `RollSkill` | on a line whose text id is `s_HandleUnknown`: the result of a die |
 
+The player may have a companion talk to somebody, or answer for the one who is spoken to: these lines
+have the color of the player's too. They stay the player's choice, and say who speaks: "(spoken by
+<companion>)". The template tells them apart, unless it is that of the origin character the player is.
+
 `history.ts` puts the whole story together from one save to the next, on the time played. A
 conversation that the save before has and this one does not is either older than its whole log, and
 kept, or belongs to a branch given up by loading an older save, and dropped. When the game's clock
