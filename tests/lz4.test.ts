@@ -11,6 +11,26 @@ describe("lz4Block", () => {
     expect(decode([0xf0, 1, ...new Array<number>(16).fill(7)], 16)).toEqual(new Array<number>(16).fill(7));
   });
 
+  it("decodes runs of every length, whether they repeat themselves or not", () => {
+    /** What goes on after the token for a length it cannot hold. */
+    const more = (length: number) => (length < 15 ? [] : [...Array.from({ length: Math.floor((length - 15) / 255) }, () => 255), (length - 15) % 255]);
+    const sequence = (literals: number[], distance: number, length: number) => [
+      (Math.min(literals.length, 15) << 4) | Math.min(length - 4, 15), ...more(literals.length), ...literals, distance & 255, distance >> 8, ...more(length - 4),
+    ];
+    const lengths = [4, 18, 19, 31, 32, 33, 34, 290, 600];
+    for (const count of [1, 14, 15, 16, 31, 32, 33, 280]) {
+      const literals = Array.from({ length: count }, (_, i) => (i * 7 + 1) & 255);
+      for (const length of lengths) {
+        for (const distance of new Set([1, Math.min(3, count), count])) {
+          const whole = [...literals];
+          for (let i = 0; i < length; i++) whole.push(whole[whole.length - distance]);
+          const block = [...sequence(literals, distance, length), 0x10, 99];
+          expect(decode(block, whole.length + 1), `${count} ${distance} ${length}`).toEqual([...whole, 99]);
+        }
+      }
+    }
+  });
+
   it.each([
     ["missing literals", [0x20, 0x61], 2],
     ["a length that stops short", [0xf0, 255], 270],

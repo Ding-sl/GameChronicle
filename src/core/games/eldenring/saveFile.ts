@@ -117,7 +117,8 @@ function flagReader(events: Uint8Array): (flag: number) => boolean {
   };
 }
 
-const TOLD_FLAGS = [...BOSSES, ...GRACES].map(([flag]) => flag);
+/** Those a state is asked for. */
+export const TOLD_FLAGS = [...BOSSES, ...GRACES].map(([flag]) => flag);
 
 /** Sizes of the lists of items: ordinary ones, then key items. */
 const HELD = { ordinary: 0xa80, key: 0x180 };

@@ -18,6 +18,7 @@ import { formatIdentities, readIdentities, withFound } from "./identities";
 import { attributeDates, formatDecidedDates, readBossDates, readDecidedDates, STEAM_APP_ID, type DatedBosses, type DecidedDates } from "./pastDates";
 import { charactersOf, decidedFor, lastOf, partiesOf, pointsOf, SAVE_KINDS, type FoundState, type Lineage, type Partie, type SaveKind } from "./parties";
 import { progressByPoint } from "./progress";
+import { isKeepable, readKeptFiles, writeKeptFiles } from "./fileCache";
 import { DamagedSaveError, readSaveFile, type SaveFile, type SlotState } from "./saveFile";
 import { defaultEldenRingSettings, ELDEN_RING_ID, settingFields, type EldenRingSettings } from "./settings";
 
@@ -130,13 +131,36 @@ export function createEldenRingModule(
   // A file is read once, and again when it changes; a character left as it was, once for all files.
   const files = new Map<string, { version: string; save: Promise<SaveFile> }>();
   const states = new Map<string, SlotState>();
+  const keyOfPath = (path: string) => path.toLowerCase();
+  const versionOf = ({ mtimeMs, size }: FoundFile) => `${mtimeMs}|${size}`;
+
+  /** The files kept on disk, by path, with their versions: taken once, before the first reading. */
+  let kept: Promise<Map<string, string>> | null = null;
+  function keptFiles(io: Io): Promise<Map<string, string>> {
+    kept ??= readKeptFiles(io, states).then((found) => {
+      for (const { path, version, save } of found) if (!files.has(path)) files.set(path, { version, save: Promise.resolve(save) });
+      return new Map(found.map(({ path, version }) => [path, version]));
+    });
+    return kept;
+  }
+
+  /** Writes what was read of the files, when one of them was read since the last time. */
+  async function recordFiles(io: Io, read: ReadFile[]): Promise<void> {
+    const keepable = read.filter(({ save }) => isKeepable(save)).map((file) => ({ path: keyOfPath(file.path), version: versionOf(file), save: file.save }));
+    const known = await keptFiles(io);
+    if (keepable.every(({ path, version }) => known.get(path) === version)) return;
+    await writeKeptFiles(io, keepable);
+    kept = Promise.resolve(new Map(keepable.map(({ path, version }) => [path, version])));
+  }
+
   /** The files that can be read; the others are left out, with a warning. */
   async function readFiles(io: Io, found: FoundFile[], onUnread?: (unread: Unread) => void): Promise<ReadFile[]> {
+    await keptFiles(io);
     const read: ReadFile[] = [];
     for (const file of found) {
-      const { path, mtimeMs, size } = file;
-      const key = path.toLowerCase();
-      const version = `${mtimeMs}|${size}`;
+      const { path, size } = file;
+      const key = keyOfPath(path);
+      const version = versionOf(file);
       let entry = files.get(key);
       if (entry?.version !== version) {
         const latest = { version, save: readSaveFile(io, path, size, states) };
@@ -164,7 +188,7 @@ export function createEldenRingModule(
 
   /** What was read of a file written since: its date and size may not tell. */
   function forget(path: string): void {
-    files.delete(path.toLowerCase());
+    files.delete(keyOfPath(path));
   }
 
   /** Lets go of the states that no file holds any more: the game replaces its save all the time. */
@@ -232,6 +256,7 @@ export function createEldenRingModule(
     const live = await readFiles(io, await liveFiles(io), (u) => (isDispensable(u, copies) ? dispensable : needed).push(u));
     const read = [...copies, ...live];
     forgetStatesNotIn(read);
+    await recordFiles(io, read);
     return { lineages: await identified(io, read, needed), needed, dispensable };
   }
 

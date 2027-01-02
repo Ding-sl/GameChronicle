@@ -25,6 +25,7 @@ import { GameArchives, readGameData, type GameData } from "./gameData";
 import { followHistory, isUnbroken, neededSaves, type History } from "./history";
 import { campaignIdOf, readStory, readSummary, SaveNotReadError, type LoggedDialogue, type SaveStory, type SaveSummary } from "./saveFile";
 import { BALDURS_GATE_3_ID, defaultSettings, settingFields, type BaldursGate3Settings } from "./settings";
+import { readKeptStories, writeKeptStories, type KeptStory } from "./storyCache";
 import { dialogueBySave, fittingEntries, heroOf, progressBySave, questsBySave, type GameFiles, type Hero, type ReadSave, type SaveHistory } from "./story";
 import { GameTexts } from "./texts";
 
@@ -182,8 +183,9 @@ export function createBaldursGate3Module(
   type Readings<T> = Map<string, { version: string; reading: Promise<T> }>;
   const summaries: Readings<SaveSummary> = new Map();
   const stories: Readings<SaveStory> = new Map();
+  const versionOf = (entry: DirEntry) => `${entry.mtimeMs}|${entry.size}`;
   function once<T>(known: Readings<T>, path: string, entry: DirEntry, read: () => Promise<T>): Promise<T> {
-    const version = `${entry.mtimeMs}|${entry.size}`;
+    const version = versionOf(entry);
     const last = known.get(path);
     if (last?.version === version) return last.reading;
     const latest = { version, reading: read() };
@@ -200,8 +202,32 @@ export function createBaldursGate3Module(
       for (const path of known.keys()) if (isInFolder(path) && !there.has(path)) known.delete(path);
     }
   }
+
+  /** The stories kept on disk, by campaign, then by path. */
+  const kept = new Map<string, Promise<Map<string, KeptStory>>>();
+  const byPath = (stories: KeptStory[]) => new Map(stories.map((story) => [story.path, story]));
+  function keptStories(io: Io, campaignId: string): Promise<Map<string, KeptStory>> {
+    let found = kept.get(campaignId);
+    if (!found) kept.set(campaignId, (found = readKeptStories(io, campaignId).then(byPath)));
+    return found;
+  }
+
+  /** Writes the stories of a campaign, when one of them was read since the last time. */
+  async function recordStories(io: Io, campaignId: string, saves: FoundSave[]): Promise<void> {
+    const read = saves.flatMap(({ path, entry, read }): KeptStory[] => (read ? [{ path, version: versionOf(entry), story: read.story }] : []));
+    const known = await keptStories(io, campaignId);
+    if (read.every(({ path, story }) => known.get(path)?.story === story)) return;
+    await writeKeptStories(io, campaignId, read);
+    kept.set(campaignId, Promise.resolve(byPath(read)));
+  }
+
   const summaryOf = (io: Io, path: string, entry: DirEntry) => once(summaries, path, entry, () => readSummary(io, path));
-  const storyOf = (io: Io, path: string, entry: DirEntry) => once(stories, path, entry, () => readStory(io, path));
+  /** `summary`: read from the same file, whose start tells whether it still holds the story kept. */
+  const storyOf = (io: Io, path: string, entry: DirEntry, { campaignId, header }: SaveSummary) =>
+    once(stories, path, entry, async () => {
+      const known = (await keptStories(io, campaignId)).get(path);
+      return known?.version === versionOf(entry) && known.story.header === header ? known.story : readStory(io, path);
+    });
 
   /** A save left out when it cannot be read; the next time may be better. */
   function orWarn<T>(path: string, reading: Promise<T>, onFailure?: (error: unknown) => void): Promise<T | null> {
@@ -241,7 +267,8 @@ export function createBaldursGate3Module(
         isCopied: true,
       };
       try {
-        found.push({ ...save, read: { summary: await summaryOf(io, path, entry), story: await storyOf(io, path, entry) } });
+        const summary = await summaryOf(io, path, entry);
+        found.push({ ...save, read: { summary, story: await storyOf(io, path, entry, summary) } });
       } catch (error) {
         warn("saves", "Baldur's Gate 3 save not read", error, path);
         // Left out, it would change the episode it belongs to.
@@ -274,7 +301,7 @@ export function createBaldursGate3Module(
     for (const file of files) {
       const { name, path, entry, summary } = file;
       try {
-        const story = await storyOf(io, path, entry);
+        const story = await storyOf(io, path, entry, summary);
         if (story.header !== summary.header) throw new SaveNotReadError("Save replaced meanwhile");
         const id = saveId(name, summary, story);
         found.push({ id, path, entry, realTimeMs: summary.realTimeMs, playtimeSec: story.playtimeSec, isCopied: false, read: { summary, story } });
@@ -326,7 +353,9 @@ export function createBaldursGate3Module(
       if (error instanceof SaveNotReadError || Date.now() - file.entry.mtimeMs < SETTLE_MS) unread.push(file);
     };
     const live = await readLive(io, await liveSavesOf(io, campaignId, onFailure), onFailure);
-    const saves = chosen(await copiedSaves(io, campaignId), live);
+    const copies = await copiedSaves(io, campaignId);
+    await recordStories(io, campaignId, [...copies, ...live]);
+    const saves = chosen(copies, live);
     const lastMs = Math.max(0, ...saves.map((s) => s.realTimeMs));
     // The file's own time serves as well when its summary is known: the game may have replaced it since.
     const isNewer = ({ entry, summary }: (typeof unread)[number]) =>

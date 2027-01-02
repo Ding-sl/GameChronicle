@@ -18,6 +18,7 @@ const SAVES = "S:\\EldenRing";
 const ACCOUNT = `${SAVES}\\4294971538`;
 const OTHER_ACCOUNT = `${SAVES}\\5151`;
 const BACKUP = "B:\\backup";
+const CACHE = "A:\\cache\\elden-ring-saves.json";
 const STEAM_STATS = "C:\\Program Files (x86)\\Steam\\appcache\\stats\\UserGameStats_4242_1245620.bin";
 const STEAM_APPS = { "C:\\Program Files (x86)\\Steam\\steamapps\\libraryfolders.vdf": '"path" "C:\\\\Program Files (x86)\\\\Steam"' };
 
@@ -526,10 +527,79 @@ describe("backup", () => {
       if (p === path) throw new Error("in use");
       return readBytes(p, ...rest);
     };
+    io.files.delete(CACHE);
     const later = start();
     await expect(later.loadCharacter(io, coop)).rejects.toMatchObject({ info: { code: "unreadableFile", path } });
     await expect(later.readProgress!(io, coop, [], "en")).rejects.toMatchObject({ info: { code: "unreadableFile", path } });
     await expect(later.loadCharacter(io, own)).resolves.toBeDefined();
+  });
+});
+
+describe("what was read of the files, kept on disk", () => {
+  const OTHER: SlotFixture = { ...NEW_HERO, name: "Ulf", playtimeSec: 2 * HOUR, flags: [GRACE, MARGIT] };
+  const PLAYED: SlotFixture = { ...NEW_HERO, playtimeSec: 3 * HOUR, flags: [GRACE, GODRICK] };
+  async function played() {
+    const all = setup({ [live("sl2")]: [T0, saveFile({ 0: NEW_HERO, 1: OTHER })] });
+    await all.game.backup(all.io, "");
+    all.put(live("sl2"), T0 + DAY, saveFile({ 0: PLAYED, 1: OTHER }));
+    await all.game.backup(all.io, "");
+    const read = new Set<string>();
+    const { readBytes } = all.io;
+    all.io.readBytes = async (path, ...range) => (read.add(path), readBytes(path, ...range));
+    const filesRead = () => [...read].filter((path) => /ER0000|backup.*sl2$/.test(path));
+    /** What the app shows once started again, and the saves it read for that. */
+    const restarted = async () => {
+      const game = all.start();
+      read.clear();
+      const characters = await game.listCharacters(all.io);
+      const told = await Promise.all(
+        characters.map(async ({ id }) => {
+          const data = await game.loadCharacter(all.io, id);
+          return [data, await game.readProgress!(all.io, id, data.saves.map((s) => s.file), "en")];
+        }),
+      );
+      return { shown: { characters, told }, read: filesRead() };
+    };
+    return { ...all, read, filesRead, restarted };
+  }
+
+  it("gives the same after a restart, without reading them again", async () => {
+    const { io, restarted } = await played();
+    io.files.delete(CACHE);
+    const first = await restarted();
+    expect(first.read).toHaveLength(3);
+    expect(await restarted()).toEqual({ ...first, read: [] });
+  });
+
+  it("reads a file again once it was written since", async () => {
+    const { put, restarted } = await played();
+    await restarted();
+    put(live("sl2"), T0 + 2 * DAY, saveFile({ 0: { ...PLAYED, playtimeSec: 5 * HOUR, level: 30 }, 1: OTHER }));
+    const { shown, read } = await restarted();
+    expect(read).toEqual([live("sl2")]);
+    expect(shown.characters.map((c) => c.level)).toContain(30);
+  });
+
+  it("is made again when damaged, of another version or read with other tables", async () => {
+    const { io, restarted } = await played();
+    const { shown } = await restarted();
+    const whole = (await io.readText(CACHE))!;
+    for (const damaged of [whole.slice(0, -1), whole.replace(/"version":"1-[0-9a-f]+"/, '"version":"1-0"'), whole.replace('"version":"1-', '"version":"0-')]) {
+      expect(damaged).not.toBe(whole);
+      await io.writeText(CACHE, damaged);
+      expect(await restarted()).toMatchObject({ shown, read: { length: 3 } });
+      expect(await io.readText(CACHE)).toBe(whole);
+    }
+  });
+
+  it("leaves out a file with a character it does not understand, to read it again with the next version", async () => {
+    const { io, put, start, read, filesRead } = await played();
+    put(live("sl2"), T0 + 2 * DAY, saveFile({ 0: PLAYED, 1: { ...OTHER, flags: [6000] } }));
+    for (let time = 0; time < 2; time++) {
+      read.clear();
+      await start().listCharacters(io);
+      expect(filesRead()).toEqual([live("sl2")]);
+    }
   });
 });
 
