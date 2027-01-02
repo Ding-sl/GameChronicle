@@ -45,7 +45,8 @@ describe("buttons that work in place", () => {
   it.each<[string, ReactElement, string[], unknown[]?]>([
     // Delete waits for the summary of what would go.
     ["before a game is deleted", deletion, ["true", "false"]],
-    ["a game being deleted or exported", deletion, ["true", "true", "true"], [summary, undefined, undefined, undefined, true]],
+    ["a game being exported", deletion, ["true", "true", "true"], [summary, undefined, undefined, undefined, "export"]],
+    ["a game being deleted", deletion, ["true", "true", "true"], [summary, undefined, undefined, undefined, "deletion"]],
     ["before a game is added", addition, ["false", "false"]],
     ["a game being added", addition, ["true", "true"], [undefined, undefined, true]],
     ["stopping an update", bar(false), ["false"]],
@@ -56,5 +57,13 @@ describe("buttons that work in place", () => {
     expect(buttons.map((attributes) => /aria-disabled="(\w+)"/.exec(attributes)?.[1])).toEqual(locked);
     // `disabled` would drop the focus.
     for (const attributes of buttons) expect(attributes).not.toMatch(/\sdisabled/);
+  });
+});
+
+describe("the dialog that deletes a game", () => {
+  it.each([["export", false], ["deletion", true]])("only says so during the deletion: %s", (action, isSaid) => {
+    started.with = [summary, undefined, undefined, undefined, action];
+    const html = renderToStaticMarkup(createElement(I18nProvider, { language: "en", children: deletion }));
+    expect(html.includes("Deleting…")).toBe(isSaid);
   });
 });
