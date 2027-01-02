@@ -266,6 +266,11 @@ among tens of thousands, and nothing there says which enemies matter.
   `SaveInfo.json`: the readers take all that, and this was only tried on files made for the tests. The
   same goes for Honour mode. A version not known is refused, with a warning.
 - Early access is not supported.
+- Co-op was not tried. From the code, only the lines in the color of the player's own character are theirs. A
+  conversation where only another player answers would be left out, unless it is one of the great scenes. In
+  those that are told, their answers would be given to somebody without a name, or to the companion they
+  play. The hero would be the first character
+  listed among those made by players, even when the player's own is an origin character.
 - No save of a playthrough as the Dark Urge, or as an origin character, was tried. An origin
   character whose name the game translates is only recognised when they are the first of the party;
   otherwise their own answers are told as those of a companion, and the companion's as theirs.

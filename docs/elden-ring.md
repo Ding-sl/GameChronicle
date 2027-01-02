@@ -69,7 +69,7 @@ the name and the class. A state belongs to a character already known when both a
   another slot or another account, or taken back to an earlier save;
 - or, for a character with fewer regions, the slot is the same, the playtime has not gone back, and
   the regions go on from those known: from the last state, or from an earlier one the player brought
-  back.
+  back, if the app read the save before it was played further.
 
 Otherwise it is another character, `sl2-<n>-2`. When several match, the state goes to the one last seen
 before it.

@@ -22,4 +22,5 @@
 - One playthrough per campaign begun in the game, Honour mode included
 - Only the saves the story needs are copied; what comes before the oldest one left is told in the first episode, from the journal and the last hundred conversations
 - The game's texts are read in English or in the language installed with the game
-- Only the Steam version was tried, with saves of the game's first versions: those of recent versions and of Honour mode are still to be checked. Early access is not supported
+- Co-op was not tried: a conversation where only another player answers is told only if it is a great scene; in those that are told, their answers may be given to a character without a name, and their hero may be taken for yours
+- Only the Steam version was tried, with saves of the game's first versions: those of recent versions, of Honour mode and of playthroughs as the Dark Urge or as one of the companions are still to be checked. Early access is not supported
