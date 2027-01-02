@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { GameSort } from "../core/appearance";
 import type { ArtworkIdentity } from "../core/games/artwork";
-import type { InstalledGame } from "../core/games/installed";
+import { comparableName, type InstalledGame } from "../core/games/installed";
 import { sortGames } from "../core/gameOrder";
 import type { GameModule } from "../core/types";
 import { NO_MODULE } from "./GameArt";
@@ -156,6 +156,10 @@ export function buildEntries(data: HubData, handlers: HubHandlers, t: Messages):
   };
 
   const shown = games.filter((game) => !removed.includes(game.id));
+  /** Names of the supported games, theirs and a launcher's: one hidden before the app could read it has its own entry. */
+  const supportedNames = new Set(
+    games.flatMap(({ id, name }) => [name, scan?.installs.get(id)?.name ?? name]).map(comparableName),
+  );
   return {
     enabled: shown
       .filter((game) => enabled.includes(game.id))
@@ -245,16 +249,19 @@ export function buildEntries(data: HubData, handlers: HubHandlers, t: Messages):
             },
           ]),
         ),
-      ...hiddenNames.map((name) =>
-        nameEntry(name, "removed", { note: g.hiddenKind }, (entry) => [
-          {
-            icon: Eye,
-            label: g.show,
-            name: g.showAria(name),
-            onClick: () => handlers.perform(entry, () => handlers.onSetNameHidden(name, false), g.shownAnnounce(name)),
-          },
-        ]),
-      ),
+      ...hiddenNames
+        // A copy the app still cannot read, such as another edition, keeps its line here.
+        .filter((name) => scan?.unsupported.includes(name) || !supportedNames.has(comparableName(name)))
+        .map((name) =>
+          nameEntry(name, "removed", { note: g.hiddenKind }, (entry) => [
+            {
+              icon: Eye,
+              label: g.show,
+              name: g.showAria(name),
+              onClick: () => handlers.perform(entry, () => handlers.onSetNameHidden(name, false), g.shownAnnounce(name)),
+            },
+          ]),
+        ),
     ],
   };
 }

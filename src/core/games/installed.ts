@@ -350,7 +350,8 @@ export interface InstalledGames {
   unsupportedInstalls: Map<string, InstalledGame>;
 }
 
-const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** A game's name without what launchers write differently: case, spaces and punctuation. */
+export const comparableName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Splits the installed games into supported ones (by module id) and the rest. */
 export async function classifyInstalledGames(
@@ -366,7 +367,7 @@ export async function classifyInstalledGames(
     if (id) {
       supported.add(id);
       if (!installs.has(id)) installs.set(id, game);
-    } else if (!unsupported.has(nameKey(game.name))) unsupported.set(nameKey(game.name), game);
+    } else if (!unsupported.has(comparableName(game.name))) unsupported.set(comparableName(game.name), game);
   }
   const others = [...unsupported.values()].sort((a, b) => a.name.localeCompare(b.name));
   return {
