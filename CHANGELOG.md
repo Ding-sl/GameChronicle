@@ -72,6 +72,8 @@ What changes for players, version by version. The numbers follow
   texts to the former one: "Save" waits for it to finish. The other settings can still be saved.
 - Skyrim: names and quest texts a damaged mod file had left missing, or in another language, come back once
   the file is repaired. The diagnostics now report a damaged archive that leaves a name missing.
+- Skyrim: a text of a mod no longer stays the wrong one when the game's interface archive could not be opened at
+  the moment it was read.
 - Leaving a chronicle while it opens no longer starts an update out of sight, which nothing could stop.
 - "Stop", and the buttons of the windows that delete or add a game, no longer lose the keyboard focus
   once pressed.

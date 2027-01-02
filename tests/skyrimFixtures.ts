@@ -149,6 +149,16 @@ export function filesIo(files: Record<string, Uint8Array | string>): Io & { file
   return io;
 }
 
+/** Another program holds this file until the function returned is called. */
+export function hold(io: Io, held: string): () => void {
+  const { readBytes } = io;
+  io.readBytes = async (path, ...range) => {
+    if (path === held) throw new Error("locked");
+    return readBytes(path, ...range);
+  };
+  return () => void (io.readBytes = readBytes);
+}
+
 /** The game writes over the file whose path ends with `name`, just as its next copy is made. */
 export function replaceAsCopied(io: Io & { files: Map<string, Uint8Array> }, name: string): void {
   const { copyFile } = io;

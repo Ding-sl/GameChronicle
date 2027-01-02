@@ -91,7 +91,7 @@ export function parseBsaDirectory(bytes: Uint8Array): BsaDirectory {
 }
 
 /** Reads one file of an archive; `null` when the archive does not contain it. */
-export async function readBsaFile(io: Io, archive: string, path: string): Promise<Uint8Array | null> {
+export async function readBsaFile(io: Pick<Io, "readBytes">, archive: string, path: string): Promise<Uint8Array | null> {
   const header = await io.readBytes(archive, BSA_HEADER_SIZE);
   const directory = parseBsaDirectory(await io.readBytes(archive, bsaDirectorySize(header)));
   const entry = directory.entries.get(path.toLowerCase());
