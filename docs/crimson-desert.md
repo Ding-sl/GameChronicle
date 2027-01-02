@@ -40,7 +40,9 @@ Both files share one container, little-endian:
 The app's backup keeps every save as `<backupRoot>\kliff\slot<n>_<local seconds>-save.save`
 and `…-lobby.save` (lobby copied last), so the history survives the game reusing its
 slots. `copies.json`, next to them, lists the times of the backup runs that copied
-something, or that failed midway.
+something, that left out a save, or that failed midway. A save is left out while it is still being written
+or held by another program, or when the game replaces it during the copy. It is told all the same, from the
+game's folder: the time of the run keeps it apart from what is played next.
 
 ## PARC
 

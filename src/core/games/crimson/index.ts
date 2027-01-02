@@ -35,7 +35,7 @@ const SAVE_FILE = "save.save";
 const LOBBY_FILE = "lobby.save";
 /** Backup reports count files, like the other games. */
 const FILES_PER_SAVE = 2;
-/** Backup runs that copied something, or that failed midway, in the character's backup folder. */
+/** Backup runs that copied something, left out a save or failed midway, in the character's backup folder. */
 const COPIES_FILE = "copies.json";
 /** In the log, in place of the times of earlier runs that could not be read. */
 const LOST_RUNS = null;
@@ -350,8 +350,10 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
         const again = await readCopyLog(io);
         const log = again.length > first.length ? again : first;
         const runs = log.length === 0 && hadCopies ? [LOST_RUNS] : log;
-        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, now]));
+        // The time it ends at: a save made meanwhile is told with this run too.
+        await io.writeText(joinPath(backupDir, COPIES_FILE), JSON.stringify([...runs, Date.now()]));
       };
+      let isSaveLeftOut = false;
       let copied = 0;
       let skipped = 0;
       try {
@@ -365,13 +367,15 @@ export function createCrimsonModule(paths: Pick<Io, "dataDir" | "homeDir">, over
             !isCopied && isSettled && (await copySave(io, savePath, saveCopy, save)) && (await copySave(io, lobbyPath, lobbyCopy, lobby));
           if (isMade) copied += FILES_PER_SAVE;
           else skipped += FILES_PER_SAVE;
+          isSaveLeftOut ||= !isMade && !isCopied;
         }
       } catch (error) {
         // Without its time, what was played until now would be told with what the next run copies.
         await logRun().catch((e: unknown) => warn("saves", "Crimson Desert copy log not written", e));
         throw error;
       }
-      if (copied > 0) await logRun();
+      // A save left out is told from the game's folder: without this run, the next one would tell it with later play.
+      if (copied > 0 || isSaveLeftOut) await logRun();
       return { copied, skipped, backupDir };
     },
 
