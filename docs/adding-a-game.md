@@ -83,6 +83,7 @@ Every module is a `GameModule`, described in [src/core/types.ts](../src/core/typ
 | `readDeaths` (optional) | The characters dead in each save, so that the story does not present them as alive. |
 | `processNames` (optional) | The game's executables, to update the story when it closes. |
 | `steamAppIds`, `installDir` (optional) | To recognize the game and find its image. |
+| `isOwnExe` (optional) | Whether an executable of that name is this game's, when another game has the same: an earlier one of the series for instance. |
 
 Rules a module must keep:
 

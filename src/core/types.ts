@@ -172,6 +172,11 @@ export interface GameModule {
    */
   processNames?: string[];
   /**
+   * Whether the executable at this path, which has one of these names, is this game's. Only needed
+   * when another game has one of the same name. Optional.
+   */
+  isOwnExe?(io: Io, path: string): Promise<boolean>;
+  /**
    * Steam app ids of the game, to recognize it among the installed games and find its
    * store images in Steam's cache. Optional.
    */
