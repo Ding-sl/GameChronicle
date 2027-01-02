@@ -21,7 +21,10 @@ interface Props {
   /** Whether the game's chronicles write themselves, on opening and when the game closes. */
   isAutoUpdate: boolean;
   onSave: (values: Record<string, string>, isAutoUpdate: boolean) => Promise<void>;
-  /** An update is running: neither an import nor a clean-up meanwhile. */
+  /**
+   * An update is running: neither an import nor a clean-up meanwhile. Nor can the settings be saved: it
+   * goes on with those it began with, and would still send what one of them now keeps on this PC.
+   */
   isUpdating: boolean;
   /** The same for an import or a clean-up of the copies, which also need the settings to stay as they are. */
   isHeld: boolean;
@@ -131,7 +134,14 @@ export function GameSettingsScreen({ io, game, createGame, writingLanguage, valu
 
       <GameDataTransfer io={io} game={game} busyReason={busyReason} onImporting={onImporting} />
 
-      <SettingsActions error={error} isSaving={isSaving} lockedReason={heldReason} onSave={save} onCancel={onClose} />
+      <SettingsActions
+        error={error}
+        isSaving={isSaving}
+        lockedReason={heldReason}
+        saveLockedReason={busyReason}
+        onSave={save}
+        onCancel={onClose}
+      />
     </section>
   );
 }

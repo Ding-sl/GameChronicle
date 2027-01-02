@@ -297,7 +297,7 @@ export function ChronicleScreen({
         if (e instanceof UpdateCancelled) {
           notice?.cancelled();
           setStatus(isCorrection ? t.chronicle.correctionStopped : errorText(t, e));
-          setView(await loadView(io, game, characterId, writingLanguage));
+          await loadView(io, game, characterId, writingLanguage).then(setView, showError);
         } else {
           notice?.failed(e);
           setError(e);
@@ -318,7 +318,7 @@ export function ChronicleScreen({
         setIsStopping(false);
       }
     },
-    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed],
+    [io, game, characterId, writer, writingLanguage, t, onProgress, startNotice, mustWaitForGame, reloadDismissed, showError],
   );
 
   // The game closing while the chronicle is open: write its last session right away, or
@@ -355,18 +355,19 @@ export function ChronicleScreen({
     if (started.current) return; // StrictMode runs effects twice in development
     started.current = true;
     loadView(io, game, characterId, writingLanguage)
-      .then(async (v) => {
+      .then((v) => {
         partyName.current = v.character.name;
         setView(v);
         latestNotes.current = v.notes;
         setNotes(v.notes);
         loadTodos(v.todos);
         loadDismissed(v.dismissed);
-        // Written on demand: the saves are copied all the same, so none is lost meanwhile.
-        await runUpdate(false, isAutoUpdate ? "auto" : "copy");
+        // Written on demand: the saves are copied all the same, so none is lost meanwhile. Queued
+        // rather than run from here: nothing starts once the screen is left, where it could not be stopped.
+        setPending((current) => mergePending(current, false, isAutoUpdate ? "auto" : "copy"));
       })
       .catch(showError);
-  }, [io, game, characterId, writingLanguage, isAutoUpdate, runUpdate, loadTodos, loadDismissed, showError]);
+  }, [io, game, characterId, writingLanguage, isAutoUpdate, loadTodos, loadDismissed, showError]);
 
   /** An update is writing the texts, which a copy of the saves does not. */
   const areTextsHeld = () => controller.current !== null && runningMode.current !== "copy";

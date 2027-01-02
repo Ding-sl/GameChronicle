@@ -193,10 +193,11 @@ export function useBackgroundUpdates({ io, games, autoUpdateGames, writer, writi
     if (!io) return;
     const game = await lastPlayedGame(io, games);
     if (!game) return setStatus({ kind: "nothing", game: null });
-    const screen = chronicle.current;
     // Not read: `run` tries again and reports the failure.
-    const party = screen?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
-    if (screen && party?.id === screen.characterId) return screen.update();
+    const party = chronicle.current?.gameId === game.id ? await backgroundParty(io, game).catch(() => null) : null;
+    // Read again: the screen may have been left meanwhile, and its update could no longer be stopped.
+    const screen = chronicle.current;
+    if (screen?.gameId === game.id && screen.characterId === party?.id) return screen.update();
     enqueue({ gameId: game.id, isAsked: true, isClosed: false });
   }, [chronicle, enqueue]);
 
