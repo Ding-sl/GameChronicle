@@ -587,6 +587,57 @@ describe("timeline", () => {
     expect(found.map((e) => e.locations)).toEqual([[], ["Nokron, Eternal City"], [], []]);
   });
 
+  it("tells the regions next to a castle or a hidden area as the area they are in", async () => {
+    const giants = [6501000, 6502000, 6502010];
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, regions: [1400011, 1100011] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [1400011, 1100011, 1400010, 1100010, ...giants] }],
+      [T0 + 2 * DAY, { ...NEW_HERO, playtimeSec: 5 * HOUR, regions: [1400011, 1100011, 1400010, 1100010, ...giants, 6503000] }],
+    ]);
+    const [id] = await ids();
+    expect((await episodes(id)).map(({ told }) => told.filter((text) => text.startsWith("Entered")))).toEqual([
+      ["Entered Liurnia of the Lakes (area 1 of the journey)", "Entered Capital Outskirts (area 2 of the journey)"],
+      [
+        "Entered Academy of Raya Lucaria (area 3 of the journey)",
+        "Entered Leyndell, Royal Capital (area 4 of the journey)",
+        "Entered Mountaintops of the Giants (area 5 of the journey)",
+      ],
+      ["Entered Consecrated Snowfield (area 6 of the journey)"],
+    ]);
+  });
+
+  it.each([
+    ["Carian Study Hall", 3411000, "Divine Tower of Liurnia", 3411090],
+    ["Sealed Tunnel", 3412011, "Divine Tower of West Altus", 3412090],
+  ])("does not tell the tower behind %s before it is reached", async (place, region, tower, towerRegion) => {
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, regions: [region] }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [region, towerRegion] }],
+    ]);
+    const [id] = await ids();
+    expect((await episodes(id)).map(({ told }) => told.filter((text) => text.startsWith("Entered")))).toEqual([
+      [`Entered ${place} (area 1 of the journey)`],
+      [`Entered ${tower} (area 2 of the journey)`],
+    ]);
+  });
+
+  it.each([6860001, 6860002, 6860004])("does so in the Land of Shadow too, for the region %i", async (manse) => {
+    const regions = [2101000, 2101013, 6860000];
+    const { ids, episodes } = await played([
+      [T0, { ...NEW_HERO, regions }],
+      [T0 + DAY, { ...NEW_HERO, playtimeSec: 3 * HOUR, regions: [...regions, manse] }],
+    ]);
+    const [id] = await ids();
+    expect((await episodes(id)).map(({ told }) => told.filter((text) => text.startsWith("Entered")))).toEqual([
+      [
+        "Entered Specimen Storehouse (area 1 of the journey)",
+        "Entered Scaduview (area 2 of the journey)",
+        "Entered Abyssal Woods (area 3 of the journey)",
+      ],
+      ["Entered Midra's Manse (area 4 of the journey)"],
+    ]);
+  });
+
   it("names in the writing language what has an official name, with the same ids", async () => {
     const { ids, episodes } = await played([[T0, { ...NEW_HERO, flags: [MARGIT] }]]);
     const [id] = await ids();

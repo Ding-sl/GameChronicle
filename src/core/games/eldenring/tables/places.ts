@@ -1,6 +1,6 @@
 /**
  * Names of the places, by map number: proper names only, from er-save-parser (MIT, © 2026 Daniel Zsebedits).
- * Two names joined by " & " share one map (12_07 was completed).
+ * Two names joined by " & " share one map (12_07, 34_11 and 34_12 were completed).
  * See third-party/README.md.
  */
 export const MAP_PLACES: Readonly<Record<string, string>> = {
@@ -80,8 +80,8 @@ export const MAP_PLACES: Readonly<Record<string, string>> = {
   "32_08": "Sellia Crystal Tunnel",
   "32_11": "Yelough Anix Tunnel",
   "34_10": "Divine Tower of Limgrave",
-  "34_11": "Divine Tower of Liurnia",
-  "34_12": "Divine Tower of West Altus",
+  "34_11": "Carian Study Hall & Divine Tower of Liurnia",
+  "34_12": "Sealed Tunnel & Divine Tower of West Altus",
   "34_13": "Divine Tower of Caelid",
   "34_14": "Divine Tower of East Altus",
   "34_15": "Isolated Divine Tower",
